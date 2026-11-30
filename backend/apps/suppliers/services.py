@@ -43,31 +43,42 @@ def create_supplier(*, actor, code, legal_name, **optional_fields):
 
 
 @transaction.atomic
-def update_supplier(*, actor, supplier, data):
-    """`data` is already restricted to SUPPLIER_TRACKED_FIELDS by the
-    caller's serializer - `code` is immutable through this API (and
-    through the model itself).
+def update_supplier(*, actor, supplier, data, allow_code_change=False):
+    """`data` is already restricted by the caller's serializer.
+    `code` is immutable for regular users (the view enforces this),
+    but superusers may pass `allow_code_change=True` to override the
+    model-level immutability check.
     """
     before = _supplier_snapshot(supplier)
+    before_code = supplier.code
     changed = {field: value for field, value in data.items() if getattr(supplier, field) != value}
     if not changed:
         return supplier
 
     for field, value in changed.items():
         setattr(supplier, field, value)
+    if allow_code_change:
+        supplier._allow_code_change = True
     supplier.save()
 
     after = _supplier_snapshot(supplier)
-    if before == after:
+    code_changed = supplier.code != before_code
+    if before == after and not code_changed:
         return supplier
+
+    after_audit = {**after}
+    before_audit = {**before}
+    if code_changed:
+        before_audit["code"] = before_code
+        after_audit["code"] = supplier.code
 
     record(
         actor=actor,
         action="supplier.updated",
         target_type="supplier",
         target_id=supplier.id,
-        before=before,
-        after=after,
+        before=before_audit,
+        after=after_audit,
     )
     return supplier
 

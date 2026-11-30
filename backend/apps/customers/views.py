@@ -145,13 +145,22 @@ class CustomerDetailView(APIView):
     def patch(self, request, company_id, customer_id):
         company = _get_company_for_action(request, company_id, CUSTOMERS_VIEW, CUSTOMERS_EDIT)
         customer = get_object_or_404(Customer, pk=customer_id, company=company)
+        is_superuser = getattr(request.user, "is_superuser", False)
+        # Non-superusers cannot supply `code` — reject it explicitly so they
+        # get a clear 400 instead of a silent no-op.
+        if not is_superuser and "code" in request.data:
+            raise exceptions.ValidationError({"code": "Only superusers can change the customer code."})
         serializer = CustomerUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
         expected_version = data.pop("expected_version")
         try:
             customer = update_customer(
-                actor=request.user, customer_id=customer.id, expected_version=expected_version, data=data
+                actor=request.user,
+                customer_id=customer.id,
+                expected_version=expected_version,
+                data=data,
+                allow_code_change=is_superuser,
             )
         except DjangoValidationError as exc:
             raise translate_django_validation_error(exc) from exc

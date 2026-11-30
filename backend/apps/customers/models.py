@@ -145,7 +145,7 @@ class Customer(models.Model):
             if original is not None:
                 if original["company_id"] != self.company_id:
                     errors["company"] = "Company cannot be changed after creation."
-                if original["code"] != self.code:
+                if original["code"] != self.code and not getattr(self, "_allow_code_change", False):
                     errors["code"] = "Code cannot be changed after creation."
         if errors:
             raise ValidationError(errors)

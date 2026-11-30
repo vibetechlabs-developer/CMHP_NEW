@@ -4,6 +4,7 @@ import Button from '../../components/Button'
 import Alert from '../../components/Alert'
 import Spinner, { LoadingState } from '../../components/Spinner'
 import usePermissions from '../../hooks/usePermissions'
+import useAuth from '../../hooks/useAuth'
 import { activateCustomer, deactivateCustomer, deleteCustomer, listCustomers } from './customersService'
 import { confirmAction } from '../../components/ConfirmProvider'
 import { getErrorMessage } from '../../utils/errors'
@@ -19,6 +20,7 @@ const PAGE_SIZE = 20
 // this panel just fetched live.
 export default function CustomersPanel() {
   const { loading: permissionsLoading, error: permissionsError, realCompanyId, hasPermission } = usePermissions()
+  const { user } = useAuth()
 
   const [search, setSearch] = useState('')
   const [isActiveFilter, setIsActiveFilter] = useState('')

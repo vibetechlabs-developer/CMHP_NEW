@@ -24,7 +24,7 @@ function parseFieldErrors(error) {
   return map
 }
 
-export default function CustomerFormModal({ realCompanyId, customerId, canEdit, canActivate, canDeactivate, onClose, onSaved }) {
+export default function CustomerFormModal({ realCompanyId, customerId, canEdit, canActivate, canDeactivate, canEditCode, onClose, onSaved }) {
   const isEditMode = Boolean(customerId)
 
   const [loadingDetail, setLoadingDetail] = useState(isEditMode)
@@ -82,9 +82,11 @@ export default function CustomerFormModal({ realCompanyId, customerId, canEdit, 
     try {
       let saved
       if (isEditMode) {
-        // code is immutable - never sent on update.
+        // code is immutable for regular users - only sent when superuser explicitly changes it.
         const { code: _code, ...editable } = form
-        saved = await updateCustomer(realCompanyId, customerId, { expected_version: expectedVersion, ...editable })
+        const payload = { expected_version: expectedVersion, ...editable }
+        if (canEditCode) payload.code = form.code
+        saved = await updateCustomer(realCompanyId, customerId, payload)
       } else {
         saved = await createCustomer(realCompanyId, form)
       }
@@ -171,7 +173,7 @@ export default function CustomerFormModal({ realCompanyId, customerId, canEdit, 
         </Button>
       )}
       <form onSubmit={handleSubmit}>
-        <Input label="Customer code *" value={form.code} onChange={(e) => updateField('code', e.target.value)} disabled={isEditMode || readOnly} required error={fieldErrors.code} />
+        <Input label="Customer code *" value={form.code} onChange={(e) => updateField('code', e.target.value)} disabled={(isEditMode && !canEditCode) || readOnly} required error={fieldErrors.code} />
         <Input label="Customer name *" value={form.name} onChange={(e) => updateField('name', e.target.value)} disabled={readOnly} required error={fieldErrors.name} />
         <Input label="Contact Person" value={form.contact_person} onChange={(e) => updateField('contact_person', e.target.value)} disabled={readOnly} error={fieldErrors.contact_person} />
         <Input label="Email" type="email" value={form.email} onChange={(e) => updateField('email', e.target.value)} disabled={readOnly} error={fieldErrors.email} />

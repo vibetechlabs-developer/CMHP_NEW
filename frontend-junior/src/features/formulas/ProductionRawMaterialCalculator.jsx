@@ -1138,9 +1138,8 @@ export default function ProductionRawMaterialCalculator({
       const avail = stockInfo ? stockInfo.totalAvail : 0
       const rawAvail = stockInfo ? stockInfo.rawAvail : 0
       const storeUnit = stockInfo ? stockInfo.storeUnit : pkg.unit
-      const hasRecord = stockInfo ? stockInfo.hasRecord : false
       const targetQty = Number(pkg.qty) || 0
-      const isShort = hasRecord && avail < targetQty
+      const isShort = avail < targetQty
       const diff = Math.max(0, targetQty - avail)
       const matId = resolveMaterialId(pkg)
       list.push({
@@ -1178,7 +1177,8 @@ export default function ProductionRawMaterialCalculator({
       materialCode: 'AC',
     })
 
-    const shortages = list.filter((l) => l.isShort)
+    const requiredItems = list.filter((item) => item.targetQty > 0)
+    const shortages = requiredItems.filter((item) => item.isShort)
     const isPipelineShortage = (s) => {
       const po = getPoInfoForMaterial(s)
       if (!po) return false
@@ -1200,7 +1200,7 @@ export default function ProductionRawMaterialCalculator({
       unOrderedCount: unOrderedShortages.length,
       orderedShortages,
       orderedCount: orderedShortages.length,
-      list,
+      list: requiredItems,
     }
   }, [
     compositions,
@@ -2596,7 +2596,7 @@ export default function ProductionRawMaterialCalculator({
                   </span>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: 13.5, color: '#881337' }}>
-                      Cannot proceed: {stockSummary.unOrderedCount} raw material{stockSummary.unOrderedCount > 1 ? 's are' : ' is'} not available in inventory
+                      Cannot proceed: {stockSummary.unOrderedCount} required item{stockSummary.unOrderedCount > 1 ? 's have' : ' has'} insufficient stock
                     </div>
                     <div style={{ marginTop: 2, color: '#9f1239', fontSize: 12 }}>
                       <strong>{stockSummary.list.length - stockSummary.shortageCount} of {stockSummary.list.length}</strong> in stock. Missing: {stockSummary.unOrderedShortages.map(s => `${s.name} (${s.diff.toFixed(2)} ${s.unit})`).join(', ')}.
@@ -2687,7 +2687,9 @@ export default function ProductionRawMaterialCalculator({
                 }}>✓</span>
                 <div>
                   <div style={{ fontWeight: 700 }}>
-                    All {stockSummary.list.length} raw materials are verified in stock.
+                    {stockSummary.list.length > 0
+                      ? `All ${stockSummary.list.length} required items have sufficient stock.`
+                      : 'No positive material quantities are required.'}
                   </div>
                   <div style={{ marginTop: 2, color: '#14532d' }}>
                     Inventory availability confirmed. Sufficient recorded balance for this {targetVolumeLtr} LTR ({totalBottles.toLocaleString()} bottles) batch.
@@ -3218,7 +3220,7 @@ export default function ProductionRawMaterialCalculator({
                   const rawAvail = stockInfo ? stockInfo.rawAvail : 0
                   const storeUnit = stockInfo ? stockInfo.storeUnit : pkg.unit
                   const hasRecord = stockInfo ? stockInfo.hasRecord : false
-                  const isShort = hasRecord && avail < pkg.qty
+                  const isShort = avail < pkg.qty
                   const diff = Math.max(0, pkg.qty - avail)
 
                   return (
@@ -3275,9 +3277,9 @@ export default function ProductionRawMaterialCalculator({
                       <td style={{ textAlign: 'center' }}>
                         {renderStockStatusCell(
                           pkg,
-                          !hasRecord || isShort,
-                          diff || pkg.qty,
-                          () => handleOpenPoForRow({ ...pkg, targetQty: pkg.qty, isPackaging: true }, diff || pkg.qty)
+                          isShort,
+                          diff,
+                          () => handleOpenPoForRow({ ...pkg, targetQty: pkg.qty, isPackaging: true }, diff)
                         )}
                       </td>
                       <td>

@@ -86,12 +86,23 @@ class SupplierDetailView(APIView):
 
     def patch(self, request, supplier_id):
         supplier = get_object_or_404(Supplier, pk=supplier_id)
+        is_superuser = getattr(request.user, "is_superuser", False)
+        # Non-superusers cannot supply `code` — reject explicitly.
+        if not is_superuser and "code" in request.data:
+            raise exceptions.ValidationError({"code": "Only superusers can change the supplier code."})
         serializer = SupplierUpdateSerializer(supplier, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
         try:
-            supplier = update_supplier(actor=request.user, supplier=supplier, data=serializer.validated_data)
+            supplier = update_supplier(
+                actor=request.user,
+                supplier=supplier,
+                data=serializer.validated_data,
+                allow_code_change=is_superuser,
+            )
         except DjangoValidationError as exc:
             raise translate_django_validation_error(exc) from exc
+        except IntegrityError:
+            raise _duplicate_supplier_code_error()
         return Response(SupplierSerializer(supplier).data)
 
     def delete(self, request, supplier_id):

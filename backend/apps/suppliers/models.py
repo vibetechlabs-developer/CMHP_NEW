@@ -85,7 +85,7 @@ class Supplier(models.Model):
             errors["country_code"] = "Country code must be exactly two letters."
         if self.pk:
             original_code = Supplier.objects.filter(pk=self.pk).values_list("code", flat=True).first()
-            if original_code is not None and original_code != self.code:
+            if original_code is not None and original_code != self.code and not getattr(self, "_allow_code_change", False):
                 errors["code"] = "Code cannot be changed after creation."
         if errors:
             raise ValidationError(errors)

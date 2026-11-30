@@ -64,7 +64,7 @@ def create_customer(*, actor, company, code, name, **optional_fields):
 
 
 @transaction.atomic
-def update_customer(*, actor, customer_id, expected_version, data):
+def update_customer(*, actor, customer_id, expected_version, data, allow_code_change=False):
     """Metadata update only - `code`/`company` are immutable and have no
     writable path here (see apps.customers.serializers). Deliberately
     does **not** check `customer.is_active`: this task explicitly allows
@@ -94,20 +94,29 @@ def update_customer(*, actor, customer_id, expected_version, data):
         raise Conflict("This customer has changed since it was last read. Refetch and retry.")
 
     before = _customer_snapshot(customer)
+    before_code = customer.code
     changed = {field: value for field, value in data.items() if getattr(customer, field) != value}
     if not changed:
         return customer
 
     for field, value in changed.items():
         setattr(customer, field, value)
+    if allow_code_change:
+        customer._allow_code_change = True
     customer.clean()
 
     after = _customer_snapshot(customer)
-    if before == after:
+    code_changed = customer.code != before_code
+    if before == after and not code_changed:
         return customer
 
     customer.version += 1
     customer.save(update_fields=[*changed.keys(), "version", "updated_at"])
+
+    after_audit = {**after}
+    if code_changed:
+        before = {"code": before_code, **before}
+        after_audit = {"code": customer.code, **after_audit}
 
     record(
         actor=actor,
@@ -116,7 +125,7 @@ def update_customer(*, actor, customer_id, expected_version, data):
         target_id=customer.id,
         company=customer.company,
         before=before,
-        after=after,
+        after=after_audit,
     )
     return customer
 
