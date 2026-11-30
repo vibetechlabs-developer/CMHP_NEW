@@ -1,4 +1,4 @@
-import { createSlice } from '@reduxjs/toolkit'
+import { createSelector, createSlice } from '@reduxjs/toolkit'
 import {
   SEED_PRODUCTS,
   SEED_RAW_MATERIALS,
@@ -3877,32 +3877,41 @@ export const {
 } =
   erpSlice.actions
 
-export const selectDosageForms = (state) => {
-  const base = Array.isArray(state.erp?.dosageForms) && state.erp.dosageForms.length
-    ? state.erp.dosageForms
-    : DOSAGE_FORMS
-  const result = [...base]
-  const seen = new Set(result.map((f) => String(f).trim().toLowerCase()))
+export const selectDosageForms = createSelector(
+  [
+    (state) => state.erp?.dosageForms,
+    (state) => state.erp?.products,
+    (state) => state.erp?.commonProducts,
+    (state) => state.erp?.byCompany?.cmhp?.products,
+    (state) => state.erp?.byCompany?.tej?.products,
+  ],
+  (dosageForms, products, commonProducts, cmhpProducts, tejProducts) => {
+    const base = Array.isArray(dosageForms) && dosageForms.length
+      ? dosageForms
+      : DOSAGE_FORMS
+    const result = [...base]
+    const seen = new Set(result.map((f) => String(f).trim().toLowerCase()))
 
-  const allProds = [
-    ...(state.erp?.products || []),
-    ...(state.erp?.commonProducts || []),
-    ...(state.erp?.byCompany?.cmhp?.products || []),
-    ...(state.erp?.byCompany?.tej?.products || []),
-  ]
-  allProds.forEach((p) => {
-    const val = p?.dosage_form || p?.category || p?.type
-    if (val && typeof val === 'string') {
-      const trimmed = val.trim()
-      const lower = trimmed.toLowerCase()
-      if (trimmed && !seen.has(lower)) {
-        seen.add(lower)
-        result.push(trimmed)
+    const allProds = [
+      ...(products || []),
+      ...(commonProducts || []),
+      ...(cmhpProducts || []),
+      ...(tejProducts || []),
+    ]
+    allProds.forEach((p) => {
+      const val = p?.dosage_form || p?.category || p?.type
+      if (val && typeof val === 'string') {
+        const trimmed = val.trim()
+        const lower = trimmed.toLowerCase()
+        if (trimmed && !seen.has(lower)) {
+          seen.add(lower)
+          result.push(trimmed)
+        }
       }
-    }
-  })
+    })
 
-  return result
-}
+    return result
+  },
+)
 
 export default erpSlice.reducer

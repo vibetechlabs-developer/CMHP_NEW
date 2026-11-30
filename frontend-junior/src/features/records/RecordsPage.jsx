@@ -8,7 +8,7 @@ import { getErrorMessage } from '../../utils/errors'
 import { DOSAGE_FORMS } from '../../constants/dosageForms'
 import PharmaHeroBanner from '../../components/PharmaHeroBanner'
 import SharedFilterBar from '../../components/SharedFilterBar'
-import SavedRecordDocument from './SavedRecordDocument'
+import OrderDocumentViewerModal from './OrderDocumentViewerModal'
 import './RecordsPage.css'
 
 export default function RecordsPage({ mode = 'records' }) {
@@ -239,9 +239,11 @@ export default function RecordsPage({ mode = 'records' }) {
     <div className="records-container">
       {/* PAGE HEADER / PHARMA BANNER */}
       <PharmaHeroBanner
-        badge="📋 Records & Compliance"
-        title="Manufacturing Records & Compliance Dossiers"
-        subtitle="Order-wise manufacturing records, digital dossiers (Attachments 1–6, BMR, COA, Invoice), and compliance audit trails."
+        badge={isDispatchMode ? "📦 Dispatch Management" : "📋 Records & Compliance"}
+        title={isDispatchMode ? "Order Dispatch & Shipping Operations" : "Manufacturing Records & Compliance Dossiers"}
+        subtitle={isDispatchMode
+          ? "Order-wise physical dispatch execution, transit tracking, and warehouse shipping operations."
+          : "Order-wise manufacturing records, digital dossiers (Attachments 1–6, BMR, COA, Invoice), and compliance audit trails."}
       />
 
       {/* TOAST ALERTS */}
@@ -827,7 +829,7 @@ export default function RecordsPage({ mode = 'records' }) {
 
       {/* DOCUMENT READ-ONLY VIEWER MODAL (Records mode only, hidden in dispatch mode) */}
       {!isDispatchMode && (
-        <SavedRecordDocument
+        <OrderDocumentViewerModal
           isOpen={viewerState.isOpen}
           onClose={() => setViewerState({ isOpen: false, order: null, docType: '', subType: '', title: '' })}
           order={viewerState.order}

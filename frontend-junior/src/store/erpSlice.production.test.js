@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest'
-import reducer, { mergeApiOrders } from './erpSlice'
+import reducer, { mergeApiOrders, selectDosageForms } from './erpSlice'
+
+it('reuses dosage forms across unrelated state changes and updates them when products change', () => {
+  const erp = { dosageForms: ['Tablet'], products: [{ dosage_form: 'tablet' }] }
+  const state = { erp }
+  const forms = selectDosageForms(state)
+  expect(forms).toEqual(['Tablet'])
+  expect(selectDosageForms(state)).toBe(forms)
+  expect(selectDosageForms({ erp: { ...erp, orders: [] } })).toBe(forms)
+  expect(selectDosageForms({ erp: { ...erp, products: [{ dosage_form: 'Syrup' }] } })).toEqual(['Tablet', 'Syrup'])
+})
 
 it('does not carry demo production flags into a persisted order with the same ID', () => {
   const seed = reducer(undefined, { type: 'test/init' })

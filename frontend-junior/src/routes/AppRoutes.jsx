@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import {
   Routes,
   Route,
@@ -16,12 +17,6 @@ import MainLayout
 
 import Login
   from '../features/auth/Login'
-
-import Dashboard
-  from '../features/dashboard/Dashboard'
-
-import Inventory
-  from '../features/inventory/Inventory'
 
 import Companies
   from '../features/companies/Companies'
@@ -118,6 +113,9 @@ import NotFound
   from '../components/NotFound'
 
 
+const Dashboard = lazy(() => import('../features/dashboard/Dashboard'))
+const Inventory = lazy(() => import('../features/inventory/Inventory'))
+
 export default function AppRoutes() {
 
   return (
@@ -208,7 +206,9 @@ export default function AppRoutes() {
           <Route
             path="/dashboard"
             element={
-              <Dashboard />
+              <Suspense fallback={<p role="status">Loading dashboard…</p>}>
+                <Dashboard />
+              </Suspense>
             }
           />
 
@@ -241,7 +241,9 @@ export default function AppRoutes() {
           <Route
             path="/inventory/*"
             element={
-              <Inventory />
+              <Suspense fallback={<p role="status">Loading inventory…</p>}>
+                <Inventory />
+              </Suspense>
             }
           />
 

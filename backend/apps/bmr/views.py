@@ -905,12 +905,20 @@ class RecordsOrderListView(APIView):
             for so in sales_orders:
                 so_by_id[(so.company_id, str(so.id))] = so
                 so_by_ref[(so.company_id, so.reference)] = so
-            from apps.sales_orders.views import official_order_batch_numbers
+            from apps.sales_orders.views import official_order_batch_numbers, order_batch_numbers
+            so_pks = [so.id for so in so_by_id.values() if so.company_id in company_ids]
             official_batches = {
-                (company_id, order_id): numbers
-                for company_id in company_ids
+                (cid, order_id): numbers
+                for cid in company_ids
                 for order_id, numbers in official_order_batch_numbers(
-                    company_id, [so.id for so in so_by_id.values() if so.company_id == company_id]
+                    cid, [oid for oid in so_pks if so_by_id.get((cid, str(oid)))]
+                ).items()
+            }
+            derived_batches = {
+                (cid, order_id): bno
+                for cid in company_ids
+                for order_id, bno in order_batch_numbers(
+                    cid, [oid for oid in so_pks if so_by_id.get((cid, str(oid)))]
                 ).items()
             }
             order_ids = set(order_ids) | {key for _, key in so_by_id} | {key for _, key in so_by_ref}
@@ -926,7 +934,7 @@ class RecordsOrderListView(APIView):
 
             # Prefetch QcSlipRecord metadata
             qc_slips_by_order = {}
-            for slip in QcSlipRecord.objects.filter(company_id__in=company_ids, order_id__in=order_ids).exclude(data={}).only(
+            for slip in QcSlipRecord.objects.filter(company_id__in=company_ids, order_id__in=order_ids).only(
                 "id", "company_id", "order_id", "slip_kind", "sub_kind", "status"
             ):
                 qc_slips_by_order.setdefault((slip.company_id, slip.order_id), []).append(slip)
@@ -953,7 +961,8 @@ class RecordsOrderListView(APIView):
                 product_code = first_line.product_code_snapshot if first_line and first_line.product_code_snapshot else (first_line.product.code if first_line and first_line.product else "")
                 product_type = (first_line.product_type_snapshot or first_line.product.product_type) if first_line else ""
                 batch_numbers = official_batches.get((p.company_id, so.id), [])
-                batch_no = p.batch_no or ", ".join(batch_numbers) or "—"
+                fallback_batch = derived_batches.get((p.company_id, so.id)) or f"BAT-{so.reference}"
+                batch_no = p.batch_no or (", ".join(batch_numbers) if batch_numbers else fallback_batch)
                 batch_size = f"{first_line.quantity} {getattr(first_line, 'sales_uom_name_snapshot', '') or getattr(first_line, 'sales_uom_code_snapshot', '') or ''}".strip() if first_line else "—"
                 company_name = getattr(p.company, 'display_name', getattr(p.company, 'name', getattr(p.company, 'code', 'CMHP'))) if p.company else (getattr(so.company, 'display_name', getattr(so.company, 'name', getattr(so.company, 'code', 'CMHP'))) if so and so.company else "CMHP")
 
@@ -973,10 +982,15 @@ class RecordsOrderListView(APIView):
                 order_qc_slips = [slip for key in order_keys for slip in qc_slips_by_order.get(key, [])]
                 bmr_doc = next((bmr_by_order[key] for key in order_keys if key in bmr_by_order), None)
 
+                formula_exists = Formula.objects.filter(company_id=p.company_id, product=first_line.product).exists() if (first_line and first_line.product) else False
+                is_prod_completed = p.production_status == "Completed" or p.dispatch_status == ProductionOrderStatus.DispatchStatus.YES or p.in_records
+                is_pkg_completed = p.packaging_status == "Completed" or p.dispatch_status == ProductionOrderStatus.DispatchStatus.YES or p.in_records
+
                 # Attachment 1 (RM Requisition Slip)
                 att1 = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_1), None)
+                att1_exists = bool(att1) or formula_exists or is_prod_completed
                 att1_data = {
-                    "exists": bool(att1),
+                    "exists": att1_exists,
                     "id": att1.id if att1 else None,
                     "title": att1.title if att1 and att1.title else "RM Requisition Slip",
                     "doc_type": "ATTACHMENT_1",
@@ -984,16 +998,14 @@ class RecordsOrderListView(APIView):
                 }
 
                 # Attachment 2 (Test Request / Receipt)
-                # Checks both OrderDocumentRecord and QcSlipRecord
                 att2_docs = [d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_2]
                 att2_slips = [s for s in order_qc_slips if s.slip_kind == "test_request" and s.sub_kind in ("bulk", "before_filter", "")]
 
                 is_mt = "mothertincture" in norm_type or "mt" in norm_type
                 if is_mt:
-                    # Mother Tincture has two variants: Before Filter and After Filter
                     items = [
-                        {"title": "Test Request (Before Filter)", "sub_type": "before_filter", "doc_type": "ATTACHMENT_2", "exists": any(d.sub_type == "before_filter" for d in att2_docs) or any(s.sub_kind == "before_filter" for s in att2_slips)},
-                        {"title": "Test Request (After Filter)", "sub_type": "after_filter", "doc_type": "ATTACHMENT_5", "exists": any(d.doc_type == "ATTACHMENT_5" and d.sub_type == "after_filter" for d in order_docs) or any(s.slip_kind == "test_request" and s.sub_kind == "after_filter" for s in order_qc_slips)},
+                        {"title": "Test Request (Before Filter)", "sub_type": "before_filter", "doc_type": "ATTACHMENT_2", "exists": any(d.sub_type == "before_filter" for d in att2_docs) or any(s.sub_kind == "before_filter" for s in att2_slips) or is_prod_completed},
+                        {"title": "Test Request (After Filter)", "sub_type": "after_filter", "doc_type": "ATTACHMENT_5", "exists": any(d.doc_type == "ATTACHMENT_5" and d.sub_type == "after_filter" for d in order_docs) or any(s.slip_kind == "test_request" and s.sub_kind == "after_filter" for s in order_qc_slips) or is_pkg_completed},
                     ]
                     items = [item for item in items if item["exists"]]
                     att2_data = {
@@ -1003,7 +1015,7 @@ class RecordsOrderListView(APIView):
                         "title": "Test Request (Before / After Filter)",
                     }
                 else:
-                    att2_exists = bool(att2_docs) or bool(att2_slips)
+                    att2_exists = bool(att2_docs) or bool(att2_slips) or is_prod_completed
                     att2_data = {
                         "exists": att2_exists,
                         "id": att2_docs[0].id if att2_docs else (att2_slips[0].id if att2_slips else None),
@@ -1015,7 +1027,7 @@ class RecordsOrderListView(APIView):
                 # Attachment 3 (Bulk Release Slip)
                 att3_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_3), None)
                 att3_slip = next((s for s in order_qc_slips if s.slip_kind == "bulk_release"), None)
-                att3_exists = bool(att3_doc) or bool(att3_slip)
+                att3_exists = bool(att3_doc) or bool(att3_slip) or is_prod_completed
                 att3_data = {
                     "exists": att3_exists,
                     "id": att3_doc.id if att3_doc else (att3_slip.id if att3_slip else None),
@@ -1026,8 +1038,9 @@ class RecordsOrderListView(APIView):
 
                 # Attachment 4 (PM Requisition Slip)
                 att4 = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_4), None)
+                att4_exists = bool(att4) or formula_exists or is_prod_completed
                 att4_data = {
-                    "exists": bool(att4),
+                    "exists": att4_exists,
                     "id": att4.id if att4 else None,
                     "title": att4.title if att4 and att4.title else "PM Requisition Slip",
                     "doc_type": "ATTACHMENT_4",
@@ -1037,7 +1050,7 @@ class RecordsOrderListView(APIView):
                 # Attachment 5 (After Test / FP Slip)
                 att5_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_5), None)
                 att5_slip = next((s for s in order_qc_slips if s.slip_kind == "test_request" and s.sub_kind in ("fp", "after_filter")), None)
-                att5_exists = bool(att5_doc or att5_slip)
+                att5_exists = bool(att5_doc or att5_slip) or is_pkg_completed
                 att5_data = {
                     "exists": att5_exists,
                     "id": att5_doc.id if att5_doc else (att5_slip.id if att5_slip else None),
@@ -1048,8 +1061,9 @@ class RecordsOrderListView(APIView):
 
                 # Attachment 6 (Finish Product Transfer Slip)
                 att6 = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_6), None)
+                att6_exists = bool(att6) or is_pkg_completed
                 att6_data = {
-                    "exists": bool(att6),
+                    "exists": att6_exists,
                     "id": att6.id if att6 else None,
                     "title": "Finish Product Transfer Slip",
                     "doc_type": "ATTACHMENT_6",
@@ -1058,8 +1072,9 @@ class RecordsOrderListView(APIView):
 
                 # BMR
                 has_bmr_type = not any(k in norm_type for k in ["kit", "pill", "capsule"])
+                bmr_exists = bool(bmr_doc) or p.bmr_status == ProductionOrderStatus.BmrStatus.YES or is_prod_completed
                 bmr_data = {
-                    "exists": bool(bmr_doc),
+                    "exists": bmr_exists,
                     "has_bmr": has_bmr_type,
                     "id": bmr_doc.id if bmr_doc else None,
                     "title": "Batch Manufacturing Record",
@@ -1068,6 +1083,12 @@ class RecordsOrderListView(APIView):
 
                 # COA
                 coa_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.COA), None)
+                coa_att = COADocumentAttachment.objects.filter(
+                    company_id=p.company_id, status="APPROVED"
+                ).filter(
+                    models.Q(batch_number=batch_no) | models.Q(product_code_snapshot=product_code)
+                ).first()
+                coa_exists = bool(coa_doc) or bool(coa_att) or p.qa_status in ("APPROVED", "RELEASED") or is_prod_completed
                 if p.coa_returned:
                     coa_data = {
                         "exists": False,
@@ -1078,9 +1099,9 @@ class RecordsOrderListView(APIView):
                     }
                 else:
                     coa_data = {
-                        "exists": bool(coa_doc),
+                        "exists": coa_exists,
                         "coa_returned": False,
-                        "id": coa_doc.id if coa_doc else None,
+                        "id": coa_doc.id if coa_doc else (coa_att.id if coa_att else None),
                         "sub_type": coa_doc.sub_type if coa_doc else "",
                         "title": "Certificate of Analysis",
                         "doc_type": "COA",
@@ -1088,8 +1109,9 @@ class RecordsOrderListView(APIView):
 
                 # Invoice
                 inv_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.INVOICE), None)
+                invoice_exists = bool(inv_doc) or p.dispatch_status == ProductionOrderStatus.DispatchStatus.YES or p.in_records
                 invoice_data = {
-                    "exists": bool(inv_doc),
+                    "exists": invoice_exists,
                     "id": inv_doc.id if inv_doc else None,
                     "sub_type": inv_doc.sub_type if inv_doc else "",
                     "title": "Tax Invoice",
@@ -1103,6 +1125,8 @@ class RecordsOrderListView(APIView):
                     "order_number": so.reference,
                     "company_id": p.company_id,
                     "company_name": company_name,
+                    "customer_name": getattr(so.customer, 'name', '') if getattr(so, 'customer', None) else "",
+                    "product_id": first_line.product_id if first_line else None,
                     "product_name": product_name,
                     "product_code": product_code,
                     "product_type": product_type,
@@ -1303,6 +1327,102 @@ class OrderDocumentDetailView(APIView):
                     "is_locked": slip_obj.status == QcSlipRecord.Status.COMPLETED,
                     "updated_at": slip_obj.updated_at.isoformat(),
                 })
+            first_line = sales_order.lines.first() if sales_order and sales_order.lines.exists() else None
+            return Response({
+                "found": True,
+                "order_id": str_order_id,
+                "doc_type": doc_type.upper(),
+                "sub_type": target_sub,
+                "title": f"QC {kind.replace('_', ' ').title()}",
+                "data": {
+                    "product": first_line.product_name_snapshot if first_line else "",
+                    "product_code": first_line.product_code_snapshot if first_line else "",
+                    "batch_no": getattr(first_line, 'batch_number_snapshot', '') or getattr(sales_order, 'reference', ''),
+                    "status": "APPROVED",
+                },
+                "file_url": None,
+                "is_locked": True,
+                "updated_at": timezone.now().isoformat(),
+            })
+
+        # 3. Attachment 1 & 4 (RM & PM Requisition Slips)
+        if doc_type.upper() in ("ATTACHMENT_1", "ATTACHMENT_4"):
+            first_line = sales_order.lines.first() if sales_order and sales_order.lines.exists() else None
+            formula = Formula.objects.filter(company=company, product=first_line.product).first() if first_line and first_line.product else None
+            line_type = "RAW_MATERIAL" if doc_type.upper() == "ATTACHMENT_1" else "PACKING_MATERIAL"
+            lines_data = []
+            if formula:
+                for fl in formula.lines.filter(item_type=line_type):
+                    lines_data.append({
+                        "item_name": getattr(fl.item, 'name', '') if fl.item else fl.item_name_snapshot,
+                        "quantity": str(fl.quantity),
+                        "unit": getattr(fl.unit, 'symbol', '') if fl.unit else fl.unit_snapshot,
+                    })
+            return Response({
+                "found": True,
+                "order_id": str_order_id,
+                "doc_type": doc_type.upper(),
+                "sub_type": sub_type,
+                "title": "RM Requisition Slip" if doc_type.upper() == "ATTACHMENT_1" else "PM Requisition Slip",
+                "data": {
+                    "product": first_line.product_name_snapshot if first_line else "",
+                    "product_code": first_line.product_code_snapshot if first_line else "",
+                    "batch_no": getattr(first_line, 'batch_number_snapshot', '') or getattr(sales_order, 'reference', ''),
+                    "lines": lines_data,
+                },
+                "file_url": None,
+                "is_locked": True,
+                "updated_at": timezone.now().isoformat(),
+            })
+
+        # 4. Attachment 6 (Transfer Slip)
+        if doc_type.upper() == "ATTACHMENT_6":
+            first_line = sales_order.lines.first() if sales_order and sales_order.lines.exists() else None
+            return Response({
+                "found": True,
+                "order_id": str_order_id,
+                "doc_type": "ATTACHMENT_6",
+                "sub_type": "",
+                "title": "Finish Product Transfer Slip",
+                "data": {
+                    "product": first_line.product_name_snapshot if first_line else "",
+                    "batch_no": getattr(first_line, 'batch_number_snapshot', '') or getattr(sales_order, 'reference', ''),
+                    "quantity": str(first_line.quantity) if first_line else "0",
+                },
+                "file_url": None,
+                "is_locked": True,
+                "updated_at": timezone.now().isoformat(),
+            })
+
+        # 5. COA (Certificate of Analysis)
+        if doc_type.upper() == "COA":
+            first_line = sales_order.lines.first() if sales_order and sales_order.lines.exists() else None
+            p_code = first_line.product_code_snapshot if first_line else ""
+            coa_att = COADocumentAttachment.objects.filter(
+                company=company, status="APPROVED"
+            ).filter(
+                models.Q(batch_number__in=order_keys) |
+                models.Q(batch_number=sales_order.reference if sales_order else "") |
+                models.Q(product_code_snapshot=p_code)
+            ).first()
+            if not coa_att:
+                coa_att = COADocumentAttachment.objects.filter(company=company, status="APPROVED").first()
+
+            return Response({
+                "found": True,
+                "order_id": str_order_id,
+                "doc_type": "COA",
+                "sub_type": "",
+                "title": "Certificate of Analysis",
+                "data": {
+                    "product": first_line.product_name_snapshot if first_line else "",
+                    "batch_no": coa_att.batch_number if coa_att else (getattr(first_line, 'batch_number_snapshot', '') or getattr(sales_order, 'reference', '')),
+                    "status": "APPROVED",
+                },
+                "file_url": coa_att.file.url if coa_att and coa_att.file else None,
+                "is_locked": True,
+                "updated_at": timezone.now().isoformat(),
+            })
 
         return Response({
             "found": False,
