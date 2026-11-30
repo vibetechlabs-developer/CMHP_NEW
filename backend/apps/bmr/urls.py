@@ -16,12 +16,15 @@ from apps.bmr.views import (
     RecordsOrderListView,
     DispatchTrackingListView,
     DispatchRecordListView,
+    InvoiceHistoryView,
     OrderDocumentDetailView,
     OrderDocumentSaveView,
     OrderDocumentUploadView,
 )
 
 urlpatterns = [
+    path("<int:company_id>/invoice-history/", InvoiceHistoryView.as_view(), name="invoice-history"),
+    path("<int:company_id>/invoice-history/<int:document_id>/", InvoiceHistoryView.as_view(), name="invoice-history-detail"),
     path("<int:company_id>/batch-plans/<int:plan_id>/bmr/", BMRForPlanView.as_view(), name="bmr-for-plan"),
     path(
         "<int:company_id>/bmr/<int:bmr_id>/lines/<int:line_id>/",

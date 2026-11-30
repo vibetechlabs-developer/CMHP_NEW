@@ -19,6 +19,7 @@ import {
   amountInWordsINR,
 } from './invoiceService'
 import api from '../../api/axios'
+import { getErrorMessage } from '../../utils/errors'
 import './InvoiceViewPage.css'
 
 
@@ -1001,13 +1002,49 @@ function InvoiceSheet({
 /* ==========================================================================
    INVOICE VIEW PAGE (MAIN CONTROLLER)
    ========================================================================== */
-export default function InvoiceViewPage({ isNew: isNewProp = false }) {
+export default function InvoiceViewPage(props) {
+  const { id } = useParams()
+  const companyId = useSelector(selectActiveCompanyId)
+  if (id?.startsWith('history-')) {
+    return <InvoiceHistorySheet key={`${companyId}:${id}`} companyId={companyId} documentId={id.slice(8)} />
+  }
+  return <InvoiceEditor {...props} />
+}
+
+function InvoiceHistorySheet({ companyId, documentId }) {
+  const navigate = useNavigate()
+  const [snapshot, setSnapshot] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api.get(`/v1/companies/${companyId}/invoice-history/${documentId}/`, { signal: controller.signal })
+      .then(({ data }) => setSnapshot(data))
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(err))
+      })
+    return () => controller.abort()
+  }, [companyId, documentId])
+
+  if (snapshot) return <InvoiceEditor historySnapshot={snapshot} />
+  return (
+    <div className="inv-view-wrapper">
+      <button type="button" className="inv-view-btn-back" onClick={() => navigate('/invoices', { state: { showInvoiceHistory: true } })}>← Back to Invoices</button>
+      <p role={error ? 'alert' : 'status'}>{error || 'Loading saved invoice…'}</p>
+    </div>
+  )
+}
+
+function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const dispatch = useDispatch()
 
   const isNew = Boolean(isNewProp || id === 'new' || !id)
   const [createdId, setCreatedId] = useState(null)
+  const [savingHistory, setSavingHistory] = useState(false)
+  const historySaveInProgress = useRef(false)
+  const newInvoiceId = useRef(null)
 
   const compKey = useSelector(selectActiveCompanyKey)
   const compId = useSelector(selectActiveCompanyId)
@@ -1024,6 +1061,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
   // Target invoice
   const currentInvoice = useMemo(() => {
+    if (historySnapshot) return null
     if (isNew && !createdId) return null
     const targetId = createdId || id
     return (reduxInvoices || []).find(
@@ -1032,16 +1070,17 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         String(inv.order) === String(targetId) ||
         String(inv.number) === String(targetId)
     )
-  }, [reduxInvoices, id, isNew, createdId])
+  }, [reduxInvoices, id, isNew, createdId, historySnapshot])
 
   // Target order
   const order = useMemo(() => {
+    if (historySnapshot) return null
     if (isNew && !createdId) return null
     const orderId = currentInvoice?.order || currentInvoice?.order_id || id
     return (reduxOrders || []).find(
       (o) => String(o.id) === String(orderId) || String(o.number) === String(orderId)
     )
-  }, [currentInvoice, reduxOrders, id, isNew, createdId])
+  }, [currentInvoice, reduxOrders, id, isNew, createdId, historySnapshot])
 
   // Target customer
   const customer = useMemo(() => {
@@ -1389,6 +1428,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
   // Sheet State: auto-heal any legacy or incorrect state
   const [sheet, setSheet] = useState(() => {
+    if (historySnapshot) return { ...historySnapshot, lines: historySnapshot.lines || [] }
     if (isNew && !createdId) {
       return buildInitialData()
     }
@@ -1668,9 +1708,9 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
     }
   }, [computed.processedLines])
 
-  // Save to Redux store
   const handleSave = useCallback(
-    (isManualSave = true) => {
+    async (isManualSave = true, saveToHistory = isManualSave) => {
+      if (historySnapshot || historySaveInProgress.current) return null
       setValidationError('')
 
       const custName = (sheet.consignee_name || sheet.buyer_name || '').trim()
@@ -1693,9 +1733,28 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       const finalTotal = Math.round(computed.finalTotalAfterTax)
       const todayIso = new Date().toISOString().slice(0, 10)
 
+      const persistInvoice = async (key, savedSheet) => {
+        historySaveInProgress.current = true
+        setSavingHistory(true)
+        try {
+          await api.post(`/v1/companies/${compId}/orders/${key}/documents/`, {
+            doc_type: 'INVOICE',
+            data: { invoice_no: savedSheet.invoice_no, total: finalTotal, sheetData: savedSheet },
+          })
+          return true
+        } catch (err) {
+          setValidationError(getErrorMessage(err))
+          return false
+        } finally {
+          historySaveInProgress.current = false
+          setSavingHistory(false)
+        }
+      }
+
       if (isNew && !createdId) {
         // Create new invoice in Redux
-        const newId = Date.now()
+        newInvoiceId.current ??= Date.now()
+        const newId = newInvoiceId.current
         const targetNumber = sheet.invoice_no || generateInvoiceNumber(reduxInvoices, new Date())
 
         const matchedCustomer = reduxCustomers.find(
@@ -1735,6 +1794,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
           },
         }
 
+        if (!await persistInvoice(`direct-invoice-${newId}`, newInvoiceRecord.sheetData)) return null
         dispatch(addInvoice(newInvoiceRecord))
         dispatch(
           saveOrderInvoice({
@@ -1742,23 +1802,6 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             invoiceData: newInvoiceRecord.sheetData,
           })
         )
-
-        const orderIdToSync = order?.id || currentInvoice?.order
-        if (orderIdToSync) {
-          try {
-            const apiCid = compId || (compKey === 'tej' ? 3 : 2)
-            api
-              .post(`/v1/companies/${apiCid}/orders/${orderIdToSync}/documents/`, {
-                doc_type: 'INVOICE',
-                data: {
-                  invoice_no: newInvoiceRecord.number,
-                  total: finalTotal,
-                  sheetData: newInvoiceRecord.sheetData,
-                },
-              })
-              .catch(() => {})
-          } catch {}
-        }
 
         setCreatedId(newId)
         window.history.replaceState(null, '', `/invoices/view/${newId}`)
@@ -1770,7 +1813,12 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       } else {
         // Updating existing invoice or newly created invoice
         const targetInvoiceId = createdId || currentInvoice?.id || id
-        const targetOrderId = order?.id || currentInvoice?.order || targetInvoiceId
+        const linkedOrderId = currentInvoice?.order || currentInvoice?.order_id || (!currentInvoice && order?.id)
+        const targetOrderId = linkedOrderId || targetInvoiceId
+        if (saveToHistory) {
+          const documentKey = linkedOrderId || `direct-invoice-${targetInvoiceId}`
+          if (!await persistInvoice(documentKey, sheet)) return null
+        }
 
         if (targetOrderId) {
           dispatch(
@@ -1787,19 +1835,6 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
               },
             })
           )
-          try {
-            const apiCid = compId || (compKey === 'tej' ? 3 : 2)
-            api
-              .post(`/v1/companies/${apiCid}/orders/${targetOrderId}/documents/`, {
-                doc_type: 'INVOICE',
-                data: {
-                  invoice_no: sheet.invoice_no,
-                  total: finalTotal,
-                  sheetData: sheet,
-                },
-              })
-              .catch(() => {})
-          } catch {}
         }
 
         if (targetInvoiceId) {
@@ -1825,7 +1860,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
           if (isNew) {
             navigate('/invoices', { state: { highlightInvoiceId: targetInvoiceId } })
           } else {
-            setSaveFeedback('✓ Saved to Redux')
+            setSaveFeedback('✓ Saved to Invoice History')
             setTimeout(() => setSaveFeedback(''), 2500)
           }
         }
@@ -1834,6 +1869,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
     },
     [
       sheet,
+      historySnapshot,
       computed,
       order,
       currentInvoice,
@@ -1850,14 +1886,16 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
     ]
   )
 
-  // Debounced auto-save for existing invoices only (never for unsaved new invoice)
+  // Keep local edits between visits. Explicit Save and Print update server history.
+  const lastLocalSave = useRef({ sheet, dueDate })
   useEffect(() => {
-    if (isNew && !createdId) return
-    const timer = setTimeout(() => {
-      handleSave(false)
+    if (historySnapshot || (isNew && !createdId)) return
+    if (lastLocalSave.current.sheet === sheet && lastLocalSave.current.dueDate === dueDate) return
+    const timer = setTimeout(async () => {
+      if (await handleSave(false)) lastLocalSave.current = { sheet, dueDate }
     }, 800)
     return () => clearTimeout(timer)
-  }, [sheet, handleSave, isNew, createdId])
+  }, [sheet, dueDate, handleSave, isNew, createdId, historySnapshot, savingHistory])
 
   // Unsaved changes check
   const isDirty = useMemo(() => {
@@ -1887,7 +1925,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         return
       }
     }
-    navigate('/invoices')
+    navigate('/invoices', { state: historySnapshot ? { showInvoiceHistory: true } : undefined })
   }
 
   // Robust print runner waiting for images and layout commit
@@ -1941,12 +1979,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
   // Print invoice (saves unsaved new invoice first, then prints)
   const handlePrint = async () => {
-    if (isNew && !createdId) {
-      const savedId = handleSave(false)
-      if (!savedId) return
-    } else {
-      handleSave(false)
-    }
+    if (!historySnapshot && !await handleSave(false, true)) return
     await prepareAndPrint()
   }
 
@@ -2018,12 +2051,12 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             Invoice: {sheet.invoice_no || currentInvoice?.number || '—'}
           </span>
 
-          <span className={`inv-view-status-badge ${(currentInvoice?.status || (isNew ? 'PENDING' : 'ISSUED')).toLowerCase()}`}>
+          {!historySnapshot && <span className={`inv-view-status-badge ${(currentInvoice?.status || (isNew ? 'PENDING' : 'ISSUED')).toLowerCase()}`}>
             ● {currentInvoice?.status || (isNew ? 'PENDING' : 'ISSUED')}
-          </span>
+          </span>}
 
           {/* Small Screen-Only Due Date field */}
-          <div className="inv-toolbar-due-date">
+          {!historySnapshot && <div className="inv-toolbar-due-date">
             <label className="inv-toolbar-due-label">Due Date:</label>
             <input
               type="date"
@@ -2032,7 +2065,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
               onChange={(e) => setDueDate(e.target.value)}
               title="Screen only: sets invoice due date for Invoicing register"
             />
-          </div>
+          </div>}
 
           {saveFeedback && <span className="inv-view-save-feedback">{saveFeedback}</span>}
           {validationError && <span className="inv-view-error-feedback">⚠️ {validationError}</span>}
@@ -2054,16 +2087,16 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             ))}
           </div>
 
-          <button
+          {!historySnapshot && <button
             type="button"
             className="inv-view-btn-secondary inv-add-row-btn"
             onClick={handleAddLine}
             title="Add a manual item row"
           >
             + Add Line
-          </button>
+          </button>}
 
-          {!isNew && (
+          {!historySnapshot && !isNew && (
             <button
               type="button"
               className="inv-view-btn-reset"
@@ -2074,7 +2107,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             </button>
           )}
 
-          {!isNew && currentInvoice?.status !== 'PAID' && (
+          {!historySnapshot && !isNew && currentInvoice?.status !== 'PAID' && (
             <button
               type="button"
               className="inv-view-btn-pay"
@@ -2087,13 +2120,14 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             </button>
           )}
 
-          <button
+          {!historySnapshot && <button
             type="button"
             className="inv-view-btn-save"
+            disabled={savingHistory}
             onClick={() => handleSave(true)}
           >
-            {isNew ? 'Save Invoice' : 'Save'}
-          </button>
+            {savingHistory ? 'Saving…' : isNew ? 'Save Invoice' : 'Save'}
+          </button>}
 
           <button
             type="button"
@@ -2116,17 +2150,19 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       <div className="inv-view-sheet-outer">
         <div className="inv-sheet-zoom-wrapper" style={zoomStyle}>
           {/* THE SINGLE MASTER INVOICE SHEET */}
-          <InvoiceSheet
-            sheet={sheet}
-            computed={computed}
-            allTableRows={allTableRows}
-            densityClass={densityClass}
-            onFieldChange={handleFieldChange}
-            onNumericFieldChange={handleNumericFieldChange}
-            onLineChange={handleLineChange}
-            onGhostLineChange={handleGhostLineChange}
-            onRemoveLine={handleRemoveLine}
-          />
+          <fieldset disabled={Boolean(historySnapshot) || savingHistory} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <InvoiceSheet
+              sheet={sheet}
+              computed={computed}
+              allTableRows={allTableRows}
+              densityClass={densityClass}
+              onFieldChange={handleFieldChange}
+              onNumericFieldChange={handleNumericFieldChange}
+              onLineChange={handleLineChange}
+              onGhostLineChange={handleGhostLineChange}
+              onRemoveLine={handleRemoveLine}
+            />
+          </fieldset>
         </div>
       </div>
 

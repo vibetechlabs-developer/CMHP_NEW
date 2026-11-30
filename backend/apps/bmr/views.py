@@ -1136,6 +1136,52 @@ class RecordsOrderListView(APIView):
 
 
 @method_decorator(never_cache, name="dispatch")
+class InvoiceHistoryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, company_id, document_id=None):
+        company = _get_company_for_action_any(
+            request, company_id, BMR_VIEW, BATCH_PLANS_VIEW, BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW
+        )
+        documents = OrderDocumentRecord.objects.filter(company=company, doc_type=OrderDocumentRecord.DocType.INVOICE)
+        if document_id is not None:
+            document = get_object_or_404(documents, pk=document_id)
+            data = document.data if isinstance(document.data, dict) else {}
+            sheet = data.get("sheetData")
+            if not isinstance(sheet, dict) or not sheet:
+                raise exceptions.NotFound("No saved invoice sheet is available.")
+            return Response(sheet)
+
+        rows = list(documents.order_by("-created_at", "-id").values("id", "order_id", "order_reference", "created_at", "data"))
+        order_ids = {
+            int(row["order_id"])
+            for row in rows
+            if row["order_id"].isascii() and row["order_id"].isdigit() and len(row["order_id"]) <= 18
+        }
+        order_references = {
+            str(order_id): reference
+            for order_id, reference in SalesOrder.objects.filter(
+                company=company, id__in=order_ids
+            ).values_list("id", "reference")
+        }
+        results = []
+        for row in rows:
+            data = row["data"] if isinstance(row["data"], dict) else {}
+            saved_sheet = data.get("sheetData")
+            sheet = saved_sheet if isinstance(saved_sheet, dict) else {}
+            results.append({
+                "id": row["id"],
+                "number": data.get("invoice_no") or sheet.get("invoice_no"),
+                "order_number": order_references.get(row["order_id"]) or row["order_reference"],
+                "customer": sheet.get("consignee_name") or sheet.get("buyer_name"),
+                "date": sheet.get("invoice_date") or row["created_at"].date().isoformat(),
+                "total": data.get("total"),
+                "has_sheet": bool(sheet),
+            })
+        return Response({"results": results})
+
+
+@method_decorator(never_cache, name="dispatch")
 class OrderDocumentDetailView(APIView):
     """GET-only: Fetch the complete content of a document (for read-only viewing and printing).
     Returns the JSON payload, title, file url, and locking metadata.

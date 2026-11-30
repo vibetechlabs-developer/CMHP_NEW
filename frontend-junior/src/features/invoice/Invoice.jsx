@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
 import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/companySelectors'
 import { computeSheetGrandTotal, resolveDueDate } from './invoiceService'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import api from '../../api/axios'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -33,6 +34,61 @@ const STATUS_FILTERS = [
   'PAID',
   'CANCELLED',
 ]
+
+function InvoiceHistory({ companyId }) {
+  const [records, setRecords] = useState(null)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api.get(`/v1/companies/${companyId}/invoice-history/`, { signal: controller.signal })
+      .then(({ data }) => setRecords(data.results))
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(err))
+      })
+    return () => controller.abort()
+  }, [companyId])
+
+  if (error) return <p role="alert">{error}</p>
+  if (!records) return <p role="status">Loading invoice history…</p>
+  const term = search.trim().toLowerCase()
+  const filtered = records.filter((row) =>
+    [row.number, row.order_number, row.customer].some((value) => String(value || '').toLowerCase().includes(term))
+  )
+
+  return (
+    <>
+      <input
+        className="invoice-history-search"
+        type="search"
+        aria-label="Search invoice history"
+        placeholder="Search invoice #, order # or customer"
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+      />
+      {filtered.length ? (
+        <div className="inv-table-scroll">
+          <table className="inv-table">
+            <thead><tr><th>Invoice #</th><th>Sales Order</th><th>Customer</th><th>Date</th><th>Total (₹)</th><th>Actions</th></tr></thead>
+            <tbody>
+              {filtered.map((row) => (
+                <tr key={row.id}>
+                  <td>{row.number || '—'}</td>
+                  <td>{row.order_number || '—'}</td>
+                  <td>{row.customer || '—'}</td>
+                  <td>{row.date || '—'}</td>
+                  <td>{row.total == null ? '—' : formatINR(row.total)}</td>
+                  <td>{row.has_sheet ? <Link to={`/invoices/view/history-${row.id}`}>View / Print</Link> : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : <p>{term ? 'No invoices match your search.' : 'No server-saved invoices yet.'}</p>}
+    </>
+  )
+}
 
 const PAYMENT_MODES = [
   'NEFT/RTGS',
@@ -184,6 +240,7 @@ export default function Invoice() {
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [showHistory, setShowHistory] = useState(Boolean(location.state?.showInvoiceHistory))
 
   const [modal, setModal] = useState('')
   const [createMode, setCreateMode] = useState('ORDER') // 'ORDER' | 'DIRECT'
@@ -863,9 +920,19 @@ export default function Invoice() {
               ))}
             </select>
 
+            <Button variant="secondary" onClick={() => setShowHistory((visible) => !visible)} aria-expanded={showHistory}>
+              {showHistory ? 'Hide Invoice History' : 'Invoice History'}
+            </Button>
             <Button onClick={openCreate}>+ Create Invoice</Button>
           </div>
         </div>
+
+        {showHistory && (
+          <section className="invoice-history" aria-label="Invoice History">
+            <h2 className="inv-toolbar-title">Invoice History</h2>
+            <InvoiceHistory key={compId} companyId={compId} />
+          </section>
+        )}
 
         <div className="inv-table-scroll">
           <table className="inv-table">

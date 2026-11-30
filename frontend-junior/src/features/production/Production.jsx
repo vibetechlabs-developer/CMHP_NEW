@@ -200,7 +200,9 @@ export default function Production() {
 
 
   // Silent invoice creation and redirection to /invoices (CHANGE 1)
-  const handleInvoiceClick = (order) => {
+  const invoiceCreationInProgress = useRef(false)
+  const handleInvoiceClick = async (order) => {
+    if (invoiceCreationInProgress.current) return
     // Check if invoice already exists for this order
     const existingInv = reduxInvoices.find(
       (inv) =>
@@ -345,21 +347,26 @@ export default function Production() {
         sheetData: initialSheet,
       }
 
-      dispatch(addInvoice(newInvoice))
-      dispatch(saveOrderInvoice({ orderId: order.id, invoiceData: initialSheet }))
+      invoiceCreationInProgress.current = true
+      setError('')
       try {
         const cid = order.company_id || order.company || activeCompId || (compKey === 'tej' ? 3 : 2)
-        api
-          .post(`/v1/companies/${cid}/orders/${order.id}/documents/`, {
-            doc_type: 'INVOICE',
-            data: {
-              invoice_no: invoiceNumber,
-              total: grandTotal,
-              sheetData: initialSheet,
-            },
-          })
-          .catch(() => {})
-      } catch {}
+        await api.post(`/v1/companies/${cid}/orders/${order.id}/documents/`, {
+          doc_type: 'INVOICE',
+          data: {
+            invoice_no: invoiceNumber,
+            total: grandTotal,
+            sheetData: initialSheet,
+          },
+        })
+      } catch (err) {
+        setError(getErrorMessage(err))
+        return
+      } finally {
+        invoiceCreationInProgress.current = false
+      }
+      dispatch(addInvoice(newInvoice))
+      dispatch(saveOrderInvoice({ orderId: order.id, invoiceData: initialSheet }))
       targetId = newId
     }
 

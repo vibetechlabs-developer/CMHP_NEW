@@ -289,6 +289,20 @@
   color: #475569;
 }
 
+.invoice-history {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.invoice-history-search {
+  width: min(100%, 360px);
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
 .invoice-status-filter {
   height: 40px !important;
   min-height: 40px !important;
