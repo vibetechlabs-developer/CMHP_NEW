@@ -40,6 +40,7 @@ export default function CustomersPanel() {
   const canActivate = hasPermission('customers.activate')
   const canDeactivate = hasPermission('customers.deactivate')
   const canDelete = hasPermission('customers.delete')
+  const canEditCode = Boolean(user?.is_superuser)
 
   useEffect(() => {
     setPage(1)
@@ -302,6 +303,7 @@ export default function CustomersPanel() {
           canEdit={canEdit}
           canActivate={canActivate}
           canDeactivate={canDeactivate}
+          canEditCode={canEditCode}
           onClose={() => setFormState(null)}
           onSaved={() => {
             setFormState(null)

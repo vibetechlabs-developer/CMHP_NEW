@@ -8,6 +8,7 @@ import Button from '../../../components/Button'
 import Spinner from '../../../components/Spinner'
 import { useConfirmDialog } from '../../inventory/components/ConfirmDialog'
 import { getErrorMessage } from '../../../utils/errors'
+import useAuth from '../../../hooks/useAuth'
 import {
   listSuppliers,
   getSupplier,
@@ -299,6 +300,8 @@ const EMPTY_FORM = {
 
 function SupplierFormModal({ supplierId, onClose, onSaved }) {
   const isEditMode = Boolean(supplierId)
+  const { user } = useAuth()
+  const isSuperuser = Boolean(user?.is_superuser)
   const [form, setForm] = useState({ ...EMPTY_FORM })
   const [loadingData, setLoadingData] = useState(isEditMode)
   const [saving, setSaving] = useState(false)
@@ -347,6 +350,7 @@ function SupplierFormModal({ supplierId, onClose, onSaved }) {
     // Client-side validation
     const errs = {}
     if (!isEditMode && !form.code.trim()) errs.code = 'Code is required.'
+    if (isEditMode && isSuperuser && !form.code.trim()) errs.code = 'Code cannot be blank.'
     if (!form.legal_name.trim()) errs.legal_name = 'Legal name is required.'
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs)
@@ -356,10 +360,11 @@ function SupplierFormModal({ supplierId, onClose, onSaved }) {
     setSaving(true)
     try {
       if (isEditMode) {
-        // PATCH — only send changed fields (code is immutable)
+        // PATCH — only send changed fields; code is immutable for regular users,
+        // superusers may change it.
         const payload = {}
         Object.keys(EMPTY_FORM).forEach((key) => {
-          if (key === 'code') return // immutable
+          if (key === 'code' && !isSuperuser) return // immutable for non-superusers
           payload[key] = form[key].trim()
         })
         await updateSupplier(supplierId, payload)
@@ -409,7 +414,7 @@ function SupplierFormModal({ supplierId, onClose, onSaved }) {
               {/* Row 1: Code + Legal Name */}
               <div className="field">
                 <label className="field-label" htmlFor="sf-code">Code *</label>
-                <input id="sf-code" className="field-input" value={form.code} onChange={(e) => updateField('code', e.target.value)} disabled={isEditMode} placeholder="e.g. SUP-001" />
+                <input id="sf-code" className="field-input" value={form.code} onChange={(e) => updateField('code', e.target.value)} disabled={isEditMode && !isSuperuser} placeholder="e.g. SUP-001" />
                 {fieldErrors.code && <span className="field-error">{fieldErrors.code}</span>}
               </div>
               <div className="field">
