@@ -37,11 +37,15 @@ export const qcSlipService = {
       slipRecords = []
     }
 
-    // Build lookup map by order_id
-    const slipMap = {}
+    // The API returns newest records first. A status-only record can be newer than the saved form.
+    const slipMap = new Map()
+    const savedSlipMap = new Map()
     slipRecords.forEach((rec) => {
-      if (rec.order_id) {
-        slipMap[String(rec.order_id)] = rec
+      if (!rec.order_id) return
+      const orderId = String(rec.order_id)
+      if (!slipMap.has(orderId)) slipMap.set(orderId, rec)
+      if (!savedSlipMap.has(orderId) && rec.data && Object.keys(rec.data).length > 0) {
+        savedSlipMap.set(orderId, rec)
       }
     })
 
@@ -55,7 +59,7 @@ export const qcSlipService = {
       const displayType = getProductTypeDisplayName(normType || rawForm)
 
       // Check backend record first
-      const backendRec = slipMap[orderIdStr]
+      const backendRec = slipMap.get(orderIdStr)
 
       // Also check localStorage for local drafts or fallback
       let localRec = null
@@ -96,7 +100,7 @@ export const qcSlipService = {
         mfg_date: order.planned_manufacturing_date || '',
         orderDate,
         qcStatus, // 'PENDING' | 'SAVED' | 'COMPLETED'
-        qcRecord: backendRec || localRec || null,
+        qcRecord: savedSlipMap.get(orderIdStr) || localRec || backendRec || null,
         qcCompletedAt: backendRec?.completed_at || null,
       }
     })
@@ -150,30 +154,24 @@ export const qcSlipService = {
    */
   updateSlipStatus: async (companyId, orderId, slipKind, status, extra = {}) => {
     const orderIdStr = String(orderId)
+    const url = companyId
+      ? `/v1/companies/${companyId}/qc-slips/${orderIdStr}/status/`
+      : `/v1/qc/slips/${orderIdStr}/status/`
+    const res = await api.post(url, {
+      order_id: orderIdStr,
+      slip_kind: slipKind,
+      product_type: extra.product_type || '',
+      sub_kind: extra.sub_kind || '',
+      batch_no: extra.batch_no || '',
+      status,
+    })
 
-    // 1. Mirror to localStorage
+    // Cache the status only after the server confirms the change.
     try {
       const statusKey = `cmhp_qc_status_${slipKind}_${orderIdStr}`
       localStorage.setItem(statusKey, status)
     } catch {}
 
-    // 2. Persist to Backend Django API
-    try {
-      const url = companyId
-        ? `/v1/companies/${companyId}/qc-slips/${orderIdStr}/status/`
-        : `/v1/qc/slips/${orderIdStr}/status/`
-      const res = await api.post(url, {
-        order_id: orderIdStr,
-        slip_kind: slipKind,
-        product_type: extra.product_type || '',
-        sub_kind: extra.sub_kind || '',
-        batch_no: extra.batch_no || '',
-        status,
-      })
-      return res?.data
-    } catch (err) {
-      console.warn('[qcSlipService] backend status update failed, updated locally:', err?.message)
-      return { success: true, status, localOnly: true }
-    }
+    return res?.data
   },
 }

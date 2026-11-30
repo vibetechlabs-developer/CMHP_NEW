@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { productionService, resolveOrderDosageForm } from './productionService'
 import { isQaDemoRecord } from '../quality/qaDemoRecords'
 import { productionApiService } from './productionApiService'
@@ -666,6 +666,9 @@ export default function Production() {
                   const prodStatus = order.production_status || 'In Planning'
                   const pkgStatus = order.packaging_status || 'Pending'
                   const dispatchStatus = order.dispatch_status || 'NO'
+                  const qaStatus = order.qa_status.toUpperCase()
+                  const qaReleased = qaStatus === 'APPROVED' || qaStatus === 'RELEASED'
+                  const qaRejected = qaStatus === 'REJECTED'
                   const dosageForm = order.dosage_form || order.dosageForm || order.product_type || order.type || 'Liquid'
 
                   return (
@@ -767,27 +770,13 @@ export default function Production() {
                         />
                       </td>
 
-                      {/* QA STATUS (Interactive selector for QA status) */}
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                          <select
-                            className="prod-table-select"
-                            value={order.qa_status || 'Pending'}
-                            onChange={(e) => handleUpdate(order.id, { qa_status: e.target.value })}
-                            style={{
-                              fontWeight: 700,
-                              fontSize: 12,
-                              color: order.qa_status === 'Approved' ? '#15803d' : order.qa_status === 'Rejected' ? '#b91c1c' : '#b45309',
-                              background: order.qa_status === 'Approved' ? '#dcfce7' : order.qa_status === 'Rejected' ? '#fee2e2' : '#fef3c7',
-                              borderColor: order.qa_status === 'Approved' ? '#86efac' : order.qa_status === 'Rejected' ? '#fca5a5' : '#fde68a',
-                            }}
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="Under Review">Under Review</option>
-                            <option value="Approved">Approved</option>
-                            <option value="Rejected">Rejected</option>
-                          </select>
-                          {order.qa_status === 'Rejected' && order.qa_remark && (
+                          <StatusPill tone={qaReleased ? 'success' : qaRejected ? 'danger' : 'warning'}>
+                            {order.qa_status}
+                          </StatusPill>
+                          <Link to="/quality">Open QA</Link>
+                          {qaRejected && order.qa_remark && (
                             <div
                               className="prod-qa-issue-cell"
                               title={order.qa_remark}
