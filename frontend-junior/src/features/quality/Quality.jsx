@@ -2520,25 +2520,16 @@ export default function Quality() {
           size="lg"
           onClose={() => setReviewFormulaModal(null)}
           footer={
-            <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Button variant="secondary" onClick={() => exportFormulaPrint()}>
-                  ??? Print / Save PDF
-                </Button>
-              </div>
-
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-                <Button variant="secondary" onClick={() => setReviewFormulaModal(null)}>
-                  Close
-                </Button>
-
-                {reviewFormulaModal.status === 'PENDING' && (
+            <>
+              <Button variant="secondary" onClick={() => setReviewFormulaModal(null)}>
+                Close
+              </Button>
+              {reviewFormulaModal.status === 'PENDING' &&
+                !reviewFormulaModal.loading && !reviewFormulaModal.loadError &&
+                reviewFormulaModal.materials?.length > 0 && (
                   <>
-                    <Button
-                      variant="danger"
-                      onClick={() => handleOpenDeclineModal(reviewFormulaModal)}
-                    >
-                      ? Decline Formulation
+                    <Button variant="danger" onClick={() => handleOpenDeclineModal(reviewFormulaModal)}>
+                      Reject
                     </Button>
                     <Button onClick={() => handleOpenApproveModal(reviewFormulaModal)}>
                       Approve
