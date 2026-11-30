@@ -9,7 +9,7 @@ import PurchaseOrderModal from '../inventory/components/PurchaseOrderModal'
 import IssueToProductionModal from './IssueToProductionModal'
 import BmrBatchCardModal from './BmrBatchCardModal'
 import { updateRevision, buildRevisionLinesPayload, searchMaterials } from './formulasService'
-import { getMyStores } from '../store/storeService'
+import { getMyStores, listStockMovements } from '../store/storeService'
 import { getAvailableToIssue, createMaterialIssue, postMaterialIssue, listMaterialIssues } from '../store/materialIssueService'
 import api from '../../api/axios'
 import { listPurchaseOrders } from '../inventory/purchasingService'
@@ -812,11 +812,19 @@ export default function ProductionRawMaterialCalculator({
     return { matId, code }
   }
 
+  const getPurchaseShortageQuantity = (shortage, formulaUnit, storeUnit) => {
+    const converted = convertQuantity(shortage, formulaUnit, storeUnit)
+    if (!Number.isFinite(converted) || converted <= 0) return 0
+    // PO lines support three decimal places. Remove conversion noise before rounding up.
+    return Math.max(0.001, Math.ceil(Number((converted * 1000).toFixed(8))) / 1000)
+  }
+
   // Open Direct Purchase Order Modal for a single shortage material
   const handleOpenPoForRow = (row, diffQty) => {
     const meta = resolveMaterialMeta(row)
     const storeUnit = (stockBalances[row.id]?.storeUnit || row.unit || 'lit').toUpperCase()
-    const orderQty = Math.ceil(convertQuantity(diffQty, row.unit, storeUnit) * 100) / 100
+    const orderQty = getPurchaseShortageQuantity(diffQty, row.unit, storeUnit)
+    if (orderQty <= 0) return
     setPrefillPoOrder({
       notes: `Purchase requisition for ${row.name} - Formula: ${productName}${batchNo ? ` (Batch ${batchNo})` : ''}`,
       lines: [
@@ -826,7 +834,7 @@ export default function ProductionRawMaterialCalculator({
           material_code: meta.code || '',
           material_kind: row.isPackaging ? 'PACKAGING' : 'RAW',
           unit_code: storeUnit,
-          quantity: orderQty > 0 ? orderQty : 1,
+          quantity: orderQty,
           unit_price: 0,
         },
       ],
@@ -842,19 +850,20 @@ export default function ProductionRawMaterialCalculator({
     if (!targetShortages.length) return
     const lines = targetShortages.map((s) => {
       const storeUnit = (s.storeUnit || s.unit || 'lit').toUpperCase()
-      const orderQty = Math.ceil(convertQuantity(s.diff, s.unit, storeUnit) * 100) / 100
+      const orderQty = getPurchaseShortageQuantity(s.diff, s.unit, storeUnit)
       return {
         material_id: s.materialId || '',
         material_name: s.name,
         material_code: s.materialCode || '',
         material_kind: s.isPackaging ? 'PACKAGING' : 'RAW',
         unit_code: storeUnit,
-        quantity: orderQty > 0 ? orderQty : 1,
+        quantity: orderQty,
         unit_price: 0,
       }
-    })
+    }).filter((line) => line.quantity > 0)
+    if (!lines.length) return
     setPrefillPoOrder({
-      notes: `Bulk shortage purchase requisition for ${productName}${batchNo ? ` (Batch ${batchNo})` : ''} - ${targetShortages.length} shortage items`,
+      notes: `Bulk shortage purchase requisition for ${productName}${batchNo ? ` (Batch ${batchNo})` : ''} - ${lines.length} shortage items`,
       lines,
     })
     setCreatePoModalOpen(true)
@@ -947,14 +956,15 @@ export default function ProductionRawMaterialCalculator({
         const cIds = [companyId, 2].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i)
         const map = {}
 
-        const registerItem = (mId, mName, mCode, qty, status, poRef, receivedQty = 0, remainingQty = 0, isCompleted = false) => {
+        const registerItem = (mId, mName, mCode, qty, status, poRef, receivedQty = 0, remainingQty = 0, isCompleted = false, grnRef = '') => {
           const info = {
-            poNumber: poRef,
+            poNumber: poRef || '',
+            grnRef: grnRef || '',
             qty: qty,
             receivedQty: receivedQty,
             remainingQty: remainingQty,
             isCompleted: isCompleted,
-            status: status, // 'ORDERED' | 'RECEIVED_IN_QC' | 'COMPLETED'
+            status: status, // 'ORDERED' | 'RECEIVED_IN_QC' | 'PARTIAL_IN_QC' | 'COMPLETED'
             name: mName || '',
             code: mCode || '',
           }
@@ -971,6 +981,7 @@ export default function ProductionRawMaterialCalculator({
           }
         }
 
+        // 1. Process purchase orders
         for (const cId of cIds) {
           try {
             const res = await listPurchaseOrders(cId, { pageSize: 100 })
@@ -980,15 +991,24 @@ export default function ProductionRawMaterialCalculator({
               if (poStatus === 'CANCELLED') return
               const poRef = po.reference || po.po_number || `PO #${po.id}`
 
-              // 1. Process delivery_progress (receipt progress per line)
+              // 1a. Process delivery_progress (receipt progress per line)
               const prog = Array.isArray(po.delivery_progress) ? po.delivery_progress : []
               if (prog.length > 0) {
                 prog.forEach((dp) => {
                   const recQty = Number(dp.received_quantity || 0)
                   const ordQty = Number(dp.ordered_quantity || 0)
                   const remQty = Number(dp.remaining_quantity !== undefined ? dp.remaining_quantity : Math.max(0, ordQty - recQty))
-                  const isCompleted = dp.delivery_status === 'COMPLETED' || (ordQty > 0 && recQty >= ordQty && remQty <= 0)
-                  const itemStatus = remQty > 0 ? 'ORDERED' : (isCompleted ? 'COMPLETED' : (recQty > 0 ? 'RECEIVED_IN_QC' : 'ORDERED'))
+                  
+                  let itemStatus = 'ORDERED'
+                  if (recQty > 0 && remQty <= 0) {
+                    itemStatus = 'RECEIVED_IN_QC'
+                  } else if (recQty > 0 && remQty > 0) {
+                    itemStatus = 'PARTIAL_IN_QC'
+                  } else {
+                    itemStatus = 'ORDERED'
+                  }
+
+                  const isCompleted = dp.delivery_status === 'COMPLETED' && remQty <= 0
                   registerItem(
                     null,
                     dp.material_name,
@@ -1003,7 +1023,7 @@ export default function ProductionRawMaterialCalculator({
                 })
               }
 
-              // 2. Also process po.lines
+              // 1b. Also process po.lines
               ;(po.lines || []).forEach((l) => {
                 const mId = l.material_id || l.material?.id || l.material
                 const mName = l.material_name || l.material?.name || l.name
@@ -1017,9 +1037,49 @@ export default function ProductionRawMaterialCalculator({
                 const recQty = existing?.receivedQty || 0
                 const remQty = existing?.remainingQty !== undefined ? existing.remainingQty : ordQty
                 const isCompleted = existing?.isCompleted || false
+                const grnRef = existing?.grnRef || ''
 
-                registerItem(mId, mName, mCode, ordQty, itemStatus, poRef, recQty, remQty, isCompleted)
+                registerItem(mId, mName, mCode, ordQty, itemStatus, poRef, recQty, remQty, isCompleted, grnRef)
               })
+            })
+          } catch (_) {}
+        }
+
+        // 2. Also query store stock movements for items received into warehouse but pending QC
+        if (selectedStoreId) {
+          try {
+            const moveRes = await listStockMovements(selectedStoreId, { pageSize: 100 })
+            const receiptMoves = (moveRes?.results || []).filter(
+              (m) => (m.movement_type || 'RECEIPT_IN') === 'RECEIPT_IN'
+            )
+            receiptMoves.forEach((m) => {
+              const qStatus = String(m.quality_status || '').toUpperCase()
+              // If not approved, it is PENDING QC in quarantine
+              if (qStatus !== 'APPROVED') {
+                const mId = m.material_id || m.material?.id || m.material
+                const mName = m.material_name_snapshot || m.material?.name || ''
+                const mCode = m.material_code_snapshot || m.material?.code || ''
+                const grnRef = m.source_goods_receipt_reference || `GR-${m.id}`
+                const recQty = Number(m.quantity || 0)
+
+                const cleanN = (mName || '').toLowerCase().trim()
+                const cleanC = (mCode || '').toLowerCase().trim()
+                const existing = (cleanN && map[cleanN]) || (cleanC && map[cleanC]) || (mId && map[String(mId)])
+                const poRef = existing?.poNumber || grnRef
+
+                registerItem(
+                  mId,
+                  mName,
+                  mCode,
+                  existing?.qty || recQty,
+                  'RECEIVED_IN_QC',
+                  poRef,
+                  recQty,
+                  0,
+                  false,
+                  grnRef
+                )
+              }
             })
           } catch (_) {}
         }
@@ -1033,7 +1093,7 @@ export default function ProductionRawMaterialCalculator({
     return () => {
       active = false
     }
-  }, [companyId, stockRefreshCount])
+  }, [companyId, selectedStoreId, stockRefreshCount])
 
   // Helper to retrieve PO / Receipt / QC information for a material item
   const getPoInfoForMaterial = useCallback(
@@ -1182,12 +1242,13 @@ export default function ProductionRawMaterialCalculator({
     const isPipelineShortage = (s) => {
       const po = getPoInfoForMaterial(s)
       if (!po) return false
-      // If material has available stock (released by QC), and PO has no remaining ordered quantity,
-      // it is not pending in the pipeline.
-      if (Number(s.avail || 0) > 0 && (po.isCompleted || Number(po.remainingQty) <= 0)) {
+      // If material has available stock (released by QC) that meets target, not a shortage
+      if (Number(s.avail || 0) >= s.targetQty) {
         return false
       }
-      return Number(po.remainingQty) > 0 || (po.status === 'RECEIVED_IN_QC' && Number(s.avail || 0) === 0)
+      const isQc = po.status === 'RECEIVED_IN_QC' || po.status === 'PARTIAL_IN_QC' || Number(po.receivedQty || 0) > 0
+      const isOrdered = Number(po.remainingQty || 0) > 0 || po.status === 'ORDERED'
+      return isQc || isOrdered
     }
     const unOrderedShortages = shortages.filter((s) => !isPipelineShortage(s))
     const orderedShortages = shortages.filter((s) => isPipelineShortage(s))
@@ -1824,8 +1885,13 @@ export default function ProductionRawMaterialCalculator({
     }
 
     const poItem = getPoInfoForMaterial(item)
-    const isPoCompleted = poItem ? (poItem.isCompleted || (Number(poItem.remainingQty) <= 0 && Number(poItem.receivedQty) > 0)) : false
+    const isQc = poItem && (
+      poItem.status === 'RECEIVED_IN_QC' ||
+      poItem.status === 'PARTIAL_IN_QC' ||
+      (Number(poItem.receivedQty) > 0 && (avail === 0 || Number(poItem.remainingQty) <= 0))
+    )
     const hasPendingOrder = poItem && Number(poItem.remainingQty) > 0
+    const refLabel = poItem ? (poItem.grnRef || poItem.poNumber || 'PO') : ''
 
     // 2. Partial In Stock: Material has available stock (QC released), but target requires more
     if (avail > 0) {
@@ -1834,7 +1900,27 @@ export default function ProductionRawMaterialCalculator({
           <span className="prc-stock-ok" style={{ fontSize: 11, padding: '2px 7px' }}>
             ✓ In Stock ({avail.toFixed(2)} {item.unit || ''})
           </span>
-          {hasPendingOrder ? (
+          {isQc ? (
+            <Link
+              to="/material-qc"
+              style={{
+                background: '#fef3c7',
+                color: '#92400e',
+                border: '1px solid #fde68a',
+                borderRadius: 4,
+                padding: '2px 6px',
+                fontSize: 10.5,
+                fontWeight: 700,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+              }}
+              title={`In QC Check (${refLabel}): ${poItem.receivedQty} received — awaiting QC approval`}
+            >
+              <span>🔬</span> In QC Check ({refLabel})
+            </Link>
+          ) : hasPendingOrder ? (
             <Link
               to="/inventory/orders"
               onClick={handleGoToPurchasingHub}
@@ -1875,13 +1961,12 @@ export default function ProductionRawMaterialCalculator({
     }
 
     // 3. Zero available stock in store
-    if (poItem && !isPoCompleted) {
-      const isQc = poItem.status === 'RECEIVED_IN_QC' || (Number(poItem.receivedQty) > 0 && Number(poItem.remainingQty) <= 0)
+    if (poItem && (isQc || hasPendingOrder)) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
           <Link
-            to="/inventory/orders"
-            onClick={handleGoToPurchasingHub}
+            to={isQc ? '/material-qc' : '/inventory/orders'}
+            onClick={isQc ? undefined : handleGoToPurchasingHub}
             style={{
               background: isQc ? '#fef3c7' : '#eff6ff',
               color: isQc ? '#92400e' : '#1d4ed8',
@@ -1896,14 +1981,14 @@ export default function ProductionRawMaterialCalculator({
               alignItems: 'center',
               gap: 4,
             }}
-            title="Click to view purchase order in Purchasing Hub"
+            title={isQc ? 'Click to view lot in Quality Control' : 'Click to view purchase order in Purchasing Hub'}
           >
-            <span>{isQc ? '🔬' : '📦'}</span> {isQc ? 'In QC Check' : 'Ordered'} ({poItem.poNumber})
+            <span>{isQc ? '🔬' : '📦'}</span> {isQc ? 'In QC Check' : 'Ordered'} ({refLabel})
           </Link>
           <span style={{ fontSize: 10, color: isQc ? '#b45309' : '#2563eb', fontWeight: 500 }}>
             {isQc
-              ? (Number(poItem.receivedQty) > 0 ? `Received ${Number(poItem.receivedQty)} — Awaiting QC Clearance` : 'Awaiting QA Clearance')
-              : 'Awaiting Store Receipt'}
+              ? (Number(poItem.receivedQty) > 0 ? `Received ${Number(poItem.receivedQty)} — Pending QC Approval` : 'Pending QC Approval')
+              : `Awaiting Store Receipt (${poItem.remainingQty || poItem.qty || ''})`}
           </span>
         </div>
       )
@@ -2490,77 +2575,121 @@ export default function ProductionRawMaterialCalculator({
           {!stockSummary.allInStock ? (
             stockSummary.unOrderedCount === 0 && stockSummary.orderedCount > 0 ? (
               /* All shortage items already have purchase orders placed / in QC pipeline */
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 16,
-                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-                border: '1px solid #bfdbfe',
-                borderLeft: '4px solid #2563eb',
-                padding: '14px 18px',
-                borderRadius: 10,
-                color: '#1e40af',
-                fontSize: 13,
-                flexWrap: 'wrap',
-                boxShadow: '0 2px 6px rgba(37, 99, 235, 0.08)'
-              }}>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'center', flex: 1, minWidth: 280 }}>
-                  <span style={{
-                    display: 'inline-flex',
+              (() => {
+                const anyInQc = stockSummary.orderedShortages.some((s) => {
+                  const po = getPoInfoForMaterial(s)
+                  return po?.status === 'RECEIVED_IN_QC' || po?.status === 'PARTIAL_IN_QC' || Number(po?.receivedQty || 0) > 0
+                })
+                const allInQc = stockSummary.orderedShortages.every((s) => {
+                  const po = getPoInfoForMaterial(s)
+                  return (po?.status === 'RECEIVED_IN_QC' || Number(po?.receivedQty || 0) > 0) && Number(po?.remainingQty || 0) <= 0
+                })
+                return (
+                  <div style={{
+                    display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    width: 32,
-                    height: 32,
-                    borderRadius: '50%',
-                    background: '#dbeafe',
-                    color: '#1d4ed8',
-                    fontSize: 16,
-                    fontWeight: 900,
-                    flexShrink: 0
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    background: anyInQc
+                      ? 'linear-gradient(135deg, #fefce8 0%, #fef3c7 100%)'
+                      : 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+                    border: anyInQc ? '1px solid #fde68a' : '1px solid #bfdbfe',
+                    borderLeft: anyInQc ? '4px solid #d97706' : '4px solid #2563eb',
+                    padding: '14px 18px',
+                    borderRadius: 10,
+                    color: anyInQc ? '#92400e' : '#1e40af',
+                    fontSize: 13,
+                    flexWrap: 'wrap',
+                    boxShadow: anyInQc ? '0 2px 6px rgba(217, 119, 6, 0.08)' : '0 2px 6px rgba(37, 99, 235, 0.08)'
                   }}>
-                    📦
-                  </span>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 13.5, color: '#1e3a8a' }}>
-                      Purchase Orders Active: {stockSummary.orderedCount} shortage item{stockSummary.orderedCount > 1 ? 's' : ''} in pipeline
+                    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flex: 1, minWidth: 280 }}>
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 32,
+                        height: 32,
+                        borderRadius: '50%',
+                        background: anyInQc ? '#fef3c7' : '#dbeafe',
+                        color: anyInQc ? '#b45309' : '#1d4ed8',
+                        fontSize: 16,
+                        fontWeight: 900,
+                        flexShrink: 0
+                      }}>
+                        {anyInQc ? '🔬' : '📦'}
+                      </span>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 13.5, color: anyInQc ? '#78350f' : '#1e3a8a' }}>
+                          {allInQc
+                            ? `Materials Received & In QC Check: ${stockSummary.orderedCount} item${stockSummary.orderedCount > 1 ? 's' : ''} awaiting QC approval`
+                            : anyInQc
+                              ? `Materials In Pipeline & QC: ${stockSummary.orderedCount} item${stockSummary.orderedCount > 1 ? 's' : ''} received or on order`
+                              : `Purchase Orders Active: ${stockSummary.orderedCount} shortage item${stockSummary.orderedCount > 1 ? 's' : ''} in pipeline`}
+                        </div>
+                        <div style={{ marginTop: 2, color: anyInQc ? '#92400e' : '#1d4ed8', fontSize: 12 }}>
+                          {allInQc
+                            ? 'Goods received at warehouse (GRN posted). Awaiting Quality Control (QC) clearance before batch dispensing: '
+                            : 'Orders created. Awaiting delivery receipt & QA/QC verification before batch dispensing: '}
+                          <strong>
+                            {stockSummary.orderedShortages.map((s) => {
+                              const po = getPoInfoForMaterial(s)
+                              const isQc = po?.status === 'RECEIVED_IN_QC' || po?.status === 'PARTIAL_IN_QC' || Number(po?.receivedQty || 0) > 0
+                              const statusLabel = isQc ? 'In QC Check' : 'Ordered'
+                              const ref = po?.grnRef || po?.poNumber
+                              return `${s.name} (${statusLabel}${ref ? ` - ${ref}` : ''})`
+                            }).join(', ')}
+                          </strong>.
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ marginTop: 2, color: '#1d4ed8', fontSize: 12 }}>
-                      Orders created. Awaiting delivery receipt &amp; QA/QC verification before batch dispensing:{' '}
-                      <strong>
-                        {stockSummary.orderedShortages.map((s) => {
-                          const po = getPoInfoForMaterial(s)
-                          const statusLabel = (po?.status === 'RECEIVED_IN_QC' && Number(s.avail || 0) === 0) ? 'In QC Check' : 'Ordered'
-                          return `${s.name} (${statusLabel}${po?.poNumber ? ` - ${po.poNumber}` : ''})`
-                        }).join(', ')}
-                      </strong>.
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+                      {anyInQc && (
+                        <Link
+                          to="/material-qc"
+                          style={{
+                            background: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: 8,
+                            padding: '7px 14px',
+                            fontWeight: 700,
+                            fontSize: 12.5,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            boxShadow: '0 2px 6px rgba(22, 163, 74, 0.25)'
+                          }}
+                          title="Go to Inward Material QC to view and approve lots"
+                        >
+                          🔬 Quality Control →
+                        </Link>
+                      )}
+                      <Link
+                        to="/inventory/orders"
+                        onClick={handleGoToPurchasingHub}
+                        style={{
+                          background: '#ffffff',
+                          color: '#1d4ed8',
+                          border: '1.5px solid #bfdbfe',
+                          borderRadius: 8,
+                          padding: '7px 14px',
+                          fontWeight: 700,
+                          fontSize: 12.5,
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
+                        }}
+                        title="View Purchase Orders in Purchasing Hub"
+                      >
+                        📋 Purchasing Hub →
+                      </Link>
                     </div>
                   </div>
-                </div>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
-                  <Link
-                    to="/inventory/orders"
-                    onClick={handleGoToPurchasingHub}
-                    style={{
-                      background: '#ffffff',
-                      color: '#1d4ed8',
-                      border: '1.5px solid #bfdbfe',
-                      borderRadius: 8,
-                      padding: '7px 14px',
-                      fontWeight: 700,
-                      fontSize: 12.5,
-                      textDecoration: 'none',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
-                    }}
-                    title="View Purchase Orders in Purchasing Hub"
-                  >
-                    📋 Purchasing Hub →
-                  </Link>
-                </div>
-              </div>
+                )
+              })()
             ) : (
               /* There are un-ordered shortages needing purchase orders */
               <div style={{
