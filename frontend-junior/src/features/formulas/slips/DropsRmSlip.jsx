@@ -1,5 +1,7 @@
 import React from 'react'
 import DropsSlipHeader from './DropsSlipHeader'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import './DropsSlip.css'
 
 function formatQty(q) {
@@ -383,32 +385,98 @@ export default function DropsRmSlip({
         <div className="drops-verification-group">
           <div className="drops-verification-line">
             <span className="drops-verification-lbl">Weight by/Date (Warehouse) :&nbsp;</span>
-            <input
-              className="drops-input drops-input-screen"
-              style={{ flex: 1 }}
+            <SignDateField
               value={verifications.weight_by_warehouse || ''}
-              disabled={readOnly}
+              signValue={verifications.weight_by_warehouse_sign}
+              dateValue={verifications.weight_by_warehouse_date}
+              onSignChange={(val) => {
+                onChange({
+                  ...d,
+                  verifications: {
+                    ...verifications,
+                    weight_by_warehouse_sign: val,
+                    weight_by_warehouse: val && verifications.weight_by_warehouse_date ? `${val} / ${verifications.weight_by_warehouse_date}` : (val || verifications.weight_by_warehouse_date || '')
+                  }
+                })
+              }}
+              onDateChange={(val) => {
+                onChange({
+                  ...d,
+                  verifications: {
+                    ...verifications,
+                    weight_by_warehouse_date: val,
+                    weight_by_warehouse: verifications.weight_by_warehouse_sign && val ? `${verifications.weight_by_warehouse_sign} / ${val}` : (val || verifications.weight_by_warehouse_sign || '')
+                  }
+                })
+              }}
               onChange={(e) => updateVerification('weight_by_warehouse', e.target.value)}
+              readOnly={readOnly}
+              signWidth="140px"
+              dateWidth="120px"
             />
           </div>
           <div className="drops-verification-line">
             <span className="drops-verification-lbl">Checked by / Date (Production) :&nbsp;</span>
-            <input
-              className="drops-input drops-input-screen"
-              style={{ flex: 1 }}
+            <SignDateField
               value={verifications.checked_by_production || ''}
-              disabled={readOnly}
+              signValue={verifications.checked_by_prod_sign}
+              dateValue={verifications.checked_by_prod_date}
+              onSignChange={(val) => {
+                onChange({
+                  ...d,
+                  verifications: {
+                    ...verifications,
+                    checked_by_prod_sign: val,
+                    checked_by_production: val && verifications.checked_by_prod_date ? `${val} / ${verifications.checked_by_prod_date}` : (val || verifications.checked_by_prod_date || '')
+                  }
+                })
+              }}
+              onDateChange={(val) => {
+                onChange({
+                  ...d,
+                  verifications: {
+                    ...verifications,
+                    checked_by_prod_date: val,
+                    checked_by_production: verifications.checked_by_prod_sign && val ? `${verifications.checked_by_prod_sign} / ${val}` : (val || verifications.checked_by_prod_sign || '')
+                  }
+                })
+              }}
               onChange={(e) => updateVerification('checked_by_production', e.target.value)}
+              readOnly={readOnly}
+              signWidth="140px"
+              dateWidth="120px"
             />
           </div>
           <div className="drops-verification-line">
             <span className="drops-verification-lbl">Checked by / Date (QA) :&nbsp;</span>
-            <input
-              className="drops-input drops-input-screen"
-              style={{ flex: 1 }}
+            <SignDateField
               value={verifications.checked_by_qa || ''}
-              disabled={readOnly}
+              signValue={verifications.checked_by_qa_sign}
+              dateValue={verifications.checked_by_qa_date}
+              onSignChange={(val) => {
+                onChange({
+                  ...d,
+                  verifications: {
+                    ...verifications,
+                    checked_by_qa_sign: val,
+                    checked_by_qa: val && verifications.checked_by_qa_date ? `${val} / ${verifications.checked_by_qa_date}` : (val || verifications.checked_by_qa_date || '')
+                  }
+                })
+              }}
+              onDateChange={(val) => {
+                onChange({
+                  ...d,
+                  verifications: {
+                    ...verifications,
+                    checked_by_qa_date: val,
+                    checked_by_qa: verifications.checked_by_qa_sign && val ? `${verifications.checked_by_qa_sign} / ${val}` : (val || verifications.checked_by_qa_sign || '')
+                  }
+                })
+              }}
               onChange={(e) => updateVerification('checked_by_qa', e.target.value)}
+              readOnly={readOnly}
+              signWidth="140px"
+              dateWidth="120px"
             />
           </div>
         </div>
@@ -495,30 +563,30 @@ export default function DropsRmSlip({
             <tr>
               <td className="drops-sig-lbl-col">Date</td>
               <td>
-                <input
-                  className="drops-input drops-input-screen"
-                  style={{ width: '100%', textAlign: 'center' }}
+                <AppDateField
                   value={signatures.date_prepared || ''}
                   disabled={readOnly}
+                  readOnly={readOnly}
                   onChange={(e) => updateSignature('date_prepared', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <input
-                  className="drops-input drops-input-screen"
-                  style={{ width: '100%', textAlign: 'center' }}
+                <AppDateField
                   value={signatures.date_reviewed || ''}
                   disabled={readOnly}
+                  readOnly={readOnly}
                   onChange={(e) => updateSignature('date_reviewed', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <input
-                  className="drops-input drops-input-screen"
-                  style={{ width: '100%', textAlign: 'center' }}
+                <AppDateField
                   value={signatures.date_approved || ''}
                   disabled={readOnly}
+                  readOnly={readOnly}
                   onChange={(e) => updateSignature('date_approved', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
             </tr>

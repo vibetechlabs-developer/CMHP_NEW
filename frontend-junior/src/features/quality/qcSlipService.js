@@ -49,7 +49,7 @@ export const qcSlipService = {
     // 3. Merge each order with its QC slip status
     return orderList.map((order) => {
       const orderIdStr = String(order.id)
-      const rawForm = order.dosage_form || order.dosageForm || order.product_type || order.category || 'Tablet'
+      const rawForm = order.dosage_form || order.dosageForm || order.product_type || order.category || order.product_name || order.name || order.product || 'Tablet'
       const normType = normalizeProductTypeKey(rawForm)
       const displayType = getProductTypeDisplayName(normType || rawForm)
 

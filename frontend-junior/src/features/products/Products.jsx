@@ -1855,44 +1855,6 @@ export default function Products() {
                         >
                           <span>🖨️</span> Print / Save PDF
                         </button>
-                        <button
-                          type="button"
-                          className="export-menu-item"
-                          onClick={() => {
-                            setShowExportMenu(false)
-                            exportFormulaExcel({
-                              product: activeProduct,
-                              formula: activeFormula,
-                              revision: activeRevision,
-                              materials: calculatedMaterials,
-                              batchQty: requiredBatchQty,
-                              batchUnit: requiredBatchUnit,
-                              scaleFactor: currentScaleFactor,
-                              approval: activeApproval,
-                              companyName: activeCompanyId === 2 ? 'TEJ BIOCARE HEALTHCARE PVT. LTD.' : 'CMHP PHARMACEUTICALS PVT. LTD.',
-                            })
-                          }}
-                        >
-                          <span>📊</span> Export to Excel (.xls)
-                        </button>
-                        <button
-                          type="button"
-                          className="export-menu-item"
-                          onClick={() => {
-                            setShowExportMenu(false)
-                            exportFormulaCsv({
-                              product: activeProduct,
-                              formula: activeFormula,
-                              revision: activeRevision,
-                              materials: calculatedMaterials,
-                              batchQty: requiredBatchQty,
-                              batchUnit: requiredBatchUnit,
-                              approval: activeApproval,
-                            })
-                          }}
-                        >
-                          <span>📑</span> Export to CSV
-                        </button>
                       </div>
                     )}
                   </div>

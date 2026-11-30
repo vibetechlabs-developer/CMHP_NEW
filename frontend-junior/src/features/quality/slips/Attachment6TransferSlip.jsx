@@ -1,5 +1,7 @@
 import React from 'react'
 import cmhpLogo from '../../../assets/cmhp_invoice_logo.png'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import { QcSlipInput, QcSlipText } from './QcSlipEditable'
 import './TabletQcSlip.css'
 
@@ -172,12 +174,12 @@ function Att6Table({ data = {}, onChange, isEditable = true, branding = {}, isCo
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
                   <span style={{ fontWeight: 700, marginRight: '8px' }}>MFG. DATE :</span>
-                  <QcSlipInput
+                  <AppDateField
                     value={data.mfg_date || ''}
-                    onChange={(v) => update('mfg_date', v)}
+                    onChange={(e) => update('mfg_date', e.target.value)}
                     readOnly={!isEditable}
                     style={{ width: '180px' }}
-                    placeholder="DD-MM-YYYY"
+                    placeholder="DD/MM/YYYY"
                   />
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center' }}>
@@ -236,22 +238,22 @@ function Att6Table({ data = {}, onChange, isEditable = true, branding = {}, isCo
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                   <span style={{ fontWeight: 700, marginRight: '6px' }}>Sign By./ Date (QA) :</span>
-                  <QcSlipInput
+                  <SignDateField
                     value={data.sign_qa || ''}
-                    onChange={(v) => update('sign_qa', v)}
+                    onChange={(e) => update('sign_qa', e.target.value)}
                     readOnly={!isEditable}
-                    style={{ width: '160px' }}
-                    placeholder="Signature / Date"
+                    signWidth="70px"
+                    dateWidth="95px"
                   />
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', flex: 1, justifyContent: 'flex-end' }}>
                   <span style={{ fontWeight: 700, marginRight: '6px' }}>Received By / Date (Warehouse - FP) :</span>
-                  <QcSlipInput
+                  <SignDateField
                     value={data.sign_wh || ''}
-                    onChange={(v) => update('sign_wh', v)}
+                    onChange={(e) => update('sign_wh', e.target.value)}
                     readOnly={!isEditable}
-                    style={{ width: '160px' }}
-                    placeholder="Signature / Date"
+                    signWidth="70px"
+                    dateWidth="95px"
                   />
                 </div>
               </div>

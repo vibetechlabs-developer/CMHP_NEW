@@ -592,7 +592,7 @@ export default function TestRequestSlipEditor({
 
   const handlePrint = async () => {
     if (isPlaceholder) return
-    await triggerSlipPrint()
+    await triggerSlipPrint(sheetRef.current)
   }
 
   const slipTitle =
@@ -692,7 +692,7 @@ export default function TestRequestSlipEditor({
           customMessage={resolved?.config?.customMessage || ''}
         />
       ) : typeKey === 'drops' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           {variant === 'bulk' ? (
             <DropsTestRequestBulkSlip
               data={dropsBulkData}
@@ -709,7 +709,7 @@ export default function TestRequestSlipEditor({
           )}
         </div>
       ) : typeKey === 'mother-tincture' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           {variant === 'bulk' ? (
             <MotherTinctureTestRequestBeforeFilterSlip
               data={mtBeforeData}
@@ -725,7 +725,7 @@ export default function TestRequestSlipEditor({
           )}
         </div>
       ) : typeKey === 'syrup' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           <SyrupTestRequestBulkSlip
             data={syrupBulkData}
             onChange={setSyrupBulkData}
@@ -733,7 +733,7 @@ export default function TestRequestSlipEditor({
           />
         </div>
       ) : typeKey === 'tablet' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           {variant === 'bulk' ? (
             <TabletTestRequestBulkSlip
               data={tabletBulkData}

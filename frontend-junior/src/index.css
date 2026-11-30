@@ -1142,6 +1142,40 @@ select {
 }
 
 /* =========================================================
+   13.1 DOCUMENT & SLIP INPUT RESETS
+   Prevent 44px global touch min-height from inflating printable document tables
+   ========================================================= */
+.cmhp-printable-slip input,
+.cmhp-printable-slip select,
+.cmhp-printable-slip textarea,
+.drops-slip-page input,
+.drops-slip-page select,
+.drops-slip-page textarea,
+.drops-att1-page input,
+.drops-att4-page input,
+.drops-att2-page input,
+.drops-att3-page input,
+.bmr-sheet input,
+.bmr-sheet select,
+.bmr-sheet textarea,
+.bmr-form-container input,
+.bmr-form-container select,
+.bmr-sheet-wrapper input,
+.tablet-slip-sheet input,
+.tablet-slip-sheet select,
+.syrup-slip-sheet input,
+.syrup-slip-sheet select,
+.test-req-page input,
+.trs-table input,
+.qc-cell-input,
+.drops-input,
+.slip-input {
+  min-height: unset !important;
+  border-radius: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* =========================================================
    14. TABLES
    ========================================================= */
 

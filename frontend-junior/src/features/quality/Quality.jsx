@@ -2530,31 +2530,6 @@ export default function Quality() {
           footer={
             <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', gap: 8 }}>
-                <Button
-                  variant="secondary"
-                  onClick={() =>
-                    exportFormulaExcel({
-                      product: {
-                        name: reviewFormulaModal.productName,
-                        code: reviewFormulaModal.productCode,
-                      },
-                      formula: {
-                        name: reviewFormulaModal.formulaName,
-                        base_quantity: reviewFormulaModal.formulaBaseQuantity,
-                        base_unit: reviewFormulaModal.formulaBaseUnit,
-                      },
-                      revision: { name: reviewFormulaModal.revisionName },
-                      materials: reviewFormulaModal.materials || [],
-                      batchQty: reviewFormulaModal.batchQuantity,
-                      batchUnit: reviewFormulaModal.batchUnit,
-                      scaleFactor: reviewFormulaModal.scaleFactor,
-                      approval: reviewFormulaModal,
-                      companyName: activeCompanyId === 3 ? 'TEJ BIOCARE HEALTHCARE PVT. LTD.' : 'CMHP PHARMACEUTICALS PVT. LTD.',
-                    })
-                  }
-                >
-                  ?? Export Excel (.xls)
-                </Button>
                 <Button variant="secondary" onClick={() => exportFormulaPrint()}>
                   ??? Print / Save PDF
                 </Button>

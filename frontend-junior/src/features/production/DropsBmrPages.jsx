@@ -1,6 +1,7 @@
 import React from 'react'
 import SpecimenUpload from './SpecimenUpload'
 import { formatDateDDMMYYYY } from './bmrDateUtils'
+import SignDateField from '../../components/SignDateField'
 
 export function getDropsPageRenderers({
   data,
@@ -17,61 +18,71 @@ const renderPage1 = () => (
     <div className="bmr-sheet bmr-drops-sheet" key="page-1">
       {renderHeader(1)}
       <div className="bmr-body bmr-p1-body">
-        <div className="bmr-section-title" style={{ textDecoration: 'underline', fontWeight: 'bold', margin: '4pt 0 6pt' }}>
+        <div className="bmr-section-title" style={{ textDecoration: 'underline', fontWeight: 'bold', margin: '14pt 0 10pt', fontSize: '10pt' }}>
           Product Details
         </div>
         <div className="bmr-p1-details-grid">
           <div className="bmr-p1-row">
             <span className="bmr-p1-label">1 Manufacturing Date</span>
             <span className="bmr-p1-colon">:</span>
-            <BmrDateField
-              className="bmr-line-input"
-              value={data.page1.mfg_date || ''}
-              onChange={(e) => updatePage('page1', 'mfg_date', e.target.value)}
-            />
+            <div className="bmr-p1-field">
+              <BmrDateField
+                className="bmr-p1-input"
+                value={data.page1.mfg_date || ''}
+                onChange={(e) => updatePage('page1', 'mfg_date', e.target.value)}
+              />
+            </div>
           </div>
           <div className="bmr-p1-row">
-            <span className="bmr-p1-label">2 Expiry Date / Best Use Before :</span>
+            <span className="bmr-p1-label">2 Expiry Date / Best Use Before</span>
             <span className="bmr-p1-colon">:</span>
-            <input
-              className="bmr-line-input"
-              value={data.page1.expiry_date !== undefined ? data.page1.expiry_date : '5 YEARS'}
-              onChange={(e) => updatePage('page1', 'expiry_date', e.target.value)}
-            />
+            <div className="bmr-p1-field">
+              <input
+                className="bmr-p1-input"
+                value={data.page1.expiry_date !== undefined ? data.page1.expiry_date : '5 YEARS'}
+                onChange={(e) => updatePage('page1', 'expiry_date', e.target.value)}
+              />
+            </div>
           </div>
           <div className="bmr-p1-row">
             <span className="bmr-p1-label">3 Batch Size</span>
             <span className="bmr-p1-colon">:</span>
-            <input
-              className="bmr-line-input"
-              value={data.page1.batch_size || ''}
-              onChange={(e) => updatePage('page1', 'batch_size', e.target.value)}
-            />
+            <div className="bmr-p1-field">
+              <input
+                className="bmr-p1-input"
+                value={data.page1.batch_size || ''}
+                onChange={(e) => updatePage('page1', 'batch_size', e.target.value)}
+              />
+            </div>
           </div>
           <div className="bmr-p1-row">
-            <span className="bmr-p1-label">4 Date of Manufacturing Started:</span>
+            <span className="bmr-p1-label">4 Date of Manufacturing Started</span>
             <span className="bmr-p1-colon">:</span>
-            <BmrDateField
-              className="bmr-line-input"
-              value={data.page1.mfg_started || ''}
-              onChange={(e) => updatePage('page1', 'mfg_started', e.target.value)}
-            />
+            <div className="bmr-p1-field">
+              <BmrDateField
+                className="bmr-p1-input"
+                value={data.page1.mfg_started || ''}
+                onChange={(e) => updatePage('page1', 'mfg_started', e.target.value)}
+              />
+            </div>
           </div>
           <div className="bmr-p1-row">
             <span className="bmr-p1-label">5 Date of Manufacturing Completed</span>
             <span className="bmr-p1-colon">:</span>
-            <BmrDateField
-              className="bmr-line-input"
-              value={data.page1.mfg_completed || ''}
-              onChange={(e) => updatePage('page1', 'mfg_completed', e.target.value)}
-            />
+            <div className="bmr-p1-field">
+              <BmrDateField
+                className="bmr-p1-input"
+                value={data.page1.mfg_completed || ''}
+                onChange={(e) => updatePage('page1', 'mfg_completed', e.target.value)}
+              />
+            </div>
           </div>
         </div>
 
         <table className="bmr-p1-attachments-table">
           <colgroup>
-            <col style={{ width: '456pt' }} />
-            <col style={{ width: '60pt' }} />
+            <col style={{ width: '84%' }} />
+            <col style={{ width: '16%' }} />
           </colgroup>
           <thead>
             <tr>
@@ -131,26 +142,34 @@ const renderPage1 = () => (
     <div className="bmr-sheet bmr-drops-sheet" key="page-2">
       {renderHeader(2)}
       <div className="bmr-body">
-        <div className="bmr-sign-row" style={{ marginBottom: 12 }}>
-          <div className="bmr-sign-item">
-            <span>Checked by/Date: </span>
-            <input
-              className="bmr-line-input"
-              value={data.page2.checked_by_date}
-              placeholder="Sign / Date"
-              onChange={(e) => updatePage('page2', 'checked_by_date', e.target.value)}
-            />
-            <span style={{ fontSize: 10, color: '#475569' }}>(Liquid Department In-charge)</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', margin: '14pt 4pt 16pt' }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: '9.5pt', fontWeight: 'bold' }}>Checked by/Date</span>
+              <SignDateField
+                value={data.page2.checked_by_date}
+                onChange={(e) => updatePage('page2', 'checked_by_date', e.target.value)}
+                signWidth="75px"
+                dateWidth="105px"
+              />
+            </div>
+            <div style={{ fontSize: '9pt', marginTop: '3pt', color: '#000000' }}>
+              Liquid Department In-charge
+            </div>
           </div>
-          <div className="bmr-sign-item">
-            <span>Verified by/Date: </span>
-            <input
-              className="bmr-line-input"
-              value={data.page2.verified_by_date}
-              placeholder="Sign / Date"
-              onChange={(e) => updatePage('page2', 'verified_by_date', e.target.value)}
-            />
-            <span style={{ fontSize: 10, color: '#475569' }}>(QA)</span>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: '9.5pt', fontWeight: 'bold' }}>Verified by/Date</span>
+              <SignDateField
+                value={data.page2.verified_by_date}
+                onChange={(e) => updatePage('page2', 'verified_by_date', e.target.value)}
+                signWidth="75px"
+                dateWidth="105px"
+              />
+            </div>
+            <div style={{ fontSize: '9pt', marginTop: '3pt', textAlign: 'center', color: '#000000' }}>
+              QA
+            </div>
           </div>
         </div>
 
@@ -255,24 +274,22 @@ const renderPage1 = () => (
         </table>
 
         <div style={{ margin: '14px 0 20px', lineHeight: '2' }}>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <strong>Checked By / Date (Warehouse) : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 260 }}
+            <SignDateField
               value={data.page3.warehouse_checked_by_date}
-              placeholder="Signature / Date"
               onChange={(e) => updatePage('page3', 'warehouse_checked_by_date', e.target.value)}
+              signWidth="75px"
+              dateWidth="105px"
             />
           </div>
-          <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6 }}>
             <strong>Verified By/Date ( QA) : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 260 }}
+            <SignDateField
               value={data.page3.qa_verified_by_date}
-              placeholder="Signature / Date"
               onChange={(e) => updatePage('page3', 'qa_verified_by_date', e.target.value)}
+              signWidth="75px"
+              dateWidth="105px"
             />
           </div>
         </div>
@@ -387,22 +404,20 @@ const renderPage1 = () => (
         <div className="bmr-sign-row" style={{ margin: '10px 0 16px' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Checked By / Date (Production) : </strong>
-            <BmrDateField
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page4.checked_by_prod_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page4', 'checked_by_prod_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Verified by/Date (QA) : </strong>
-            <BmrDateField
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page4.verified_by_qa_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page4', 'verified_by_qa_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>
@@ -490,30 +505,30 @@ const renderPage1 = () => (
         <div style={{ marginBottom: 4, lineHeight: '1.4' }}>
           <div>
             <strong>Cleaned by/ Date (Production) : </strong>
-            <input
-              className="bmr-line-input"
+            <SignDateField
               value={data.page5.cleaned_by_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page5', 'cleaned_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <div>
               <strong>Checked by/ Date (Production) : </strong>
-              <input
-                className="bmr-line-input"
+              <SignDateField
                 value={data.page5.checked_by_date}
-                placeholder="Sign / Date"
                 onChange={(e) => updatePage('page5', 'checked_by_date', e.target.value)}
+                signWidth="70px"
+                dateWidth="95px"
               />
             </div>
             <div>
               <strong>Verified by /Date (QA) : </strong>
-              <input
-                className="bmr-line-input"
+              <SignDateField
                 value={data.page5.verified_by_date}
-                placeholder="Sign / Date"
                 onChange={(e) => updatePage('page5', 'verified_by_date', e.target.value)}
+                signWidth="70px"
+                dateWidth="95px"
               />
             </div>
           </div>
@@ -632,102 +647,98 @@ const renderPage1 = () => (
         <div style={{ margin: '4px 0', lineHeight: '1.4' }}>
           <div>
             <strong>Done by/Date (Production) : </strong>
-            <input
-              className="bmr-line-input"
+            <SignDateField
               value={data.page5.done_by_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page5', 'done_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <div>
               <strong>Checked by/Date(Production) : </strong>
-              <input
-                className="bmr-line-input"
+              <SignDateField
                 value={data.page5.checked_by_prod_date}
-                placeholder="Sign / Date"
                 onChange={(e) => updatePage('page5', 'checked_by_prod_date', e.target.value)}
+                signWidth="70px"
+                dateWidth="95px"
               />
             </div>
             <div>
               <strong>Verified by/Date (QA) : </strong>
-              <input
-                className="bmr-line-input"
+              <SignDateField
                 value={data.page5.verified_by_qa_date}
-                placeholder="Sign / Date"
                 onChange={(e) => updatePage('page5', 'verified_by_qa_date', e.target.value)}
+                signWidth="70px"
+                dateWidth="95px"
               />
             </div>
           </div>
         </div>
 
-        <div style={{ border: '1px solid #cbd5e1', padding: '4px 8px', background: '#f8fafc', borderRadius: 4, fontSize: '8pt' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 18 }}>
+        <div className="bmr-p5-transfers-box" style={{ padding: '6pt 4pt', fontSize: '8.5pt' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 20 }}>
             <strong>PROD: </strong> Test request sent to QA department on date
             <BmrDateField
               className="bmr-line-input"
-              style={{ width: 95, fontSize: '8pt' }}
+              style={{ width: 105, fontSize: '8.5pt' }}
               value={data.page5.prod_test_req_date}
               onChange={(e) => updatePage('page5', 'prod_test_req_date', e.target.value)}
             />
             for bulk sampling. Sign/Date:
-            <input
-              className="bmr-line-input"
-              style={{ width: 75, fontSize: '8pt' }}
+            <SignDateField
               value={data.page5.prod_test_req_sign}
-              placeholder="Sign"
               onChange={(e) => updatePage('page5', 'prod_test_req_sign', e.target.value)}
+              signWidth="60px"
+              dateWidth="85px"
             />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 20, marginTop: 4 }}>
             <strong>QA: </strong> Test request sent to QC department on date
             <BmrDateField
               className="bmr-line-input"
-              style={{ width: 95, fontSize: '8pt' }}
+              style={{ width: 105, fontSize: '8.5pt' }}
               value={data.page5.qa_test_req_date}
               onChange={(e) => updatePage('page5', 'qa_test_req_date', e.target.value)}
             />
             for bulk analysis. Sign/Date:
-            <input
-              className="bmr-line-input"
-              style={{ width: 75, fontSize: '8pt' }}
+            <SignDateField
               value={data.page5.qa_test_req_sign}
-              placeholder="Sign"
               onChange={(e) => updatePage('page5', 'qa_test_req_sign', e.target.value)}
+              signWidth="60px"
+              dateWidth="85px"
             />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 20, marginTop: 4 }}>
             <strong>QC: </strong> Bulk Release slip sent to QA on date
             <BmrDateField
               className="bmr-line-input"
-              style={{ width: 95, fontSize: '8pt' }}
+              style={{ width: 105, fontSize: '8.5pt' }}
               value={data.page5.qc_bulk_release_date}
               onChange={(e) => updatePage('page5', 'qc_bulk_release_date', e.target.value)}
             />
             Sign/Date:
-            <input
-              className="bmr-line-input"
-              style={{ width: 75, fontSize: '8pt' }}
+            <SignDateField
               value={data.page5.qc_bulk_release_sign}
-              placeholder="Sign"
               onChange={(e) => updatePage('page5', 'qc_bulk_release_sign', e.target.value)}
+              signWidth="60px"
+              dateWidth="85px"
             />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap', height: 20, marginTop: 4 }}>
             <strong>QA: </strong> Bulk Release slip sent to Production on date
             <BmrDateField
               className="bmr-line-input"
-              style={{ width: 95, fontSize: '8pt' }}
+              style={{ width: 105, fontSize: '8.5pt' }}
               value={data.page5.qa_bulk_release_date}
               onChange={(e) => updatePage('page5', 'qa_bulk_release_date', e.target.value)}
             />
             for filling. Sign/Date:
-            <input
-              className="bmr-line-input"
-              style={{ width: 75, fontSize: '8pt' }}
+            <SignDateField
               value={data.page5.qa_bulk_release_sign}
-              placeholder="Sign"
               onChange={(e) => updatePage('page5', 'qa_bulk_release_sign', e.target.value)}
+              signWidth="60px"
+              dateWidth="85px"
             />
           </div>
         </div>
@@ -814,22 +825,20 @@ const renderPage1 = () => (
         <div className="bmr-sign-row" style={{ margin: '10px 0 16px' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Checked By/Date (Production) : </strong>
-            <BmrDateField
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page6.checked_by_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page6', 'checked_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Verified by/Date (QA) : </strong>
-            <BmrDateField
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page6.verified_by_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page6', 'verified_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>
@@ -989,20 +998,20 @@ const renderPage1 = () => (
         <div className="bmr-sign-row" style={{ margin: '10px 0 16px' }}>
           <div>
             <strong>Checked by/Date (Production) : </strong>
-            <input
-              className="bmr-line-input"
+            <SignDateField
               value={data.page7.checked_by_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page7', 'checked_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div>
             <strong>Verified by/Date (QA) : </strong>
-            <input
-              className="bmr-line-input"
+            <SignDateField
               value={data.page7.verified_by_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page7', 'verified_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>
@@ -1234,23 +1243,21 @@ const renderPage1 = () => (
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Checked by/Date (production): </strong>
-            <BmrDateField
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page8.checked_by_prod}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page8', 'checked_by_prod', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>
         <div style={{ margin: '2pt 0 3pt', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <strong>Checked by/Date (QA): </strong>
-          <BmrDateField
-            className="bmr-line-input"
-            style={{ width: 140 }}
+          <SignDateField
             value={data.page8.checked_by_qa}
-            placeholder="Sign / Date"
             onChange={(e) => updatePage('page8', 'checked_by_qa', e.target.value)}
+            signWidth="70px"
+            dateWidth="95px"
           />
         </div>
 
@@ -1339,7 +1346,7 @@ const renderPage1 = () => (
 
     return (
       <div className="bmr-sheet bmr-drops-sheet" key="page-9">
-        {renderHeader()}
+        {renderHeader(9)}
         <div className="bmr-body bmr-p9-body">
           <table className="bmr-table" style={{ marginBottom: 3 }}>
             <colgroup>
@@ -1620,22 +1627,20 @@ const renderPage1 = () => (
           <div className="bmr-sign-row" style={{ margin: '2pt 0 2pt' }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <strong>Checked by/Date (Production) : </strong>
-              <BmrDateField
-                className="bmr-line-input"
-                style={{ width: 140 }}
+              <SignDateField
                 value={data.page9.checked_by_date}
-                placeholder="Sign / Date"
                 onChange={(e) => updatePage('page9', 'checked_by_date', e.target.value)}
+                signWidth="70px"
+                dateWidth="95px"
               />
             </div>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <strong>Verified by/ Date (QA) : </strong>
-              <BmrDateField
-                className="bmr-line-input"
-                style={{ width: 140 }}
+              <SignDateField
                 value={data.page9.verified_by_date}
-                placeholder="Sign / Date"
                 onChange={(e) => updatePage('page9', 'verified_by_date', e.target.value)}
+                signWidth="70px"
+                dateWidth="95px"
               />
             </div>
           </div>
@@ -1714,25 +1719,23 @@ const renderPage1 = () => (
           </tbody>
         </table>
 
-        <div className="bmr-sign-row" style={{ margin: '2pt 0 4pt', display: 'flex', justifyContent: 'space-between', fontSize: '8.5pt' }}>
-          <div>
+        <div className="bmr-sign-row" style={{ margin: '2pt 0 4pt', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '8.5pt' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Checked By/Date (Packing) : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 120 }}
+            <SignDateField
               value={data.page10.checked_by_date || ''}
-              placeholder=""
               onChange={(e) => updatePage('page10', 'checked_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
-          <div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <strong>Verified by/Date ( QA) : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 120 }}
+            <SignDateField
               value={data.page10.verified_by_date || ''}
-              placeholder=""
               onChange={(e) => updatePage('page10', 'verified_by_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>
@@ -2204,7 +2207,7 @@ const renderPage1 = () => (
 
     return (
       <div className="bmr-sheet bmr-drops-sheet" key="page-12">
-        {renderHeader()}
+        {renderHeader(12)}
         <div className="bmr-body bmr-p12-body">
           <div className="bmr-section-title" style={{ margin: '1pt 0 1pt' }}>LABEL / CARTON CODING:</div>
           <p style={{ margin: '1pt 0 2pt', fontSize: '8.5pt' }}>
@@ -2423,10 +2426,8 @@ const renderPage1 = () => (
                     )}
                   </td>
                   <td>
-                    <input
-                      className="bmr-cell-input"
+                    <SignDateField
                       value={data.page12.packing_area_clearance?.[row.id]?.sign_date || ''}
-                      placeholder="Sign / Date"
                       onChange={(e) =>
                         setData((p) => ({
                           ...p,
@@ -2442,6 +2443,8 @@ const renderPage1 = () => (
                           },
                         }))
                       }
+                      signWidth="60px"
+                      dateWidth="90px"
                     />
                   </td>
                 </tr>
@@ -2451,12 +2454,11 @@ const renderPage1 = () => (
 
           <div style={{ margin: '2pt 0 3pt', fontSize: '8.5pt' }}>
             <strong style={{ marginRight: 6 }}>Verified by/Date (QA) </strong>
-            <BmrDateField
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page12.verified_by_qa_date}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page12', 'verified_by_qa_date', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
 
@@ -3520,22 +3522,20 @@ const renderPage1 = () => (
         <div style={{ display: 'flex', justifyContent: 'space-between', margin: '4pt 0 10pt', fontSize: '9pt' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <strong>Prepared by/ Date Production : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page19?.yield_dev_prod_sign || ''}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page19', 'yield_dev_prod_sign', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <strong>Approved by/ Date QA : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page19?.yield_dev_qa_sign || ''}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page19', 'yield_dev_qa_sign', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>
@@ -3627,22 +3627,20 @@ const renderPage1 = () => (
         <div style={{ display: 'flex', justifyContent: 'space-between', margin: '8pt 0 10pt', fontSize: '9pt' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <strong>Prepared by/ Date Production : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page19?.proc_dev_prod_sign || ''}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page19', 'proc_dev_prod_sign', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <strong>Approved by/ Date QA : </strong>
-            <input
-              className="bmr-line-input"
-              style={{ width: 140 }}
+            <SignDateField
               value={data.page19?.proc_dev_qa_sign || ''}
-              placeholder="Sign / Date"
               onChange={(e) => updatePage('page19', 'proc_dev_qa_sign', e.target.value)}
+              signWidth="70px"
+              dateWidth="95px"
             />
           </div>
         </div>

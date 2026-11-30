@@ -159,7 +159,7 @@ export default function MaterialQC() {
   }, [activeTab, loadQcOrders])
 
   const handleOpenOrderSlip = (order, isCompleted = false) => {
-    const rawType = order.dosage_form || order.dosageForm || order.product_type || order.productType || 'tablet'
+    const rawType = order.dosage_form || order.dosageForm || order.product_type || order.productType || order.productName || order.product_name || order.product || ''
     const detected = normalizeProductTypeKey(rawType) || 'tablet'
     setProductType(detected)
 
@@ -187,9 +187,10 @@ export default function MaterialQC() {
         ...merged,
       })
     } else {
+      const deptName = detected === 'mother-tincture' ? 'MOTHER TINCTURE' : (detected === 'drops' || detected === 'syrup' ? 'ORAL LIQUID' : (detected === 'oil' ? 'EXTERNAL PREPARATION' : 'TABLET'))
       setTestReqInitialData({
         to_department: 'QUALITY CONTROL',
-        department: detected === 'mother-tincture' ? 'MOTHER TINCTURE' : (detected === 'syrup' ? 'SYRUP' : 'TABLET'),
+        department: deptName,
         ...merged,
       })
     }
@@ -357,7 +358,7 @@ export default function MaterialQC() {
       received_qa: rec.qc_head_name || '',
       received_qc: '',
       sampled_qa: '',
-      department: detected === 'mother-tincture' ? 'MOTHER TINCTURE' : (detected === 'syrup' ? 'SYRUP' : 'TABLET'),
+      department: detected === 'mother-tincture' ? 'MOTHER TINCTURE' : (detected === 'drops' || detected === 'syrup' ? 'ORAL LIQUID' : (detected === 'oil' ? 'EXTERNAL PREPARATION' : 'TABLET')),
       test_appearance: true,
       test_odor: true,
       test_wt_ml: true,

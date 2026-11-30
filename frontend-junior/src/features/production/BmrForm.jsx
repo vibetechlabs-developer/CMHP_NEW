@@ -3,6 +3,9 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { formatDateDDMMYYYY, toIsoDate } from './bmrDateUtils'
 import { productionService } from './productionService'
+import AppDateField from '../../components/AppDateField'
+import SignDateField from '../../components/SignDateField'
+import { triggerSlipPrint } from '../../utils/slipPrintService'
 import {
   getBmrTemplate,
   normalizeProductTypeKey,
@@ -307,13 +310,25 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
   // Print Handlers
   const handlePrintFull = () => {
     setPrintCurrentOnly(false)
-    setTimeout(() => window.print(), 150)
+    setTimeout(async () => {
+      const el = document.querySelector('.bmr-print-only-container')
+      if (el) {
+        await triggerSlipPrint(el, { title: `${productName || 'BMR'} - Full Record` })
+      } else {
+        window.print()
+      }
+    }, 150)
   }
 
   const handlePrintCurrent = () => {
     setPrintCurrentOnly(true)
-    setTimeout(() => {
-      window.print()
+    setTimeout(async () => {
+      const el = document.querySelector('.bmr-print-only-container')
+      if (el) {
+        await triggerSlipPrint(el, { title: `${productName || 'BMR'} - Section ${activeSection}` })
+      } else {
+        window.print()
+      }
       setPrintCurrentOnly(false)
     }, 150)
   }
@@ -409,6 +424,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
           className="bmr-date-picker-icon no-print"
           title="Choose date"
           onClick={openCalendar}
+          style={{ cursor: 'pointer' }}
         >
           📅
         </span>
@@ -420,11 +436,11 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
           style={{
             position: 'absolute',
             opacity: 0,
-            width: 0,
-            height: 0,
-            pointerEvents: 'none',
+            width: '20px',
+            height: '20px',
+            right: 0,
             bottom: 0,
-            left: 0,
+            cursor: readOnly || disabled ? 'default' : 'pointer',
           }}
           value={toIsoDate(value)}
           onChange={(e) => {
@@ -436,21 +452,26 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
   }
 
   const renderYesNo = (val, onToggle) => (
-    <div className="bmr-yes-no-group">
-      <button
-        type="button"
-        className={`bmr-yn-btn ${val === 'Yes' ? 'active-yes' : ''}`}
-        onClick={() => onToggle('Yes')}
-      >
-        Yes
-      </button>
-      <button
-        type="button"
-        className={`bmr-yn-btn ${val === 'No' ? 'active-no' : ''}`}
-        onClick={() => onToggle('No')}
-      >
-        No
-      </button>
+    <div className="bmr-yes-no-wrap">
+      <div className="bmr-yes-no-group no-print">
+        <button
+          type="button"
+          className={`bmr-yn-btn ${val === 'Yes' ? 'active-yes' : ''}`}
+          onClick={() => onToggle('Yes')}
+        >
+          Yes
+        </button>
+        <button
+          type="button"
+          className={`bmr-yn-btn ${val === 'No' ? 'active-no' : ''}`}
+          onClick={() => onToggle('No')}
+        >
+          No
+        </button>
+      </div>
+      <span className="print-only bmr-yes-no-print-val" style={{ fontWeight: 'normal', fontSize: '8.5pt' }}>
+        {val === 'Yes' ? 'Yes' : val === 'No' ? 'No' : 'Yes/No'}
+      </span>
     </div>
   )
 
@@ -779,6 +800,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
       renderFooter,
       renderYesNo,
       BmrDateField,
+      SignDateField,
     })
   }, [template, data])
 

@@ -287,6 +287,10 @@
 
 /* PRINT STYLES */
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
   body * {
     visibility: hidden;
   }
@@ -294,15 +298,20 @@
     visibility: visible;
   }
   .att3-sheet {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100% !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 210mm !important;
+    max-width: 210mm !important;
     border: 1.5px solid #000 !important;
     box-shadow: none !important;
-    margin: 0 !important;
-    page-break-inside: avoid;
-    break-inside: avoid;
+    margin: 0 auto !important;
+    padding: 10mm 12mm !important;
+    box-sizing: border-box !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
   }
   .no-print,
   .bulk-slip-toolbar,
@@ -315,5 +324,8 @@
   .att3-input {
     border-bottom: none !important;
     background: transparent !important;
+    min-height: unset !important;
+    height: 22px !important;
+    line-height: 22px !important;
   }
 }

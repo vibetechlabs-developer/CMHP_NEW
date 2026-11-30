@@ -1,6 +1,8 @@
 import React from 'react'
 import cmhpLogo from '../../../assets/cmhp_invoice_logo.png'
 import dropsLogo from '../../../assets/drops_logo.png'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import '../../formulas/slips/DropsSlip.css'
 
 export function getInitialDropsBulkReleaseData(initial = {}) {
@@ -156,9 +158,9 @@ export default function DropsBulkReleaseSlip({
           <tr>
             <td style={{ fontWeight: 700 }}>
               <span>MFG. DATE&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;</span>
-              <input
+              <AppDateField
                 className="drops-input drops-input-screen"
-                style={{ width: '60%', fontWeight: 400 }}
+                style={{ width: '60%' }}
                 value={d.mfg_date || ''}
                 disabled={readOnly}
                 onChange={(e) => update('mfg_date', e.target.value)}
@@ -337,24 +339,24 @@ export default function DropsBulkReleaseSlip({
             <td style={{ width: '50%', padding: '6px 8px' }}>
               <div style={{ display: 'flex', alignItems: 'center' }}>
                 <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Sign By / Date (QC) :&nbsp;</span>
-                <input
-                  className="drops-input drops-input-screen"
-                  style={{ flex: 1 }}
+                <SignDateField
                   value={d.sign_qc || ''}
                   disabled={readOnly}
                   onChange={(e) => update('sign_qc', e.target.value)}
+                  signWidth="70px"
+                  dateWidth="100px"
                 />
               </div>
             </td>
             <td style={{ width: '50%', padding: '6px 8px' }}>
               <div style={{ display: 'flex', alignItems: 'center' }}>
                 <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Recieved By / Date (QA) :&nbsp;</span>
-                <input
-                  className="drops-input drops-input-screen"
-                  style={{ flex: 1 }}
+                <SignDateField
                   value={d.received_qa || ''}
                   disabled={readOnly}
                   onChange={(e) => update('received_qa', e.target.value)}
+                  signWidth="70px"
+                  dateWidth="100px"
                 />
               </div>
             </td>
@@ -369,22 +371,22 @@ export default function DropsBulkReleaseSlip({
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', alignItems: 'center', width: '48%' }}>
                   <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Sign By./ Date (QA) :&nbsp;</span>
-                  <input
-                    className="drops-input drops-input-screen"
-                    style={{ flex: 1 }}
+                  <SignDateField
                     value={d.sign_qa || ''}
                     disabled={readOnly}
                     onChange={(e) => update('sign_qa', e.target.value)}
+                    signWidth="70px"
+                    dateWidth="100px"
                   />
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', width: '48%' }}>
                   <span style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Received By / Date ( Production)&nbsp;</span>
-                  <input
-                    className="drops-input drops-input-screen"
-                    style={{ flex: 1 }}
+                  <SignDateField
                     value={d.received_production || ''}
                     disabled={readOnly}
                     onChange={(e) => update('received_production', e.target.value)}
+                    signWidth="70px"
+                    dateWidth="100px"
                   />
                 </div>
               </div>

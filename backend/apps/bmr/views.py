@@ -847,38 +847,39 @@ class RecordsOrderListView(APIView):
             else:
                 comp_filter = models.Q(company__in=user_companies)
 
-        # Base queryset: orders in records
-        qs = ProductionOrderStatus.objects.filter(
-            comp_filter,
-        ).filter(
-            models.Q(in_records=True) | models.Q(dispatch_status=ProductionOrderStatus.DispatchStatus.YES)
-        ).select_related("company", "dispatched_by", "sent_to_records_by").order_by(
-            models.F("sent_to_records_at").desc(nulls_last=True),
-            models.F("dispatched_at").desc(nulls_last=True),
-            models.F("updated_at").desc(),
-            "-id",
-        )
+        try:
+            # Base queryset: orders in records
+            qs = ProductionOrderStatus.objects.filter(
+                comp_filter,
+            ).filter(
+                models.Q(in_records=True) | models.Q(dispatch_status=ProductionOrderStatus.DispatchStatus.YES)
+            ).select_related("company", "dispatched_by", "sent_to_records_by").order_by(
+                models.F("sent_to_records_at").desc(nulls_last=True),
+                models.F("dispatched_at").desc(nulls_last=True),
+                models.F("updated_at").desc(),
+                "-id",
+            )
 
-        # Query Filters
-        search = (request.query_params.get("search") or "").strip().lower()
-        product_type_filter = (request.query_params.get("product_type") or request.query_params.get("type") or "ALL").strip().lower()
-        coa_status_filter = (request.query_params.get("coa_status") or "").strip()
-        date_from = request.query_params.get("date_from") or request.query_params.get("from_date") or request.query_params.get("dateFrom")
-        date_to = request.query_params.get("date_to") or request.query_params.get("to_date") or request.query_params.get("dateTo")
+            # Query Filters
+            search = (request.query_params.get("search") or "").strip().lower()
+            product_type_filter = (request.query_params.get("product_type") or request.query_params.get("type") or "ALL").strip().lower()
+            coa_status_filter = (request.query_params.get("coa_status") or "").strip()
+            date_from = request.query_params.get("date_from") or request.query_params.get("from_date") or request.query_params.get("dateFrom")
+            date_to = request.query_params.get("date_to") or request.query_params.get("to_date") or request.query_params.get("dateTo")
 
             if coa_status_filter == "coa_returned":
                 qs = qs.filter(coa_returned=True)
 
-        if date_from:
-            qs = qs.filter(
-                models.Q(sent_to_records_at__gte=f"{date_from} 00:00:00") |
-                models.Q(dispatched_at__gte=f"{date_from} 00:00:00")
-            )
-        if date_to:
-            qs = qs.filter(
-                models.Q(sent_to_records_at__lte=f"{date_to} 23:59:59") |
-                models.Q(dispatched_at__lte=f"{date_to} 23:59:59")
-            )
+            if date_from:
+                qs = qs.filter(
+                    models.Q(sent_to_records_at__gte=f"{date_from} 00:00:00") |
+                    models.Q(dispatched_at__gte=f"{date_from} 00:00:00")
+                )
+            if date_to:
+                qs = qs.filter(
+                    models.Q(sent_to_records_at__lte=f"{date_to} 23:59:59") |
+                    models.Q(dispatched_at__lte=f"{date_to} 23:59:59")
+                )
 
             # Materialize orders list to merge with SalesOrders and documents
             pos_list = list(qs)
@@ -965,39 +966,39 @@ class RecordsOrderListView(APIView):
                 att2_docs = [d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_2]
                 att2_slips = [s for s in order_qc_slips if s.slip_kind == "test_request" and s.sub_kind in ("bulk", "before_filter", "")]
 
-            is_mt = "mothertincture" in norm_type or "mt" in norm_type
-            if is_mt:
-                # Mother Tincture has two variants: Before Filter and After Filter
-                items = [
-                    {"title": "Test Request (Before Filter)", "sub_type": "before_filter", "doc_type": "ATTACHMENT_2", "exists": True},
-                    {"title": "Test Request (After Filter)", "sub_type": "after_filter", "doc_type": "ATTACHMENT_5", "exists": True},
-                ]
-                att2_data = {
-                    "exists": True,
-                    "has_multiple": True,
-                    "items": items,
-                    "title": "Test Request (Before / After Filter)",
-                }
-            else:
-                att2_exists = bool(att2_docs) or bool(att2_slips) or ("tablet" in norm_type or "syrup" in norm_type or "oil" in norm_type or "drops" in norm_type)
-                att2_data = {
-                    "exists": att2_exists,
-                    "id": att2_docs[0].id if att2_docs else (att2_slips[0].id if att2_slips else None),
-                    "title": "Test Request (Bulk)",
-                    "doc_type": "ATTACHMENT_2",
-                    "sub_type": "bulk",
-                }
+                is_mt = "mothertincture" in norm_type or "mt" in norm_type
+                if is_mt:
+                    # Mother Tincture has two variants: Before Filter and After Filter
+                    items = [
+                        {"title": "Test Request (Before Filter)", "sub_type": "before_filter", "doc_type": "ATTACHMENT_2", "exists": True},
+                        {"title": "Test Request (After Filter)", "sub_type": "after_filter", "doc_type": "ATTACHMENT_5", "exists": True},
+                    ]
+                    att2_data = {
+                        "exists": True,
+                        "has_multiple": True,
+                        "items": items,
+                        "title": "Test Request (Before / After Filter)",
+                    }
+                else:
+                    att2_exists = bool(att2_docs) or bool(att2_slips) or ("tablet" in norm_type or "syrup" in norm_type or "oil" in norm_type or "drops" in norm_type)
+                    att2_data = {
+                        "exists": att2_exists,
+                        "id": att2_docs[0].id if att2_docs else (att2_slips[0].id if att2_slips else None),
+                        "title": "Test Request (Bulk)",
+                        "doc_type": "ATTACHMENT_2",
+                        "sub_type": "bulk",
+                    }
 
-            # Attachment 3 (Bulk Release Slip)
-            att3_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_3), None)
-            att3_slip = next((s for s in order_qc_slips if s.slip_kind == "bulk_release"), None)
-            att3_exists = bool(att3_doc) or bool(att3_slip) or ("tablet" in norm_type or "syrup" in norm_type or "oil" in norm_type or is_mt or "drops" in norm_type)
-            att3_data = {
-                "exists": att3_exists,
-                "id": att3_doc.id if att3_doc else (att3_slip.id if att3_slip else None),
-                "title": "Bulk Release Slip",
-                "doc_type": "ATTACHMENT_3",
-            }
+                # Attachment 3 (Bulk Release Slip)
+                att3_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_3), None)
+                att3_slip = next((s for s in order_qc_slips if s.slip_kind == "bulk_release"), None)
+                att3_exists = bool(att3_doc) or bool(att3_slip) or ("tablet" in norm_type or "syrup" in norm_type or "oil" in norm_type or is_mt or "drops" in norm_type)
+                att3_data = {
+                    "exists": att3_exists,
+                    "id": att3_doc.id if att3_doc else (att3_slip.id if att3_slip else None),
+                    "title": "Bulk Release Slip",
+                    "doc_type": "ATTACHMENT_3",
+                }
 
                 # Attachment 4 (PM Requisition Slip)
                 att4 = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_4), None)

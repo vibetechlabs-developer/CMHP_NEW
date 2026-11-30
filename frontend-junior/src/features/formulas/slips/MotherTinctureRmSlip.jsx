@@ -2,6 +2,8 @@ import React from 'react'
 import cmhpLogo from '../../../assets/cmhp_invoice_logo.png'
 import { getCompanyBranding, isTejBiocare } from '../../../utils/companyBranding.js'
 import { QcSlipInput, QcSlipText } from '../../quality/slips/QcSlipEditable'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import './MotherTinctureSlip.css'
 
 export function getInitialMotherTinctureRmData(product = {}, formula = {}, revision = {}, activeLines = null, company = {}) {
@@ -229,9 +231,9 @@ function MtRmFormTable({ data = {}, onChange, isEditable = true, branding = {} }
                   readOnly={!isEditable}
                   style={{ fontWeight: 700, marginRight: 4, whiteSpace: 'nowrap' }}
                 />
-                <QcSlipInput
+                <SignDateField
                   value={data.requested_by || ''}
-                  onChange={(v) => update('requested_by', v)}
+                  onChange={(e) => update('requested_by', e.target.value)}
                   readOnly={!isEditable}
                   style={{ flex: 1 }}
                 />
@@ -243,9 +245,9 @@ function MtRmFormTable({ data = {}, onChange, isEditable = true, branding = {} }
                   readOnly={!isEditable}
                   style={{ fontWeight: 700, marginRight: 4, whiteSpace: 'nowrap' }}
                 />
-                <QcSlipInput
+                <SignDateField
                   value={data.issued_by || ''}
-                  onChange={(v) => update('issued_by', v)}
+                  onChange={(e) => update('issued_by', e.target.value)}
                   readOnly={!isEditable}
                   style={{ flex: 1 }}
                 />
@@ -258,11 +260,11 @@ function MtRmFormTable({ data = {}, onChange, isEditable = true, branding = {} }
                 readOnly={!isEditable}
                 style={{ fontWeight: 700, marginRight: 6, whiteSpace: 'nowrap' }}
               />
-              <QcSlipInput
+              <SignDateField
                 value={data.checked_by || ''}
-                onChange={(v) => update('checked_by', v)}
+                onChange={(e) => update('checked_by', e.target.value)}
                 readOnly={!isEditable}
-                style={{ width: 170 }}
+                style={{ width: 220 }}
               />
             </div>
           </td>

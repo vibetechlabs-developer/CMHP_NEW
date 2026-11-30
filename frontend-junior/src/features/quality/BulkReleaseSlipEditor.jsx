@@ -317,7 +317,7 @@ export default function BulkReleaseSlipEditor({
 
   const handlePrint = async () => {
     if (isPlaceholder) return
-    await triggerSlipPrint()
+    await triggerSlipPrint(sheetRef.current)
   }
 
   return (
@@ -365,7 +365,7 @@ export default function BulkReleaseSlipEditor({
       {isPlaceholder ? (
         <QcPlaceholderSlip productType={displayName} slipType="attachment_3" />
       ) : typeKey === 'drops' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           <DropsBulkReleaseSlip
             data={dropsData}
             onChange={setDropsData}
@@ -374,7 +374,7 @@ export default function BulkReleaseSlipEditor({
           />
         </div>
       ) : typeKey === 'syrup' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           <SyrupBulkReleaseSlip
             data={syrupData}
             onChange={setSyrupData}
@@ -382,7 +382,7 @@ export default function BulkReleaseSlipEditor({
           />
         </div>
       ) : typeKey === 'mother-tincture' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           <MotherTinctureBulkReleaseSlip
             data={mtData}
             onChange={setMtData}
@@ -390,7 +390,7 @@ export default function BulkReleaseSlipEditor({
           />
         </div>
       ) : typeKey === 'tablet' ? (
-        <div ref={sheetRef} style={{ width: '100%' }}>
+        <div ref={sheetRef} className="cmhp-printable-slip" style={{ width: '100%' }}>
           <TabletBulkReleaseSlip
             data={tabletData}
             onChange={setTabletData}

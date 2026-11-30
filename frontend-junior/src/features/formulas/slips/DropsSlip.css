@@ -15,35 +15,41 @@
   max-width: 210mm !important;
 }
 
-/* Att 1 & Att 4 Margins: top 0.5" (12.7mm), right 0.46" (11.7mm), bottom 0.3" (7.6mm), left 1.0" (25.4mm) */
+/* Att 1 & Att 4 Margins: Scoped A4 portrait 1-page fit */
 .drops-att1-page,
 .drops-att4-page {
-  padding-top: 12.7mm !important;
-  padding-right: 11.7mm !important;
-  padding-bottom: 7.6mm !important;
-  padding-left: 25.4mm !important;
-  min-height: 297mm !important;
+  padding: 8mm 11.7mm 6mm 20mm !important;
+  height: 290mm !important;
+  max-height: 290mm !important;
+  min-height: unset !important;
+  box-sizing: border-box !important;
   display: flex !important;
   flex-direction: column !important;
   justify-content: space-between !important;
 }
 
-/* Att 3 Margins: 0.5" (12.7mm) on all sides */
+/* Att 3 Margins: 0.5" (12.7mm) on all sides - Scoped 1-page fit */
 .drops-att3-page {
-  padding: 12.7mm !important;
-  min-height: 297mm !important;
+  padding: 10mm 12.7mm 10mm 12.7mm !important;
+  height: 290mm !important;
+  max-height: 290mm !important;
+  min-height: unset !important;
   display: block !important;
+  box-sizing: border-box !important;
 }
 
 /* Att 2 Margins: Visual match to Excel/PDF - Must fit 2 complete copies on 1 A4 page */
 .drops-att2-page {
-  padding: 4mm 10mm !important;
-  height: 297mm !important;
-  max-height: 297mm !important;
+  padding: 3mm 8mm !important;
+  height: 290mm !important;
+  max-height: 290mm !important;
+  min-height: unset !important;
   display: flex !important;
   flex-direction: column !important;
-  justify-content: space-between !important;
+  justify-content: flex-start !important;
+  gap: 2mm !important;
   box-sizing: border-box !important;
+  overflow: hidden !important;
 }
 
 /* Input fields inside slips: borderless on print, subtle underline on screen */
@@ -73,37 +79,37 @@
   width: 100% !important;
   border: 1px solid #000000 !important;
   border-collapse: collapse !important;
-  margin-bottom: 4px !important;
+  margin-bottom: 2px !important;
 }
 .drops-header-box td,
 .drops-header-box th {
   border: 1px solid #000000 !important;
-  padding: 2px 4px !important;
+  padding: 1.5px 3px !important;
   vertical-align: middle !important;
 }
 .drops-logo-cell {
   width: 110px !important;
   text-align: center !important;
-  padding: 2px !important;
+  padding: 1.5px !important;
 }
 .drops-logo-img {
-  max-height: 36px !important;
-  max-width: 100px !important;
+  max-height: 34px !important;
+  max-width: 95px !important;
   object-fit: contain !important;
 }
 .drops-company-title {
-  font-size: 13pt !important;
+  font-size: 12.5pt !important;
   font-weight: 700 !important;
   text-align: center !important;
   letter-spacing: 0.5px !important;
 }
 .drops-dept-title {
-  font-size: 9pt !important;
+  font-size: 8.5pt !important;
   font-weight: 700 !important;
   text-align: center !important;
 }
 .drops-bmr-title {
-  font-size: 9pt !important;
+  font-size: 8.5pt !important;
   font-weight: 700 !important;
   text-align: center !important;
 }
@@ -119,24 +125,24 @@
 
 /* Headings below header box */
 .drops-att-title {
-  font-size: 10.5pt !important;
-  font-weight: 700 !important;
-  text-align: center !important;
-  margin-top: 3px !important;
-  margin-bottom: 2px !important;
-}
-.drops-att-subtitle {
   font-size: 10pt !important;
   font-weight: 700 !important;
   text-align: center !important;
-  margin-bottom: 3px !important;
+  margin-top: 2px !important;
+  margin-bottom: 1px !important;
+}
+.drops-att-subtitle {
+  font-size: 9.5pt !important;
+  font-weight: 700 !important;
+  text-align: center !important;
+  margin-bottom: 2px !important;
 }
 .drops-section-heading {
-  font-size: 9pt !important;
+  font-size: 8.5pt !important;
   font-weight: 700 !important;
   text-align: left !important;
-  margin-top: 3px !important;
-  margin-bottom: 3px !important;
+  margin-top: 2px !important;
+  margin-bottom: 2px !important;
 }
 
 /* ==========================================================================
@@ -150,7 +156,7 @@
 }
 .drops-data-table th {
   border: 1px solid #000000 !important;
-  padding: 3px 2px !important;
+  padding: 2px 2px !important;
   font-size: 8pt !important;
   font-weight: 700 !important;
   text-align: center !important;
@@ -159,10 +165,17 @@
 }
 .drops-data-table td {
   border: 1px solid #000000 !important;
-  padding: 3px 3px !important;
+  padding: 1.5px 2px !important;
   font-size: 8pt !important;
   vertical-align: middle !important;
-  height: 22px !important;
+  height: 19px !important;
+  box-sizing: border-box !important;
+}
+.drops-data-table td input {
+  height: 17px !important;
+  min-height: unset !important;
+  padding: 0 2px !important;
+  box-sizing: border-box !important;
 }
 .drops-cell-center {
   text-align: center !important;
@@ -179,19 +192,19 @@
 
 /* Repeated / Merged Header Row */
 .drops-merged-excipients {
-  font-size: 8.5pt !important;
+  font-size: 8pt !important;
   font-weight: 700 !important;
   text-align: center !important;
   background: #ffffff !important;
-  padding: 3px !important;
+  padding: 2px !important;
 }
 
 /* Verification lines */
 .drops-verification-group {
-  margin-top: 10px !important;
-  margin-bottom: 6px !important;
-  font-size: 8.5pt !important;
-  line-height: 1.7 !important;
+  margin-top: 4px !important;
+  margin-bottom: 2px !important;
+  font-size: 8pt !important;
+  line-height: 1.35 !important;
 }
 .drops-verification-line {
   display: flex !important;
@@ -207,24 +220,31 @@
   width: 100% !important;
   border: 1px solid #000000 !important;
   border-collapse: collapse !important;
-  margin-top: 4px !important;
-  margin-bottom: 4px !important;
+  margin-top: 3px !important;
+  margin-bottom: 3px !important;
   table-layout: fixed !important;
 }
 .drops-sig-grid th {
   border: 1px solid #000000 !important;
-  padding: 2.5px 3px !important;
+  padding: 2px 2px !important;
   font-size: 7.5pt !important;
   font-weight: 700 !important;
   text-align: center !important;
-  line-height: 1.2 !important;
+  line-height: 1.15 !important;
 }
 .drops-sig-grid td {
   border: 1px solid #000000 !important;
-  padding: 2.5px 3px !important;
+  padding: 1.5px 2px !important;
   font-size: 7.5pt !important;
-  height: 20px !important;
+  height: 19px !important;
   vertical-align: middle !important;
+  box-sizing: border-box !important;
+}
+.drops-sig-grid td input {
+  height: 17px !important;
+  min-height: unset !important;
+  padding: 0 2px !important;
+  box-sizing: border-box !important;
 }
 .drops-sig-lbl-col {
   width: 15% !important;
@@ -237,6 +257,9 @@
   justify-content: space-between !important;
   font-size: 8pt !important;
   font-weight: 700 !important;
+  padding-top: 2px !important;
+  border-top: none !important;
+}
   padding-top: 2px !important;
   border-top: none !important;
 }
@@ -265,6 +288,7 @@
   width: 100% !important;
   box-sizing: border-box !important;
   background: #ffffff !important;
+  flex: 0 0 auto !important;
 }
 .drops-att2-table {
   width: 100% !important;
@@ -273,17 +297,24 @@
 }
 .drops-att2-table td {
   border: 1px solid #000000 !important;
-  padding: 1.8px 3px !important;
-  font-size: 7.5pt !important;
+  padding: 1.2px 3px !important;
+  font-size: 7.2pt !important;
   vertical-align: middle !important;
-  line-height: 1.2 !important;
+  line-height: 1.15 !important;
+}
+.drops-att2-copy input {
+  height: 16px !important;
+  line-height: 16px !important;
+  font-size: 7.2pt !important;
+  padding: 0 2px !important;
 }
 .drops-att2-gap {
-  height: 4px !important;
+  height: 2px !important;
   background-color: #f7f2e7 !important;
   border-top: 1px dashed #d1c7b7 !important;
   border-bottom: 1px dashed #d1c7b7 !important;
-  margin: 3px 0 !important;
+  margin: 1.5mm 0 !important;
+  flex: 0 0 auto !important;
 }
 
 /* ==========================================================================

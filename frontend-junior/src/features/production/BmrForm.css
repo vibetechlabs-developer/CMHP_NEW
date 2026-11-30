@@ -201,15 +201,16 @@
   min-width: 0;
 }
 
-/* A4 SHEET (SCREEN VIEW) - EXACT GEOMETRY (210mm x 297mm / 596pt x 842pt) */
+/* A4 SHEET (SCREEN VIEW) - EXACT GEOMETRY (210mm x 297mm) */
 .bmr-sheet {
   background: #ffffff;
   border: 1px solid #cbd5e1;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-  width: 596pt;
-  height: 842pt;
-  min-height: 842pt;
-  max-height: 842pt;
+  width: 210mm;
+  max-width: 210mm;
+  height: 297mm;
+  min-height: 297mm;
+  max-height: 297mm;
   padding: 44.5pt 35pt 38pt 45pt;
   box-sizing: border-box;
   display: flex;
@@ -1094,9 +1095,9 @@
 
   .bmr-print-only-container .bmr-header-box {
     width: 100% !important;
-    height: 232pt !important;
-    min-height: 232pt !important;
-    max-height: 232pt !important;
+    height: 249pt !important;
+    min-height: 249pt !important;
+    max-height: 249pt !important;
     border: 1.5px solid #000 !important;
     box-sizing: border-box !important;
     flex-shrink: 0 !important;
@@ -1536,6 +1537,306 @@
 }
 .bmr-p13-body p {
   margin: 1pt 0 2pt !important;
+}
+
+
+/* =========================================================
+   DROPS BMR (19 PAGES, FORM NO. SOP/QA/04/F-02/00) STYLES
+   Exact 1-to-1 Replica of 19-Page Drops BMR PDF
+   ========================================================= */
+
+.bmr-drops-sheet {
+  font-family: 'Times New Roman', Times, serif;
+  width: 210mm !important;
+  max-width: 210mm !important;
+  height: 297mm !important;
+  min-height: 297mm !important;
+  max-height: 297mm !important;
+  padding: 24pt 28pt 18pt 30pt !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+
+.bmr-drops-sheet .bmr-header-box {
+  width: 100% !important;
+  height: 249pt !important;
+  min-height: 249pt !important;
+  max-height: 249pt !important;
+  border: 1.5px solid #000000 !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+.bmr-drops-sheet .bmr-header-top-row {
+  height: 111pt !important;
+  min-height: 111pt !important;
+  max-height: 111pt !important;
+  border-bottom: 1.5px solid #000000 !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-dept-title {
+  height: 22pt !important;
+  min-height: 22pt !important;
+  max-height: 22pt !important;
+  line-height: 22pt !important;
+  font-size: 10.5pt !important;
+  border-bottom: 1px solid #000000 !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-doc-title {
+  height: 20pt !important;
+  min-height: 20pt !important;
+  max-height: 20pt !important;
+  line-height: 20pt !important;
+  font-size: 10.5pt !important;
+  border-bottom: 1.5px solid #000000 !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-header-grid {
+  height: 96pt !important;
+  min-height: 96pt !important;
+  max-height: 96pt !important;
+  grid-template-columns: 48% 52% !important;
+  grid-template-rows: 18pt 18pt 18pt 16pt 26pt !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-body {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-height: 0 !important;
+  font-size: 8.5pt !important;
+  line-height: 1.15 !important;
+  padding: 4pt 0 0 0 !important;
+  box-sizing: border-box !important;
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: flex-start !important;
+}
+
+.bmr-drops-sheet .bmr-section-title {
+  font-size: 9.5pt !important;
+  font-weight: bold !important;
+  text-decoration: underline !important;
+  margin: 4pt 0 4pt !important;
+  color: #000000 !important;
+  font-family: 'Times New Roman', Times, serif !important;
+}
+
+/* Drops Page 1 Specific Layout matching original scanned PDF */
+.bmr-drops-sheet .bmr-p1-details-grid {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2pt !important;
+  margin: 6pt 0 10pt !important;
+}
+
+.bmr-drops-sheet .bmr-p1-row {
+  display: grid !important;
+  grid-template-columns: 195pt 15pt 1fr !important;
+  align-items: center !important;
+  height: 23pt !important;
+  min-height: 23pt !important;
+  font-size: 9.5pt !important;
+  font-family: 'Times New Roman', Times, serif !important;
+}
+
+.bmr-drops-sheet .bmr-p1-label {
+  font-weight: normal !important;
+  font-size: 9.5pt !important;
+  color: #000000 !important;
+  white-space: nowrap !important;
+}
+
+.bmr-drops-sheet .bmr-p1-colon {
+  font-weight: normal !important;
+  font-size: 9.5pt !important;
+  text-align: center !important;
+  color: #000000 !important;
+}
+
+.bmr-drops-sheet .bmr-p1-field {
+  display: flex !important;
+  align-items: center !important;
+  padding-left: 2pt !important;
+}
+
+.bmr-drops-sheet .bmr-p1-input,
+.bmr-drops-sheet .bmr-p1-field input {
+  font-size: 9.5pt !important;
+  font-family: 'Times New Roman', Times, serif !important;
+  color: #000000 !important;
+  background: transparent !important;
+  border: none !important;
+  border-bottom: none !important;
+  padding: 0 2pt !important;
+  outline: none !important;
+}
+
+.bmr-drops-sheet .bmr-p1-attachments-table {
+  width: 100% !important;
+  max-width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  margin-top: 14pt !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-p1-th-check {
+  text-align: left !important;
+  font-size: 9.5pt !important;
+  font-weight: bold !important;
+  color: #000000 !important;
+  padding: 0 0 6pt 0 !important;
+  border: none !important;
+}
+
+.bmr-drops-sheet .bmr-p1-th-marks {
+  width: 16% !important;
+  text-align: center !important;
+  font-size: 8.5pt !important;
+  font-weight: bold !important;
+  color: #000000 !important;
+  padding: 0 0 6pt 0 !important;
+  border: none !important;
+  white-space: normal !important;
+  line-height: 1.15 !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-p1-table-row {
+  height: 22pt !important;
+  min-height: 22pt !important;
+}
+
+.bmr-drops-sheet .bmr-p1-td-text {
+  font-family: 'Times New Roman', Times, serif !important;
+  font-size: 9.5pt !important;
+  color: #000000 !important;
+  padding: 2pt 8pt 2pt 0 !important;
+  vertical-align: middle !important;
+  border: none !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-p1-td-num {
+  display: inline-block !important;
+  width: 20pt !important;
+  font-weight: normal !important;
+  color: #000000 !important;
+}
+
+.bmr-drops-sheet .bmr-p1-td-label {
+  font-weight: normal !important;
+  color: #000000 !important;
+}
+
+.bmr-drops-sheet .bmr-p1-td-box {
+  width: 16% !important;
+  height: 22pt !important;
+  border: 1px solid #000000 !important;
+  padding: 0 !important;
+  vertical-align: middle !important;
+  text-align: center !important;
+  cursor: pointer !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-p1-compliance-box {
+  width: 100% !important;
+  height: 100% !important;
+  border: none !important;
+  margin: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  font-size: 11pt !important;
+  font-weight: bold !important;
+  color: #000000 !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-table {
+  width: 100% !important;
+  max-width: 100% !important;
+  table-layout: fixed !important;
+  border-collapse: collapse !important;
+  border: 1.5px solid #000000 !important;
+  margin-bottom: 6pt !important;
+  box-sizing: border-box !important;
+  font-size: 8.5pt !important;
+  font-family: 'Times New Roman', Times, serif !important;
+}
+
+.bmr-drops-sheet .bmr-table th {
+  border: 1px solid #000000 !important;
+  padding: 3pt 4pt !important;
+  font-size: 8.5pt !important;
+  line-height: 1.2 !important;
+  font-weight: bold !important;
+  background-color: transparent !important;
+  color: #000000 !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-table td {
+  border: 1px solid #000000 !important;
+  padding: 2.5pt 4pt !important;
+  font-size: 8.5pt !important;
+  line-height: 1.25 !important;
+  color: #000000 !important;
+  box-sizing: border-box !important;
+  vertical-align: middle !important;
+}
+
+.bmr-drops-sheet .bmr-cell-input {
+  width: 100% !important;
+  height: 100% !important;
+  border: none !important;
+  background: transparent !important;
+  font-family: 'Times New Roman', Times, serif !important;
+  font-size: 8.5pt !important;
+  color: #000000 !important;
+  padding: 0 2pt !important;
+  box-sizing: border-box !important;
+  outline: none !important;
+}
+
+.bmr-drops-sheet .bmr-line-input {
+  font-size: 8.5pt !important;
+  font-family: 'Times New Roman', Times, serif !important;
+}
+
+.bmr-drops-sheet .bmr-footer-box {
+  width: 100% !important;
+  margin-top: auto !important;
+  flex-shrink: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.bmr-drops-sheet .bmr-signoff-table {
+  width: 100% !important;
+  height: 88pt !important;
+  border-collapse: collapse !important;
+  border: 1.5px solid #000000 !important;
+  box-sizing: border-box !important;
+  table-layout: fixed !important;
+}
+
+.bmr-drops-sheet .bmr-signoff-table th,
+.bmr-drops-sheet .bmr-signoff-table td {
+  border: 1px solid #000000 !important;
+  padding: 1pt 3pt !important;
+  box-sizing: border-box !important;
+  font-size: 8.5pt !important;
 }
 
 
@@ -2733,6 +3034,63 @@
     page-break-inside: avoid !important;
     break-inside: avoid !important;
     overflow: hidden !important;
+  }
+
+  .bmr-print-only-container .bmr-drops-sheet {
+    width: 210mm !important;
+    height: 296mm !important;
+    min-height: 296mm !important;
+    max-height: 296mm !important;
+    padding: 22pt 26pt 16pt 28pt !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: flex-start !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    overflow: hidden !important;
+    background: #ffffff !important;
+    border: none !important;
+    box-shadow: none !important;
+    font-family: 'Times New Roman', Times, serif !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .bmr-print-only-container .bmr-drops-sheet:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  .bmr-print-only-container .bmr-drops-sheet .bmr-header-box {
+    width: 100% !important;
+    height: 249pt !important;
+    min-height: 249pt !important;
+    max-height: 249pt !important;
+    border: 1.5px solid #000000 !important;
+    box-sizing: border-box !important;
+    flex-shrink: 0 !important;
+    margin-bottom: 0 !important;
+  }
+
+  .bmr-print-only-container .bmr-drops-sheet .bmr-p1-row input,
+  .bmr-print-only-container .bmr-drops-sheet .bmr-p1-input {
+    border: none !important;
+    border-bottom: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .bmr-print-only-container .bmr-drops-sheet .bmr-p1-td-box {
+    border: 1px solid #000000 !important;
+  }
+
+  .bmr-print-only-container .bmr-drops-sheet .bmr-p5-transfers-box {
+    border: none !important;
+    background: transparent !important;
   }
 
 
