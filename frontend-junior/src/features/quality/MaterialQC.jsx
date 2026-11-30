@@ -19,6 +19,7 @@ import { getCurrentWorkspaceObject } from '../../utils/workspace'
 import useAuth from '../../hooks/useAuth'
 import BulkReleaseSlipEditor from './BulkReleaseSlipEditor'
 import TestRequestSlipEditor from './TestRequestSlipEditor'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import CoaDocumentTab from './CoaDocumentTab'
 import CoaUploadModal from './CoaUploadModal'
 import DocumentPreviewModal from './DocumentPreviewModal'
@@ -783,12 +784,14 @@ export default function MaterialQC() {
                 </div>
               )}
 
-              <BulkReleaseSlipEditor
-                initialData={slipInitialData}
-                productType={productType}
-                readOnly={orderReadOnly}
-                onSaved={handleSaveSlip}
-              />
+              <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+                <BulkReleaseSlipEditor
+                  initialData={slipInitialData}
+                  productType={productType}
+                  readOnly={orderReadOnly}
+                  onSaved={handleSaveSlip}
+                />
+              </DocumentScaleWrapper>
             </div>
           )}
         </div>
@@ -887,12 +890,14 @@ export default function MaterialQC() {
                 </div>
               )}
 
-              <TestRequestSlipEditor
-                initialData={testReqInitialData}
-                productType={productType}
-                readOnly={orderReadOnly}
-                onSaved={handleSaveSlip}
-              />
+              <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+                <TestRequestSlipEditor
+                  initialData={testReqInitialData}
+                  productType={productType}
+                  readOnly={orderReadOnly}
+                  onSaved={handleSaveSlip}
+                />
+              </DocumentScaleWrapper>
             </div>
           )}
         </div>

@@ -20,6 +20,7 @@ import {
 } from './invoiceService'
 import api from '../../api/axios'
 import { getErrorMessage } from '../../utils/errors'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './InvoiceViewPage.css'
 
 
@@ -2148,22 +2149,24 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
 
       {/* SHEET CONTAINER (Centered white A4 sheet) */}
       <div className="inv-view-sheet-outer">
-        <div className="inv-sheet-zoom-wrapper" style={zoomStyle}>
-          {/* THE SINGLE MASTER INVOICE SHEET */}
-          <fieldset disabled={Boolean(historySnapshot) || savingHistory} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            <InvoiceSheet
-              sheet={sheet}
-              computed={computed}
-              allTableRows={allTableRows}
-              densityClass={densityClass}
-              onFieldChange={handleFieldChange}
-              onNumericFieldChange={handleNumericFieldChange}
-              onLineChange={handleLineChange}
-              onGhostLineChange={handleGhostLineChange}
-              onRemoveLine={handleRemoveLine}
-            />
-          </fieldset>
-        </div>
+        <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+          <div className="inv-sheet-zoom-wrapper" style={zoomStyle}>
+            {/* THE SINGLE MASTER INVOICE SHEET */}
+            <fieldset disabled={Boolean(historySnapshot) || savingHistory} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <InvoiceSheet
+                sheet={sheet}
+                computed={computed}
+                allTableRows={allTableRows}
+                densityClass={densityClass}
+                onFieldChange={handleFieldChange}
+                onNumericFieldChange={handleNumericFieldChange}
+                onLineChange={handleLineChange}
+                onGhostLineChange={handleGhostLineChange}
+                onRemoveLine={handleRemoveLine}
+              />
+            </fieldset>
+          </div>
+        </DocumentScaleWrapper>
       </div>
 
       {/* RECORD PAYMENT MODAL */}

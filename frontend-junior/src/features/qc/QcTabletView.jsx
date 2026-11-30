@@ -7,6 +7,7 @@ import { formatDateDDMMYYYY } from '../production/bmrDateUtils'
 import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import { getCompanyBranding, isTejBiocare } from '../../utils/companyBranding.js'
 import { QcAutoCell, QcDateField } from './qcSharedComponents'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './QcViewPage.css'
 import './QcTabletView.css'
 
@@ -761,9 +762,11 @@ export default function QcTabletView({
         </aside>
 
         <main className="qc-main-content">
-          <div className="qc-interactive-screen-sheet">
-            {activePage === 1 ? renderPage1() : renderPage2()}
-          </div>
+          <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+            <div className="qc-interactive-screen-sheet">
+              {activePage === 1 ? renderPage1() : renderPage2()}
+            </div>
+          </DocumentScaleWrapper>
 
           <div className="qc-bottom-nav">
             <button

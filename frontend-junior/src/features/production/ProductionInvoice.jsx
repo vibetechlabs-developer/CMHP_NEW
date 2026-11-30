@@ -11,6 +11,7 @@ import {
 } from '../../utils/companySelectors'
 import { resolveOrderDosageForm } from './productionService'
 import { getCompanyBranding } from '../../utils/companyBranding.js'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './ProductionInvoice.css'
 
 // Format YYYY-MM-DD or ISO date string to DD.MM.YYYY
@@ -567,7 +568,8 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
 
       {/* PRINTABLE A4 INVOICE SHEET (EXACT REPLICA OF USER FORMAT) */}
       <div className="invoice-sheet-wrapper">
-        <div className="invoice-printable-sheet" id="invoice-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
+        <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+          <div className="invoice-printable-sheet" id="invoice-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
           {/* TOP STRIP (Row 1) */}
           <div className="inv-top-strip">
             <span className="inv-top-strip-left">{invoice.top_title_left}</span>
@@ -1274,7 +1276,8 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
             </div>
           </div>
         </div>
-      </div>
+      </DocumentScaleWrapper>
     </div>
+  </div>
   )
 }

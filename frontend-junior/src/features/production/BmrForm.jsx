@@ -18,6 +18,7 @@ import { selectActiveCompanyKey } from '../../utils/companySelectors'
 import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import masterCopyImg from '../../assets/cmhp_master_copy.png'
 import masterOilImg from '../../assets/cmhp_master_oil.png'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './BmrForm.css'
 
 export default function BmrForm({ readOnly = false, initialOrderId = null, onBack = null } = {}) {
@@ -52,6 +53,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
 
   const [currentOrder, setCurrentOrder] = useState(null)
   const [activeSection, setActiveSection] = useState(1)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [saveFeedback, setSaveFeedback] = useState('')
@@ -958,10 +960,25 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
         </div>
       </div>
 
+      {/* Mobile Step Navigator Toggle */}
+      <div className="bmr-mobile-nav-toggle no-print">
+        <button
+          type="button"
+          className="bmr-mobile-nav-btn"
+          onClick={() => setMobileNavOpen((prev) => !prev)}
+          aria-expanded={mobileNavOpen}
+        >
+          <span className="bmr-mobile-nav-label">
+            📑 Section {activeSection}/{totalPages}: {sections[activeSection - 1]?.title || 'Section'}
+          </span>
+          <span className="bmr-mobile-nav-arrow">{mobileNavOpen ? '▲ Close Steps' : '▼ View All Steps'}</span>
+        </button>
+      </div>
+
       {/* SECTION-WISE WORKSPACE LAYOUT (Left Step Navigator + Active Form Page) */}
       <div className="bmr-layout no-print">
         {/* LEFT STEP NAVIGATOR */}
-        <aside className="bmr-sidebar-nav">
+        <aside className={`bmr-sidebar-nav ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="bmr-nav-header">
             <span>BMR Sections ({completedCount}/{totalPages})</span>
             <span style={{ fontSize: 11, fontWeight: 700, color: '#0284c7' }}>
@@ -982,6 +999,8 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
                   onClick={() => {
                     persistToRedux(data, true)
                     setActiveSection(sec.id)
+                    setMobileNavOpen(false)
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
                   }}
                 >
                   <div className="bmr-nav-item-title">
@@ -1000,9 +1019,11 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
 
         {/* ACTIVE SECTION CONTENT */}
         <main className="bmr-main-content">
-          <div className="bmr-interactive-screen-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
-            {pageRenderers[activeSection - 1] && pageRenderers[activeSection - 1]()}
-          </div>
+          <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+            <div className="bmr-interactive-screen-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
+              {pageRenderers[activeSection - 1] && pageRenderers[activeSection - 1]()}
+            </div>
+          </DocumentScaleWrapper>
 
           {/* BOTTOM SECTION NAVIGATION */}
           <div className="bmr-bottom-nav">
@@ -1015,7 +1036,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
               ← Previous Section
             </button>
 
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>
+            <span className="bmr-bottom-pager-label" style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>
               Section {activeSection} of {totalPages} — {sections[activeSection - 1]?.title}
             </span>
 

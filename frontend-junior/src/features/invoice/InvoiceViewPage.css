@@ -985,3 +985,51 @@
     display: block !important;
   }
 }
+
+/* ==========================================================================
+   MOBILE & TABLET RESPONSIVE STYLES
+   Scoped strictly to screens <= 1024px. Desktop (>=1025px) remains untouched.
+   ========================================================================== */
+@media screen and (max-width: 1024px) {
+  .inv-view-wrapper {
+    padding: 12px 10px 32px;
+  }
+
+  .inv-view-topbar {
+    padding: 10px 14px;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .inv-view-sheet-outer {
+    width: 100%;
+    max-width: 100%;
+    padding-bottom: 24px;
+    box-sizing: border-box;
+  }
+}
+
+@media screen and (max-width: 768px) {
+  .inv-view-wrapper {
+    padding: 8px 6px 24px;
+  }
+
+  .inv-view-topbar {
+    padding: 8px 10px;
+    gap: 8px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .inv-view-topbar-left,
+  .inv-view-topbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .inv-view-btn-back,
+  .inv-view-btn-primary,
+  .inv-view-btn-secondary {
+    min-height: 40px;
+  }
+}

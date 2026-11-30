@@ -394,3 +394,47 @@
   margin: 0 0 18px;
   color: #3d5870;
 }
+
+/* =========================================================
+   RESPONSIVE ENHANCEMENTS FOR SALES ORDER MODAL
+   ========================================================= */
+@media (max-width: 768px) {
+  .inv-modal-workspace,
+  .inv-modal.inv-modal-workspace,
+  .sof-order-modal .inv-modal,
+  .sof-order-modal.inv-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 12px) !important;
+    margin: 0 !important;
+    border-radius: 12px !important;
+  }
+
+  .sof-batch-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .sof-batch-select {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .sof-batch-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .sof-inline {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .sof-table-wrap,
+  .sof-order-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+  }
+}

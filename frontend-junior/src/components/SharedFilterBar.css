@@ -199,3 +199,52 @@
     min-width: 150px;
   }
 }
+
+@media (max-width: 768px) {
+  .shared-filter-bar {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .sfb-search-wrap {
+    flex: 1 1 100%;
+    min-width: 100%;
+    width: 100%;
+  }
+
+  .sfb-control-group {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 130px;
+  }
+
+  .sfb-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .sfb-date-section {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .sfb-date-pickers {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .sfb-date-field {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 120px;
+  }
+
+  .sfb-date-input {
+    width: 100%;
+  }
+
+  .sfb-reset-btn {
+    width: 100%;
+    justify-content: center;
+    margin-left: 0;
+  }
+}

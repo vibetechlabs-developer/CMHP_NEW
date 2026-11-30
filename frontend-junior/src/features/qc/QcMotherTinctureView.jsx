@@ -7,6 +7,7 @@ import { formatDateDDMMYYYY } from '../production/bmrDateUtils'
 import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import { getCompanyBranding, isTejBiocare } from '../../utils/companyBranding.js'
 import { QcAutoCell, QcDateField } from './qcSharedComponents'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './QcViewPage.css'
 import './QcMotherTinctureView.css'
 
@@ -585,10 +586,12 @@ export default function QcMotherTinctureView({
       </div>
 
       {/* Screen Sheet Display */}
-      <div className="qc-layout no-print" style={{ justifyContent: 'center', padding: '24px 0' }}>
-        <div className="qc-interactive-screen-sheet">
-          {renderSheet()}
-        </div>
+      <div className="qc-layout no-print" style={{ justifyContent: 'center', padding: '16px 0' }}>
+        <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+          <div className="qc-interactive-screen-sheet">
+            {renderSheet()}
+          </div>
+        </DocumentScaleWrapper>
       </div>
 
       {/* Print-Only Container */}

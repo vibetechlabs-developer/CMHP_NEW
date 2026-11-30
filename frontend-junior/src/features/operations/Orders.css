@@ -1401,4 +1401,39 @@
   transform: translateY(0);
   box-shadow: 0 1px 4px rgba(2, 132, 199, 0.3);
 }
+
+/* =========================================================
+   RESPONSIVE ENHANCEMENTS FOR ORDERS PAGE
+   ========================================================= */
+@media (max-width: 1024px) {
+  .orders-page {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .orders-page .inv-table-wrap,
+  .orders-page .table-wrap {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    width: 100%;
+  }
+}
+
+@media (max-width: 768px) {
+  .orders-toolbar,
+  .orders-actions-bar {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .orders-toolbar-btn,
+  .so-btn-import-csv {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+    font-size: 12px !important;
+    padding: 6px 10px !important;
+  }
+}
 

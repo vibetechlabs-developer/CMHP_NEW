@@ -6,6 +6,7 @@ import { resolveSlipConfig } from './slips/slipRegistry'
 import { exportTabletRmExcel, exportTabletPmExcel, exportOilRmExcel, exportOilPmExcel, exportMotherTinctureRmExcel, exportSyrupRmExcel, exportSyrupPmExcel, exportDropsRmExcel, exportDropsPmExcel } from './slips/tabletExcelExport'
 import { getFormulaSlip, saveFormulaSlip } from './formulasService'
 import { triggerSlipPrint } from '../../utils/slipPrintService'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './BmrRequisitionSlipModal.css'
 import './slips/TabletSlip.css'
 import './slips/MotherTinctureSlip.css'
@@ -480,42 +481,44 @@ export default function BmrRequisitionSlipModal({
 
         {/* PRINTABLE SLIP CONTAINER */}
         <div className="bmr-slip-wrapper">
-          <div className="bmr-exact-document-sheet" ref={slipRef} style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
-            {loadingSlip ? (
-              <div style={{ padding: '60px 20px', textAlign: 'center', color: '#64748b' }}>
-                <span style={{ fontSize: 24 }}>⏳</span>
-                <p style={{ marginTop: 8, fontWeight: 600 }}>Loading requisition slip data…</p>
-              </div>
-            ) : isPlaceholder ? (
-              <ActiveComponent
-                productType={displayName}
-                tabType={activeTab}
-                customMessage={activeSlipConfig.customMessage}
-              />
-            ) : (typeKey === 'tablet' || typeKey === 'oil' || typeKey === 'mother-tincture' || typeKey === 'syrup' || typeKey === 'drops') ? (
-              <ActiveComponent
-                data={slipData || {}}
-                onChange={handleSlipDataChange}
-                company={company}
-                product={product}
-                formula={formula}
-                revision={revision}
-              />
-            ) : (
-              /* Drops Slip */
-              <ActiveComponent
-                product={product}
-                formula={formula}
-                revision={revision}
-                activeLines={activeLines}
-                company={company}
-                batchAllocation={batchAllocation}
-                renderHeader={renderDropsHeader}
-                renderSignatures={renderDropsSignatures}
-                renderBatchAllocation={renderDropsBatchAllocation}
-              />
-            )}
-          </div>
+          <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+            <div className="bmr-exact-document-sheet" ref={slipRef} style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
+              {loadingSlip ? (
+                <div style={{ padding: '60px 20px', textAlign: 'center', color: '#64748b' }}>
+                  <span style={{ fontSize: 24 }}>⏳</span>
+                  <p style={{ marginTop: 8, fontWeight: 600 }}>Loading requisition slip data…</p>
+                </div>
+              ) : isPlaceholder ? (
+                <ActiveComponent
+                  productType={displayName}
+                  tabType={activeTab}
+                  customMessage={activeSlipConfig.customMessage}
+                />
+              ) : (typeKey === 'tablet' || typeKey === 'oil' || typeKey === 'mother-tincture' || typeKey === 'syrup' || typeKey === 'drops') ? (
+                <ActiveComponent
+                  data={slipData || {}}
+                  onChange={handleSlipDataChange}
+                  company={company}
+                  product={product}
+                  formula={formula}
+                  revision={revision}
+                />
+              ) : (
+                /* Drops Slip */
+                <ActiveComponent
+                  product={product}
+                  formula={formula}
+                  revision={revision}
+                  activeLines={activeLines}
+                  company={company}
+                  batchAllocation={batchAllocation}
+                  renderHeader={renderDropsHeader}
+                  renderSignatures={renderDropsSignatures}
+                  renderBatchAllocation={renderDropsBatchAllocation}
+                />
+              )}
+            </div>
+          </DocumentScaleWrapper>
         </div>
       </div>
     </div>

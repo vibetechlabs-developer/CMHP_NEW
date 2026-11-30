@@ -2421,10 +2421,6 @@ input[type="file"]::file-selector-button:hover {
     max-width: none;
   }
 
-  .workspace-selector {
-    display: none;
-  }
-
   .page-header,
   .hr-header,
   .company-header,
@@ -2524,6 +2520,210 @@ input[type="file"]::file-selector-button:hover {
 .main-content .table-actions button,
 .main-content .actions-cell button {
   text-align: center;
+}
+
+/* =========================================================
+   40. COMPREHENSIVE RESPONSIVE FOUNDATION & MOBILE ENHANCEMENTS
+   Strictly scoped to <=1024px, <=768px, <=480px.
+   Desktop (>=1025px) and @media print remain 100% untouched.
+   ========================================================= */
+
+@media (max-width: 1024px) {
+  /* Prevent flex/grid children from bursting out of screen */
+  .layout-main,
+  .layout-content,
+  .panel,
+  .card,
+  .table-card,
+  .content-card,
+  .main-content {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Universal table wrapping */
+  .table-wrap,
+  .company-table-wrap,
+  .table-responsive,
+  .table-card .table-wrap,
+  .records-table-scroll,
+  .disp-table-scroll {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    max-width: 100% !important;
+  }
+
+  /* Filter bars and toolbars wrap cleanly */
+  .filter-bar,
+  .filters,
+  .search-filter-bar,
+  .records-filter-bar,
+  .shared-filter-bar,
+  .panel-toolbar,
+  .company-toolbar,
+  .card-toolbar,
+  .section-toolbar {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  /* Responsive grids reflow */
+  .stats-grid,
+  .dashboard-grid,
+  .metrics-grid,
+  .cards-grid,
+  .kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+    gap: 12px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Prevent iOS zoom-on-focus: 16px font-size for interactive controls
+     (EXCEPT fixed A4 documents / printable slips which use their own scale) */
+  input:not([type="checkbox"]):not([type="radio"]):not(.bmr-sheet *):not(.cmhp-printable-slip *):not(.doc-scale-inner *),
+  select:not(.bmr-sheet *):not(.cmhp-printable-slip *):not(.doc-scale-inner *),
+  textarea:not(.bmr-sheet *):not(.cmhp-printable-slip *):not(.doc-scale-inner *) {
+    font-size: 16px !important;
+  }
+
+  /* Touch targets minimum 40px for accessible tapping (excluding documents & dense table badges) */
+  .btn:not(.doc-scale-inner *):not(.cmhp-printable-slip *),
+  .btn-primary:not(.doc-scale-inner *):not(.cmhp-printable-slip *),
+  .btn-secondary:not(.doc-scale-inner *):not(.cmhp-printable-slip *),
+  .btn-edit:not(.doc-scale-inner *):not(.cmhp-printable-slip *),
+  .btn-delete:not(.doc-scale-inner *):not(.cmhp-printable-slip *) {
+    min-height: 40px !important;
+  }
+
+  /* Modals: full width, internal scroll, safe boundaries */
+  .modal-overlay,
+  .bmr-modal-overlay,
+  .records-modal-overlay {
+    padding: 8px !important;
+    align-items: center !important;
+  }
+
+  .modal,
+  .modal-content,
+  .inv-modal,
+  .bmr-modal-container,
+  .records-modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 16px) !important;
+    margin: 0 !important;
+    border-radius: 12px !important;
+  }
+
+  .modal-footer {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  /* Form grids become single column */
+  .form-grid,
+  .company-form-grid,
+  .sof-form-grid,
+  .emp-form-grid,
+  .grid-2,
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+
+  /* Text overflow wrapping */
+  td, th, .card-title, .record-cell, .order-meta {
+    overflow-wrap: anywhere !important;
+  }
+
+  /* Toast notification container bounded to viewport */
+  .toast-container,
+  .notifications-container {
+    max-width: calc(100vw - 20px) !important;
+    right: 10px !important;
+    left: auto !important;
+  }
+
+  /* Tab lists horizontally scrollable */
+  .tabs,
+  .tab-list,
+  .nav-tabs,
+  .company-tabs,
+  .qc-multi-line-tabs,
+  .records-pills-row {
+    display: flex !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    max-width: 100% !important;
+    padding-bottom: 4px !important;
+  }
+
+  /* Full viewport height using dvh */
+  .layout,
+  .min-h-screen {
+    min-height: 100dvh !important;
+  }
+}
+
+@media (max-width: 480px) {
+  /* Small phone optimizations (320px - 480px) */
+  .layout-content {
+    padding: 10px 8px 24px !important;
+  }
+
+  .page-header h1,
+  .records-header h1,
+  .disp-header h1 {
+    font-size: 20px !important;
+  }
+
+  .stats-grid,
+  .dashboard-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Hero banner on small mobile */
+  .layout-content :is(
+    .dash-hero,
+    .page-hero,
+    .inv-header,
+    .company-header,
+    .sc-header,
+    .products-header,
+    .top-banner
+  ) {
+    min-height: 140px !important;
+    padding: 16px 12px !important;
+  }
+
+  .layout-content :is(
+    .dash-hero,
+    .page-hero,
+    .inv-header,
+    .company-header,
+    .sc-header,
+    .products-header,
+    .top-banner
+  ) h1 {
+    font-size: 19px !important;
+    line-height: 1.25 !important;
+  }
+
+  .layout-content :is(
+    .dash-hero,
+    .page-hero,
+    .inv-header,
+    .company-header,
+    .sc-header,
+    .products-header,
+    .top-banner
+  ) p {
+    font-size: 11px !important;
+  }
 }
 
 /* =========================================================

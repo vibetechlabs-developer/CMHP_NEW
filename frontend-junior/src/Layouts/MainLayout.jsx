@@ -755,6 +755,22 @@ export default function MainLayout() {
     setMenuOpen,
   ] = useState(false)
 
+  // Body scroll lock while mobile drawer is open
+  useEffect(() => {
+    if (menuOpen) {
+      const prevOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+      return () => {
+        document.body.style.overflow = prevOverflow
+      }
+    }
+  }, [menuOpen])
+
+  // Close sidebar drawer on route navigation
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [location.pathname])
+
   const [
     collapsed,
     setCollapsed,
@@ -944,6 +960,16 @@ export default function MainLayout() {
               )}
             </svg>
           </button>
+
+          <button
+            type="button"
+            className="sidebar-mobile-close"
+            onClick={() => setMenuOpen(false)}
+            title="Close menu"
+            aria-label="Close menu"
+          >
+            ✕
+          </button>
         </div>
 
         <nav
@@ -1035,8 +1061,8 @@ export default function MainLayout() {
             type="button"
             className="menu-toggle"
             onClick={() => {
-              if (window.innerWidth < 768) {
-                setMenuOpen(true)
+              if (window.innerWidth <= 1024) {
+                setMenuOpen((prev) => !prev)
               } else {
                 toggleCollapsed()
               }
