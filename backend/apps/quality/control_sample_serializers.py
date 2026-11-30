@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.quality.models import ControlSample
@@ -10,6 +11,16 @@ class ControlSampleSerializer(serializers.ModelSerializer):
     batch_plan_id = serializers.IntegerField(read_only=True, allow_null=True)
     created_by_id = serializers.IntegerField(read_only=True)
     disposed_by_id = serializers.IntegerField(read_only=True, allow_null=True)
+    status = serializers.SerializerMethodField()
+
+    def get_status(self, sample):
+        if hasattr(sample, "register_status"):
+            return sample.register_status
+        if sample.status == ControlSample.Status.DISPOSED:
+            return ControlSample.Status.DISPOSED
+        if sample.exp_date and sample.exp_date < timezone.localdate():
+            return ControlSample.Status.DUE_DISPOSAL
+        return ControlSample.Status.ACTIVE
 
     class Meta:
         model = ControlSample

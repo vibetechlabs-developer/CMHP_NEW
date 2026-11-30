@@ -1,6 +1,7 @@
 import { confirmAction } from '../../components/ConfirmProvider'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth'
 import RequirementCalculator from '../formulas/RequirementCalculator'
 import FormulasPage from '../formulas/FormulasPage'
@@ -227,6 +228,7 @@ function ReadOnly({ label, value, muted = false, title }) {
 }
 
 export default function SalesOrderFormModal({ realCompanyId, companyCode, companyName, orderId, permissions, onClose, onSaved }) {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const canManageOrgSetup = user?.capabilities?.can_manage_organization_setup === true
   // ----- Order (sales_orders) -----
@@ -1248,6 +1250,19 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
     onClose()
   }
 
+  const canPlanProduction = !loading && !loadError && permissions.canViewBatch
+    && /^[1-9][0-9]*$/.test(String(order?.id))
+    && /^[1-9][0-9]*$/.test(String(order?.company_id))
+    && String(order.id) === String(currentOrderId)
+    && String(order.company_id) === String(realCompanyId)
+
+  const planProduction = async () => {
+    if (dirtyNames.length && !(await confirmAction(`Unsaved changes in ${dirtyNames.join(', ')}. Open Batch Planning without saving?`))) return
+    const query = new URLSearchParams({ company: String(order.company_id), order: String(order.id) })
+    onClose()
+    navigate(`/inventory/batch-planning?${query}`)
+  }
+
   const footer = (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1267,6 +1282,11 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
       </div>
 
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        {canPlanProduction && (
+          <Button variant="secondary" onClick={planProduction} disabled={orderBusy || batchBusy || storeBusy}>
+            Plan Production
+          </Button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={requestClose}>
           Close
         </button>

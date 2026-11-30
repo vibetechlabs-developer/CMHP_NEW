@@ -691,6 +691,15 @@ export default function SalesOrdersPanel() {
                         >
                           {order.status === 'DRAFT' ? 'Edit' : 'View'}
                         </button>
+                        {order.company_id != null && String(order.company_id) === String(realCompanyId)
+                          && /^[1-9][0-9]*$/.test(String(order.id)) && (
+                          <Link
+                            className="so-action-tag-btn"
+                            to={`/inventory/batch-planning?${new URLSearchParams({ company: String(order.company_id), order: String(order.id) })}`}
+                          >
+                            Plan Production
+                          </Link>
+                        )}
                         {canDelete && order.status === 'DRAFT' && (
                           <button
                             type="button"

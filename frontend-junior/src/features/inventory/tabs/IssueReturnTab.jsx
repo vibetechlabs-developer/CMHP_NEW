@@ -349,7 +349,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
           notes: custodyNotes,
           expected_version: custody.version,
         })
-        setActionSuccess(`Logged ${qty} ${custody.unit_code} consumed in production for ${custody.source_issue_reference}.`)
+        setActionSuccess(`Recorded ${qty} ${custody.unit_code} used for ${custody.product_reference || 'product not recorded'}, batch ${custody.batch_reference || 'not recorded'} (${custody.source_issue_reference}).`)
       } else if (custodyModal.mode === 'RETURN') {
         await recordCustodyReturn(storeId, custody.id, {
           quantity: qty,
@@ -422,7 +422,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
     if (historySearch) {
       const s = historySearch.toLowerCase()
       rows = rows.filter((r) =>
-        [r.material_code, r.material_name, r.source_issue_reference, r.batch_reference, r.reason, r.notes]
+        [r.material_code, r.material_name, r.source_issue_reference, r.batch_reference, r.product_reference, r.reason, r.notes]
           .filter(Boolean)
           .some((f) => String(f).toLowerCase().includes(s))
       )
@@ -434,7 +434,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
     if (!custodySearch) return custodies.results
     const s = custodySearch.toLowerCase()
     return custodies.results.filter((c) =>
-      [c.material_code, c.material_name, c.source_issue_reference, c.source_company_code, c.batch_reference]
+      [c.material_code, c.material_name, c.source_issue_reference, c.source_company_code, c.batch_reference, c.product_reference]
         .filter(Boolean)
         .some((f) => String(f).toLowerCase().includes(s))
     )
@@ -443,15 +443,13 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
   const storeDisplayName = storeId ? `Shared Store #${storeId}` : 'Shared Warehouse'
 
   return (
-    <div className="ci-container stocks-container">
+    <div className="ci-container stocks-container issue-return-screen">
       {/* 1. Header & Primary Action */}
       <div className="ci-header stocks-header">
         <div className="ci-header-titles stocks-header-titles">
           <h2>Material Issue to Production</h2>
           <p>
-            Issue raw and packaging materials from the shared store to production, track persistent floor
-            custody, record returns/defects/disposals, and review the full history — all traceable to the
-            original issue and recorded actor.
+            Send material to a batch, record how much production used, and track what came back.
           </p>
         </div>
         <div className="ci-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -575,8 +573,12 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
       {/* ================================================================= */}
       {activeTab === 'ISSUES' && (
         <div>
+          <div className="issue-return-guide">
+            <strong>Send material to production</strong>
+            <p>Create or edit a draft. Click <b>Post Issue</b> when the material is handed over, then use <b>Track usage</b> to open that issue’s production balance.</p>
+          </div>
           <div
-            className="ci-filters stocks-filter-card"
+            className="ci-filters stocks-filter-card issue-return-filters"
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -641,13 +643,13 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
 
             {/* Row 2: Material + Product + Batch + Date Range + Actions */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', paddingTop: 8, borderTop: '1px solid #f1f5f9' }}>
-              <MaterialSearchSelect
+              <div className="issue-return-material-filter"><MaterialSearchSelect
                 value={issueMaterial}
                 selected={issueMaterialOption}
                 onChange={(material) => { setIssueMaterial(material); setIssuePage(1) }}
                 placeholder="All materials"
                 includeInactive
-              />
+              /></div>
               <input
                 type="text"
                 className="ci-input"
@@ -764,13 +766,19 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                           <td><span className={badgeClass}>{st}</span></td>
                           <td style={{ fontSize: 12 }}>User #{iss.created_by_id}</td>
                           <td style={{ textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <div className="issue-return-actions">
                               <Button
                                 size="sm" variant="secondary"
                                 onClick={() => { setSelectedIssue(iss); setIssueDetailOpen(true) }}
                               >
                                 View
                               </Button>
+                              {st === 'POSTED' && (
+                                <Button size="sm" variant="secondary" onClick={() => {
+                                  setCustodySearch(iss.reference)
+                                  setActiveTab('CUSTODY')
+                                }}>Track usage</Button>
+                              )}
                               {st === 'DRAFT' && (
                                 <>
                                   <Button
@@ -839,15 +847,17 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
       {/* ================================================================= */}
       {activeTab === 'CUSTODY' && (
         <div>
-          <div style={{ padding: '12px 16px', background: '#eff6ff', borderRadius: 8, border: '1px solid #bfdbfe', fontSize: 13, color: '#1e40af', marginBottom: 16 }}>
-            <strong>Persistent Production Floor Custody (Backend Verified):</strong> Each record below represents real database-backed production custody initialized from a posted warehouse issue.
-            <div style={{ marginTop: 4, fontSize: 12 }}>
-              <code>Issued = Consumed + Returned (Held) + Disposed + Remaining; Damaged is a condition subset of Remaining, not a separate outflow.</code>
-            </div>
+          <div className="issue-return-guide">
+            <strong>Record what happened to the material</strong>
+            <p>Use <b>Log Consumed</b> for material used in the batch and <b>Return to Store</b> for material physically handed back.</p>
+            <details>
+              <summary>Worked example with 9 L</summary>
+              <p>Post an issue of <b>9 L</b>. Log <b>7 L</b> consumed and return <b>2 L</b>. Production has <b>0 L</b> left. The returned 2 L stays on hold until released under Returns.</p>
+            </details>
           </div>
 
           <div
-            className="ci-filters stocks-filter-card"
+            className="ci-filters stocks-filter-card issue-return-custody-filter"
             style={{
               marginBottom: 16,
               display: 'flex',
@@ -863,7 +873,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
             <input
               type="text"
               className="ci-input stocks-search-input"
-              placeholder="Search material / issue ref / company / batch..."
+              placeholder="Search material, product, batch or issue number"
               value={custodySearch}
               onChange={(e) => setCustodySearch(e.target.value)}
               style={{ flex: 1, minWidth: 260, padding: '7px 12px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1' }}
@@ -900,13 +910,13 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                 <thead>
                   <tr>
                     <th>Source Issue &amp; Material</th>
-                    <th>Batch / Company</th>
+                    <th>Product / Batch</th>
                     <th>Issued</th>
                     <th>Consumed</th>
-                    <th>Returned (Held)</th>
+                    <th>Returned to Store</th>
                     <th>Damaged</th>
                     <th>Disposed</th>
-                    <th>Remaining Custody</th>
+                    <th>Left in Production</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -923,8 +933,8 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                           <div style={{ fontSize: 12, color: '#475569' }}>{c.material_code} &middot; {c.material_name}</div>
                         </td>
                         <td>
-                          <div>{c.batch_reference || 'General Batch'}</div>
-                          <div style={{ fontSize: 11, color: '#64748b' }}>{c.source_company_code}</div>
+                          <strong>{c.product_reference || 'Product not recorded'}</strong>
+                          <div className="issue-return-context-line">Batch {c.batch_reference || 'not recorded'} · {c.source_company_code}</div>
                         </td>
                         <td><strong>{c.issued_quantity}</strong> {c.unit_code}</td>
                         <td style={{ color: '#16a34a' }}>{c.consumed_quantity} {c.unit_code}</td>
@@ -938,14 +948,14 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                           )}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <div className="issue-return-actions">
                             <Button size="sm" variant="secondary" onClick={() => setCustodyDetail(c)}>
                               Details
                             </Button>
                             <Button
                               size="sm" variant="secondary" disabled={sound <= 0 || actionLoading || !canPost}
                               title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
-                              onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'CONSUME' }); setCustodyQty(sound.toString()) }}
+                              onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'CONSUME' }); setCustodyQty('') }}
                             >
                               Log Consumed
                             </Button>
@@ -956,7 +966,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                               onClick={() => {
                                 setCustodyModal({ open: true, custody: c, mode: 'RETURN' })
                                 setCustodyReturnType('UNUSED')
-                                setCustodyQty(sound > 0 ? sound.toString() : remaining.toString())
+                                setCustodyQty('')
                               }}
                             >
                               Return to Store
@@ -1248,6 +1258,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                     <th>Event</th>
                     <th>Material</th>
                     <th>Source Issue / Batch</th>
+                    <th>Product</th>
                     <th>Quantity</th>
                     <th>Reason / Policy</th>
                     <th>Recorded By</th>
@@ -1267,8 +1278,9 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                         <div>{ev.source_issue_reference}</div>
                         <div style={{ fontSize: 11, color: '#64748b' }}>{ev.batch_reference || '-'}</div>
                       </td>
+                      <td>{ev.product_reference || 'Product not recorded'}</td>
                       <td><strong>{ev.quantity}</strong> {ev.unit_code}</td>
-                      <td style={{ fontSize: 12 }}>{ev.disposal_policy || ev.reason || '-'}</td>
+                      <td style={{ fontSize: 12 }}>{[ev.disposal_policy, ev.reason, ev.notes].filter(Boolean).join(' · ') || '—'}</td>
                       <td style={{ fontSize: 12 }}>{ev.recorded_by_username || `User #${ev.recorded_by_id}`}</td>
                       <td style={{ fontSize: 12 }}>{(ev.created_at || '').slice(0, 10)}</td>
                     </tr>
@@ -1293,10 +1305,12 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
           }
         >
           <form onSubmit={handleSaveCustodyAction} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ padding: 10, background: '#f8fafc', borderRadius: 8, fontSize: 13 }}>
-              <div><strong>Material:</strong> {custodyModal.custody.material_code} &mdash; {custodyModal.custody.material_name}</div>
-              <div><strong>Custody Balance:</strong> {custodyModal.custody.remaining_quantity} {custodyModal.custody.unit_code} (Sound: {custodyModal.custody.sound_quantity}, Damaged: {custodyModal.custody.damaged_quantity})</div>
-            </div>
+            <dl className="issue-return-context">
+              <div><dt>Product</dt><dd>{custodyModal.custody.product_reference || 'Not recorded'}</dd></div>
+              <div><dt>Batch number</dt><dd>{custodyModal.custody.batch_reference || 'Not recorded'}</dd></div>
+              <div><dt>Material</dt><dd>{custodyModal.custody.material_code} · {custodyModal.custody.material_name}</dd></div>
+              <div><dt>Usable balance in production</dt><dd>{custodyModal.custody.sound_quantity} {custodyModal.custody.unit_code}</dd></div>
+            </dl>
 
             {custodyModal.mode === 'RETURN' && (
               <div>
@@ -1326,7 +1340,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                 Quantity ({custodyModal.custody.unit_code}):
               </label>
               <input
-                type="number" step="0.001" min="0.001" max={custodyModal.custody.remaining_quantity}
+                type="number" step="0.001" min="0.001" max={custodyModal.mode === 'CONSUME' ? custodyModal.custody.sound_quantity : custodyModal.custody.remaining_quantity}
                 className="ci-input" value={custodyQty} onChange={(e) => setCustodyQty(e.target.value)} required
               />
             </div>
@@ -1351,7 +1365,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
               <Button type="button" variant="secondary" onClick={() => setCustodyModal({ open: false, custody: null, mode: 'CONSUME' })}>Cancel</Button>
-              <Button type="submit" variant="primary" disabled={actionLoading}>{actionLoading ? 'Recording...' : 'Confirm & Record'}</Button>
+              <Button type="submit" variant="primary" disabled={actionLoading}>{actionLoading ? 'Recording...' : custodyModal.mode === 'CONSUME' ? 'Record batch consumption' : 'Confirm & Record'}</Button>
             </div>
           </form>
         </Modal>

@@ -36,16 +36,28 @@ function mapSample(row) {
 const base = (companyId) => `/v1/companies/${companyId}/control-samples`
 
 export const controlSamplesService = {
-  listSamples: async ({ companyId, search = '', status = 'ALL', sampleType = 'ALL', salesOrderId } = {}) => {
-    if (!companyId) return []
-    const params = { page_size: 200 }
+  async listPendingBatches({ companyId, page = 1, search = '' }) {
+    const { data } = await api.get(`${base(companyId)}/pending-batches/`, {
+      params: { page, search },
+    })
+    return { results: data.results, count: data.count, hasNext: Boolean(data.next) }
+  },
+
+  listSamples: async (filters) => {
+    const { results } = await controlSamplesService.listSamplePage({ pageSize: 100, ...filters })
+    return results
+  },
+
+  listSamplePage: async ({ companyId, search = '', status = 'ALL', sampleType = 'ALL', salesOrderId, page = 1, pageSize = 25 } = {}) => {
+    if (!companyId) return { results: [], count: 0, hasNext: false }
+    const params = { page, page_size: pageSize }
     if (search) params.search = search
     if (status && status !== 'ALL') params.status = status
     if (sampleType && sampleType !== 'ALL') params.sample_type = sampleType
     if (salesOrderId) params.sales_order = salesOrderId
     const response = await api.get(`${base(companyId)}/`, { params })
     const rows = Array.isArray(response.data) ? response.data : response.data.results || []
-    return rows.map(mapSample)
+    return { results: rows.map(mapSample), count: response.data.count ?? rows.length, hasNext: Boolean(response.data.next) }
   },
 
   logSample: async (sampleData) => {
@@ -84,12 +96,16 @@ export const controlSamplesService = {
     if (patch.sampleType != null) payload.sample_type = patch.sampleType
     if (patch.storageLocation != null) payload.storage_location = patch.storageLocation
     if (patch.arNo != null) payload.ar_no = patch.arNo
-    if (patch.mfgDate != null) payload.mfg_date = patch.mfgDate
-    if (patch.expDate != null) payload.exp_date = patch.expDate
+    if (patch.mfgDate !== undefined) payload.mfg_date = patch.mfgDate || null
+    if (patch.expDate !== undefined) payload.exp_date = patch.expDate || null
     if (patch.testedBy != null) payload.tested_by = patch.testedBy
     if (patch.notes != null) payload.notes = patch.notes
     const response = await api.patch(`${base(companyId)}/${id}/`, payload)
     return mapSample(response.data)
+  },
+
+  async deleteSample(id, companyId) {
+    await api.delete(`${base(companyId)}/${id}/`)
   },
 
   disposeSample: async (id, { companyId, disposedBy, remarks } = {}) => {

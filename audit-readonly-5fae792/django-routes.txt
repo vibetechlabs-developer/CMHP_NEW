@@ -1,0 +1,731 @@
+Route | Methods | View source | Class permissions | Serializer | Paginator
+Resolver inventory from local settings. Includes aliases and framework routes. Class metadata omits in-method permissions, validation and pagination.
+admin/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/login/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/logout/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/password_change/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/password_change/done/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/autocomplete/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/jsi18n/ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/r/<path:content_type_id>/<path:object_id>/ | inspect callable | django.contrib.contenttypes.views | inspect callable | dynamic/inline | manual/none
+admin/auth/group/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/auth/group/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/auth/group/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/auth/group/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/auth/group/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/auth/group/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/outstandingtoken/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/outstandingtoken/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/outstandingtoken/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/outstandingtoken/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/outstandingtoken/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/outstandingtoken/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/blacklistedtoken/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/blacklistedtoken/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/blacklistedtoken/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/blacklistedtoken/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/blacklistedtoken/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/token_blacklist/blacklistedtoken/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/companies/company/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/company/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/company/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/company/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/company/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/company/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/companies/companymembership/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/companymembership/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/companymembership/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/companymembership/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/companymembership/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/companies/companymembership/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/audit/auditlog/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/audit/auditlog/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/audit/auditlog/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/audit/auditlog/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/audit/auditlog/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/audit/auditlog/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchplan/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchplan/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchplan/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchplan/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchplan/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchplan/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumberallocation/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumberallocation/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumberallocation/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumberallocation/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumberallocation/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumberallocation/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumbersequencecounter/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumbersequencecounter/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumbersequencecounter/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumbersequencecounter/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumbersequencecounter/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/batch_plans/batchnumbersequencecounter/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/catalog/unitofmeasure/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/unitofmeasure/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/unitofmeasure/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/unitofmeasure/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/unitofmeasure/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/unitofmeasure/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/catalog/materialcategory/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/materialcategory/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/materialcategory/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/materialcategory/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/materialcategory/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/materialcategory/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/catalog/material/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/material/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/material/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/material/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/material/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/catalog/material/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/customers/customer/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/customers/customer/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/customers/customer/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/customers/customer/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/customers/customer/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/customers/customer/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportbatch/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportbatch/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportbatch/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportbatch/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportbatch/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportbatch/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportgroup/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportgroup/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportgroup/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportgroup/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportgroup/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formula_imports/formulaimportgroup/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formulas/formula/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formula/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formula/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formula/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formula/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formula/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevision/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevision/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevision/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevision/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevision/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevision/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaline/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaline/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaline/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaline/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaline/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaline/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevisioncontributor/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevisioncontributor/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevisioncontributor/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevisioncontributor/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevisioncontributor/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formularevisioncontributor/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaapprovalpolicy/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaapprovalpolicy/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaapprovalpolicy/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaapprovalpolicy/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaapprovalpolicy/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/formulas/formulaapprovalpolicy/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/stores/sharedstore/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/sharedstore/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/sharedstore/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/sharedstore/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/sharedstore/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/sharedstore/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/stores/storemembership/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storemembership/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storemembership/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storemembership/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storemembership/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storemembership/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/stores/storagelocation/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storagelocation/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storagelocation/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storagelocation/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storagelocation/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stores/storagelocation/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/material_imports/materialimportbatch/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_imports/materialimportbatch/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_imports/materialimportbatch/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_imports/materialimportbatch/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_imports/materialimportbatch/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_imports/materialimportbatch/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisition/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisition/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisition/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisition/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisition/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisition/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionround/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionround/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionround/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionround/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionround/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionround/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionroundline/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionroundline/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionroundline/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionroundline/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionroundline/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/material_requisitions/materialrequisitionroundline/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/permissions/permissiondefinition/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/permissiondefinition/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/permissiondefinition/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/permissiondefinition/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/permissiondefinition/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/permissiondefinition/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/permissions/companyrole/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/companyrole/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/companyrole/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/companyrole/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/companyrole/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/companyrole/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/permissions/storerole/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storerole/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storerole/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storerole/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storerole/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storerole/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/permissions/storeroleassignment/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storeroleassignment/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storeroleassignment/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storeroleassignment/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storeroleassignment/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/storeroleassignment/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/permissions/membershiprole/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/membershiprole/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/membershiprole/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/membershiprole/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/membershiprole/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/permissions/membershiprole/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/product_imports/productimportbatch/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/product_imports/productimportbatch/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/product_imports/productimportbatch/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/product_imports/productimportbatch/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/product_imports/productimportbatch/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/product_imports/productimportbatch/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/products/product/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/products/product/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/products/product/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/products/product/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/products/product/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/products/product/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequest/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequest/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequest/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequest/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequest/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequest/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapprovalround/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapprovalround/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapprovalround/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapprovalround/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapprovalround/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapprovalround/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapproval/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapproval/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapproval/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapproval/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapproval/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaserequestapproval/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorder/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorder/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorder/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorder/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorder/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorder/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorderissuesnapshot/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorderissuesnapshot/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorderissuesnapshot/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorderissuesnapshot/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorderissuesnapshot/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/purchasing/purchaseorderissuesnapshot/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/quality/incominginspection/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/incominginspection/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/incominginspection/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/incominginspection/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/incominginspection/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/incominginspection/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecificationversion/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecificationversion/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecificationversion/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecificationversion/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecificationversion/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecificationversion/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecification/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecification/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecification/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecification/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecification/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quality/materialspecification/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotation/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotation/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotation/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotation/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotation/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotation/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotationline/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotationline/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotationline/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotationline/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotationline/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/quotations/quotationline/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/receiving/containertype/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/containertype/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/containertype/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/containertype/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/containertype/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/containertype/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/receiving/goodsreceipt/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/goodsreceipt/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/goodsreceipt/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/goodsreceipt/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/goodsreceipt/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/receiving/goodsreceipt/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorder/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorder/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorder/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorder/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorder/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorder/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderline/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderline/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderline/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderline/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderline/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderline/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderconfirmationpolicy/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderconfirmationpolicy/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderconfirmationpolicy/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderconfirmationpolicy/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderconfirmationpolicy/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/sales_orders/salesorderconfirmationpolicy/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/stockmovement/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/stockmovement/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/stockmovement/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/stockmovement/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/stockmovement/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/stockmovement/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissue/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissue/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissue/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissue/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissue/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissue/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissuemovement/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissuemovement/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissuemovement/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissuemovement/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissuemovement/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/stock_movements/materialissuemovement/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/store_preparation/storepreparation/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/store_preparation/storepreparation/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/store_preparation/storepreparation/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/store_preparation/storepreparation/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/store_preparation/storepreparation/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/store_preparation/storepreparation/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/suppliers/supplier/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/suppliers/supplier/add/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/suppliers/supplier/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/suppliers/supplier/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/suppliers/supplier/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/suppliers/supplier/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/users/user/<id>/password/ | inspect callable | django.contrib.auth.admin | inspect callable | dynamic/inline | manual/none
+admin/users/user/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/users/user/add/ | inspect callable | django.contrib.auth.admin | inspect callable | dynamic/inline | manual/none
+admin/users/user/<path:object_id>/history/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/users/user/<path:object_id>/delete/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/users/user/<path:object_id>/change/ | inspect callable | django.contrib.admin.options | inspect callable | dynamic/inline | manual/none
+admin/users/user/<path:object_id>/ | GET,POST,PUT,PATCH,DELETE | django.views.generic.base | inspect callable | dynamic/inline | manual/none
+admin/^(?P<app_label>auth|token_blacklist|companies|audit|batch_plans|catalog|customers|formula_imports|formulas|stores|material_imports|material_requisitions|permissions|product_imports|products|purchasing|quality|quotations|receiving|sales_orders|stock_movements|store_preparation|suppliers|users)/$ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+admin/(?P<url>.*)$ | inspect callable | django.contrib.admin.sites | inspect callable | dynamic/inline | manual/none
+api/v1/health/ | GET | apps.common.views | AllowAny | dynamic/inline | manual/none
+api/v1/units/ | GET,POST | backend\apps\catalog\views.py:93 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/product-types/ | GET,POST | backend\apps\catalog\views.py:565 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/product-types/<int:product_type_id>/ | PATCH | backend\apps\catalog\views.py:607 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/units/<int:unit_id>/ | GET,PATCH | backend\apps\catalog\views.py:133 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/units/<int:unit_id>/activate/ | POST | backend\apps\catalog\views.py:153 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/units/<int:unit_id>/deactivate/ | POST | backend\apps\catalog\views.py:163 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/material-categories/ | GET,POST | backend\apps\catalog\views.py:189 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/material-categories/<int:category_id>/ | GET,PATCH | backend\apps\catalog\views.py:228 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/material-categories/<int:category_id>/activate/ | POST | backend\apps\catalog\views.py:248 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/material-categories/<int:category_id>/deactivate/ | POST | backend\apps\catalog\views.py:258 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/materials/ | GET,POST | backend\apps\catalog\views.py:306 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/materials/suppliers/ | GET | backend\apps\catalog\views.py:425 | CanReadSharedCatalog | dynamic/inline | manual/none
+api/v1/materials/<int:material_id>/ | GET,PATCH | backend\apps\catalog\views.py:449 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/materials/<int:material_id>/activate/ | POST | backend\apps\catalog\views.py:493 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/materials/<int:material_id>/deactivate/ | POST | backend\apps\catalog\views.py:510 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/container-types/ | GET,POST | backend\apps\receiving\views.py:368 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/container-types/<int:container_type_id>/ | GET,PATCH | backend\apps\receiving\views.py:403 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/container-types/<int:container_type_id>/activate/ | POST | backend\apps\receiving\views.py:425 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/container-types/<int:container_type_id>/deactivate/ | POST | backend\apps\receiving\views.py:435 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/materials/import-preview/ | POST | backend\apps\material_imports\views.py:55 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/materials/import-preview/<int:batch_id>/ | GET | backend\apps\material_imports\views.py:81 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/materials/import-commit/ | POST | backend\apps\material_imports\views.py:95 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/material-specifications/ | GET,POST | backend\apps\quality\views.py:327 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/material-specifications/<int:specification_id>/ | GET,PATCH | backend\apps\quality\views.py:371 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/material-specifications/<int:specification_id>/versions/ | GET,POST | backend\apps\quality\views.py:398 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/material-specifications/<int:specification_id>/versions/<int:version_id>/ | GET,PATCH | backend\apps\quality\views.py:430 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/auth/csrf/ | GET | backend\apps\authentication\views.py:41 | AllowAny | dynamic/inline | manual/none
+api/v1/auth/login/ | POST | backend\apps\authentication\views.py:57 | AllowAny | dynamic/inline | manual/none
+api/v1/auth/refresh/ | POST | backend\apps\authentication\views.py:100 | AllowAny | dynamic/inline | manual/none
+api/v1/auth/logout/ | POST | backend\apps\authentication\views.py:146 | AllowAny | dynamic/inline | manual/none
+api/v1/auth/me/ | GET | backend\apps\authentication\views.py:181 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-plans/planning-units/ | GET | backend\apps\batch_plans\views.py:283 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-plans/eligible-revisions/ | GET | backend\apps\batch_plans\views.py:306 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-plans/ | GET,POST | backend\apps\batch_plans\views.py:105 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/batch-plans/<int:plan_id>/ | GET,PATCH | backend\apps\batch_plans\views.py:197 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-plans/<int:plan_id>/requirement-preview/ | GET | backend\apps\batch_plans\views.py:233 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-plans/<int:plan_id>/allocate-number/ | POST | backend\apps\batch_plans\views.py:251 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-register/ | GET | backend\apps\batch_register\views.py:69 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/invoice-history/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/invoice-history/<int:document_id>/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-plans/<int:plan_id>/bmr/ | GET,POST | backend\apps\bmr\views.py:76 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/bmr/<int:bmr_id>/lines/<int:line_id>/ | PATCH | backend\apps\bmr\views.py:102 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/production-statuses/<str:order_id>/qa-release/ | POST | backend\apps\bmr\views.py:442 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/orders/<str:order_id>/upload/ | POST | backend\apps\bmr\views.py:1389 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/invoice-history/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/invoice-history/<int:document_id>/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/batch-plans/<int:plan_id>/bmr/ | GET,POST | backend\apps\bmr\views.py:76 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/bmr/<int:bmr_id>/lines/<int:line_id>/ | PATCH | backend\apps\bmr\views.py:102 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/production-statuses/<str:order_id>/qa-release/ | POST | backend\apps\bmr\views.py:442 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr/<int:company_id>/orders/<str:order_id>/upload/ | POST | backend\apps\bmr\views.py:1389 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/invoice-history/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/invoice-history/<int:document_id>/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/batch-plans/<int:plan_id>/bmr/ | GET,POST | backend\apps\bmr\views.py:76 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/bmr/<int:bmr_id>/lines/<int:line_id>/ | PATCH | backend\apps\bmr\views.py:102 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/production-statuses/<str:order_id>/qa-release/ | POST | backend\apps\bmr\views.py:442 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/<int:company_id>/orders/<str:order_id>/upload/ | POST | backend\apps\bmr\views.py:1389 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/invoice-history/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/invoice-history/<int:document_id>/ | GET | backend\apps\bmr\views.py:1138 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/batch-plans/<int:plan_id>/bmr/ | GET,POST | backend\apps\bmr\views.py:76 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/bmr/<int:bmr_id>/lines/<int:line_id>/ | PATCH | backend\apps\bmr\views.py:102 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/bmr-documents/ | GET,POST | backend\apps\bmr\views.py:124 | IsAuthenticated | dynamic/inline | manual/none
+api/bmr-documents/<str:order_id>/ | GET | backend\apps\bmr\views.py:232 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/production-statuses/<str:order_id>/qa-release/ | POST | backend\apps\bmr\views.py:442 | IsAuthenticated | dynamic/inline | manual/none
+api/production-statuses/ | GET,POST | backend\apps\bmr\views.py:271 | IsAuthenticated | dynamic/inline | manual/none
+api/production-statuses/<str:order_id>/ | GET,PATCH | backend\apps\bmr\views.py:341 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/send-to-records/ | POST | backend\apps\bmr\views.py:514 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/dispatch-confirm/ | POST | backend\apps\bmr\views.py:1643 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/dispatch/ | POST | backend\apps\bmr\views.py:664 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/return-to-production/ | POST | backend\apps\bmr\views.py:670 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/back-to-coa/ | POST | backend\apps\bmr\views.py:745 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/records/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/dispatch/tracking/ | GET | backend\apps\bmr\views.py:1441 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/dispatch/records/ | GET | backend\apps\bmr\views.py:1766 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/dispatch/ | GET | backend\apps\bmr\views.py:814 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/documents/<str:doc_type>/ | GET,POST,PUT,PATCH,DELETE | backend\apps\bmr\views.py:1184 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/orders/<str:order_id>/documents/ | POST | backend\apps\bmr\views.py:1323 | IsAuthenticated | dynamic/inline | manual/none
+api/<int:company_id>/orders/<str:order_id>/upload/ | POST | backend\apps\bmr\views.py:1389 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/ | GET,POST | backend\apps\companies\views.py:48 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/mine/ | GET | backend\apps\companies\views.py:31 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/ | GET,PATCH | backend\apps\companies\views.py:91 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/activate/ | POST | backend\apps\companies\views.py:115 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/deactivate/ | POST | backend\apps\companies\views.py:125 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/my-permissions/ | GET | backend\apps\permissions\views.py:48 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/roles/ | GET,POST | backend\apps\permissions\views.py:124 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/roles/<int:role_id>/ | GET,PATCH | backend\apps\permissions\views.py:167 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/roles/<int:role_id>/activate/ | POST | backend\apps\permissions\views.py:196 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/roles/<int:role_id>/deactivate/ | POST | backend\apps\permissions\views.py:213 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/roles/<int:role_id>/permissions/ | PUT | backend\apps\permissions\views.py:228 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/customers/import-preview/ | POST | backend\apps\customers\views.py:216 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/customers/import-commit/ | POST | backend\apps\customers\views.py:229 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/customers/ | GET,POST | backend\apps\customers\views.py:67 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/customers/<int:customer_id>/ | GET,PATCH,DELETE | backend\apps\customers\views.py:115 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/customers/<int:customer_id>/activate/ | POST | backend\apps\customers\views.py:162 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/customers/<int:customer_id>/deactivate/ | POST | backend\apps\customers\views.py:188 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/import-preview/ | POST | backend\apps\formula_imports\views.py:97 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/import-preview/<int:batch_id>/ | GET | backend\apps\formula_imports\views.py:126 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/import-commit/ | POST | backend\apps\formula_imports\views.py:143 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formula-approval-policy/ | GET,PATCH | backend\apps\formulas\views.py:364 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/<int:revision_id>/submit/ | POST | backend\apps\formulas\views.py:295 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/<int:revision_id>/reject/ | POST | backend\apps\formulas\views.py:322 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/<int:revision_id>/approve/ | POST | backend\apps\formulas\views.py:266 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/<int:revision_id>/approval-preview/ | GET | backend\apps\formulas\views.py:239 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/ | GET,POST | backend\apps\formulas\views.py:95 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/ | GET,PATCH | backend\apps\formulas\views.py:129 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/ | GET,POST | backend\apps\formulas\views.py:156 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/<int:revision_id>/ | GET,PATCH | backend\apps\formulas\views.py:182 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formulas/<int:formula_id>/revisions/<int:revision_id>/requirement-preview/ | GET | backend\apps\formulas\views.py:216 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/formula-slips/ | GET,POST | backend\apps\formulas\views.py:391 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/products/import-preview/ | POST | backend\apps\product_imports\views.py:82 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/products/import-preview/<int:batch_id>/ | GET | backend\apps\product_imports\views.py:110 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/products/import-commit/ | POST | backend\apps\product_imports\views.py:127 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/products/ | GET,POST | backend\apps\products\views.py:68 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/products/<int:product_id>/ | GET,PATCH,DELETE | backend\apps\products\views.py:143 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/products/<int:product_id>/activate/ | POST | backend\apps\products\views.py:194 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/products/<int:product_id>/deactivate/ | POST | backend\apps\products\views.py:220 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-requests/ | GET,POST | backend\apps\purchasing\views.py:98 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/purchase-requests/<int:request_id>/ | GET,PATCH | backend\apps\purchasing\views.py:151 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-requests/<int:request_id>/submit/ | POST | backend\apps\purchasing\views.py:186 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-requests/<int:request_id>/cancel/ | POST | backend\apps\purchasing\views.py:213 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-requests/<int:request_id>/approve/ | POST | backend\apps\purchasing\views.py:254 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-requests/<int:request_id>/reject/ | POST | backend\apps\purchasing\views.py:283 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-requests/<int:request_id>/revise/ | POST | backend\apps\purchasing\views.py:312 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-orders/ | GET,POST | backend\apps\purchasing\views.py:358 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/purchase-orders/<int:order_id>/ | GET,PATCH | backend\apps\purchasing\views.py:423 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-orders/<int:order_id>/cancel/ | POST | backend\apps\purchasing\views.py:457 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/purchase-orders/<int:order_id>/issue/ | POST | backend\apps\purchasing\views.py:487 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/suppliers/ | GET | backend\apps\purchasing\views.py:517 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/quotations/ | GET,POST | backend\apps\quotations\views.py:61 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/quotations/<int:quotation_id>/ | GET,PATCH | backend\apps\quotations\views.py:115 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/sales-orders/ | GET,POST | backend\apps\sales_orders\views.py:192 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/sales-orders/<int:sales_order_id>/ | GET,PATCH,DELETE | backend\apps\sales_orders\views.py:362 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/sales-orders/<int:sales_order_id>/workflow-stage/ | PATCH | backend\apps\sales_orders\views.py:431 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/sales-orders/<int:sales_order_id>/confirmation-preview/ | GET | backend\apps\sales_orders\views.py:470 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/sales-orders/<int:sales_order_id>/confirm/ | POST | backend\apps\sales_orders\views.py:497 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/sales-order-confirmation-policy/ | GET,PATCH | backend\apps\sales_orders\views.py:538 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/dashboard/summary/ | GET | backend\apps\hrms\views.py:68 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/employees/ | GET,POST | backend\apps\hrms\views.py:81 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/employees/<int:user_id>/ | GET,PATCH,DELETE | backend\apps\hrms\views.py:205 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/employees/<int:user_id>/activate/ | POST | backend\apps\hrms\views.py:306 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/employees/<int:user_id>/deactivate/ | POST | backend\apps\hrms\views.py:317 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/departments/ | GET,POST | backend\apps\hrms\views.py:332 | IsAuthenticated | DepartmentSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/departments/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:347 | IsAuthenticated | DepartmentSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/designations/ | GET,POST | backend\apps\hrms\views.py:361 | IsAuthenticated | DesignationSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/designations/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:378 | IsAuthenticated | DesignationSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/shifts/ | GET,POST | backend\apps\hrms\views.py:392 | IsAuthenticated | ShiftSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/shifts/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:407 | IsAuthenticated | ShiftSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/holidays/ | GET,POST | backend\apps\hrms\views.py:421 | IsAuthenticated | HolidaySerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/holidays/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:436 | IsAuthenticated | HolidaySerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/leave-types/ | GET,POST | backend\apps\hrms\views.py:450 | IsAuthenticated | LeaveTypeSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/leave-types/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:465 | IsAuthenticated | LeaveTypeSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/attendance/ | GET,POST | backend\apps\hrms\views.py:479 | IsAuthenticated | AttendanceRecordSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/attendance/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:509 | IsAuthenticated | AttendanceRecordSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/attendance/check-in/ | POST | backend\apps\hrms\views.py:519 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/attendance/check-out/ | POST | backend\apps\hrms\views.py:530 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/attendance/regularizations/ | GET,POST | backend\apps\hrms\views.py:541 | IsAuthenticated | AttendanceRegularizationSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/attendance/regularizations/<int:reg_id>/decision/ | POST | backend\apps\hrms\views.py:565 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/leave-requests/ | GET,POST | backend\apps\hrms\views.py:605 | IsAuthenticated | LeaveRequestSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/leave-requests/<int:request_id>/decision/ | POST | backend\apps\hrms\views.py:633 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/leave-requests/<int:request_id>/cancel/ | POST | backend\apps\hrms\views.py:651 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/salary-structures/ | GET,POST | backend\apps\hrms\views.py:666 | IsAuthenticated | SalaryStructureSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/salary-structures/<int:pk>/ | GET,PUT,PATCH,DELETE | backend\apps\hrms\views.py:687 | IsAuthenticated | SalaryStructureSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/payroll/records/ | GET | backend\apps\hrms\views.py:701 | IsAuthenticated | PayrollRecordSerializer | manual/none
+api/v1/companies/<int:company_id>/hrms/payroll/process/ | POST | backend\apps\hrms\views.py:721 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/payroll/mark-paid/ | POST | backend\apps\hrms\views.py:734 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/hrms/payroll/mark-unpaid/ | POST | backend\apps\hrms\views.py:763 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/permissions/ | GET | backend\apps\permissions\views.py:71 | IsActiveSuperuser | PermissionDefinitionSerializer | BoundedPageNumberPagination
+api/v1/stores/ | GET,POST | backend\apps\stores\views.py:508 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/mine/ | GET | backend\apps\stores\views.py:56 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/ | GET,PATCH | backend\apps\stores\views.py:545 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/activate/ | POST | backend\apps\stores\views.py:570 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/deactivate/ | POST | backend\apps\stores\views.py:580 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/my-permissions/ | GET | backend\apps\permissions\views.py:261 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/overview/ | GET | backend\apps\stores\views.py:69 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/summary/ | GET | backend\apps\stores\views.py:91 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/roles/ | GET,POST | backend\apps\permissions\views.py:292 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/roles/<int:role_id>/ | GET,PATCH | backend\apps\permissions\views.py:332 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/roles/<int:role_id>/activate/ | POST | backend\apps\permissions\views.py:361 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/roles/<int:role_id>/deactivate/ | POST | backend\apps\permissions\views.py:376 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/roles/<int:role_id>/permissions/ | PUT | backend\apps\permissions\views.py:391 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/memberships/ | GET,POST | backend\apps\stores\views.py:594 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/memberships/<int:membership_id>/deactivate/ | POST | backend\apps\stores\views.py:624 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/memberships/<int:membership_id>/roles/ | GET,POST | backend\apps\stores\views.py:639 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/memberships/<int:membership_id>/roles/<int:assignment_id>/deactivate/ | POST | backend\apps\stores\views.py:680 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/locations/ | GET,POST | backend\apps\stores\views.py:729 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/locations/<int:location_id>/ | GET,PATCH | backend\apps\stores\views.py:781 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/locations/<int:location_id>/activate/ | POST | backend\apps\stores\views.py:811 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/locations/<int:location_id>/deactivate/ | POST | backend\apps\stores\views.py:828 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/materials/<int:material_id>/reorder-setting/ | GET,PUT | backend\apps\catalog\views.py:520 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-requisitions/ | GET,POST | backend\apps\material_requisitions\views.py:124 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/material-requisitions/<int:requisition_id>/ | GET,PATCH | backend\apps\material_requisitions\views.py:208 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-requisitions/<int:requisition_id>/submit/ | POST | backend\apps\material_requisitions\views.py:244 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/batch-plans/<int:plan_id>/requisition-status/ | GET | backend\apps\material_requisitions\views.py:394 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-requisitions/<int:requisition_id>/approve/ | POST | backend\apps\material_requisitions\views.py:280 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-requisitions/<int:requisition_id>/reject/ | POST | backend\apps\material_requisitions\views.py:315 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-requisitions/<int:requisition_id>/revise/ | POST | backend\apps\material_requisitions\views.py:350 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/purchase-orders/ | GET,POST | backend\apps\purchasing\store_views.py:81 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/purchase-orders/<int:order_id>/ | GET,PATCH | backend\apps\purchasing\store_views.py:168 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/purchase-orders/<int:order_id>/issue/ | POST | backend\apps\purchasing\store_views.py:201 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/purchase-orders/<int:order_id>/cancel/ | POST | backend\apps\purchasing\store_views.py:224 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/purchasing-suppliers/ | GET | backend\apps\purchasing\store_views.py:248 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/goods-receipts/ | GET,POST | backend\apps\receiving\views.py:132 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/goods-receipts/eligible-purchase-orders/ | GET | backend\apps\receiving\views.py:317 | IsAuthenticated | EligiblePurchaseOrderSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/goods-receipts/<int:receipt_id>/ | GET,PATCH | backend\apps\receiving\views.py:223 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/goods-receipts/<int:receipt_id>/post/ | POST | backend\apps\receiving\views.py:260 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/goods-receipts/<int:receipt_id>/cancel/ | POST | backend\apps\receiving\views.py:288 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/incoming-inspections/ | GET,POST | backend\apps\quality\views.py:122 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/incoming-inspections/eligible-receipt-lines/ | GET | backend\apps\quality\views.py:285 | IsAuthenticated | EligibleReceiptLineSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/incoming-inspections/<int:inspection_id>/ | GET,PATCH | backend\apps\quality\views.py:194 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/incoming-inspections/<int:inspection_id>/submit/ | POST | backend\apps\quality\views.py:229 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/incoming-inspections/<int:inspection_id>/cancel/ | POST | backend\apps\quality\views.py:258 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/control-samples/pending-batches/ | GET | backend\apps\quality\control_sample_views.py:100 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/control-samples/ | GET,POST | backend\apps\quality\control_sample_views.py:48 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/control-samples/<int:sample_id>/ | GET,PATCH,DELETE | backend\apps\quality\control_sample_views.py:139 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/control-samples/<int:sample_id>/dispose/ | POST | backend\apps\quality\control_sample_views.py:171 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/finished-goods/ | GET,POST | backend\apps\quality\finished_goods_views.py:79 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/finished-goods/<int:stock_id>/bay/ | PATCH | backend\apps\quality\finished_goods_views.py:113 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/finished-goods/<int:stock_id>/allocations/ | POST | backend\apps\quality\finished_goods_views.py:132 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/ | GET,POST | backend\apps\quality\batch_quality_views.py:76 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/ | GET | backend\apps\quality\batch_quality_views.py:135 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/qc-decisions/ | POST | backend\apps\quality\batch_quality_views.py:145 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/qa-release/ | POST | backend\apps\quality\batch_quality_views.py:170 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/coa/ | POST | backend\apps\quality\batch_quality_views.py:195 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/coa-decisions/ | POST | backend\apps\quality\batch_quality_views.py:222 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/packaging-complete/ | POST | backend\apps\quality\batch_quality_views.py:248 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/batch-quality/<int:case_id>/packaging-decisions/ | POST | backend\apps\quality\batch_quality_views.py:272 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/summary/ | GET | backend\apps\quality\document_views.py:57 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/eligible-batches/ | GET | backend\apps\quality\document_views.py:67 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/bmr/ | GET,POST | backend\apps\quality\document_views.py:77 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/bmr/<int:attachment_id>/ | GET | backend\apps\quality\document_views.py:139 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/bmr/<int:attachment_id>/download/ | GET | backend\apps\quality\document_views.py:149 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/bmr/<int:attachment_id>/versions/ | GET | backend\apps\quality\document_views.py:172 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/coa/ | GET,POST | backend\apps\quality\document_views.py:188 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/coa/<int:coa_id>/ | GET | backend\apps\quality\document_views.py:249 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/coa/<int:coa_id>/download/ | GET | backend\apps\quality\document_views.py:259 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/coa/<int:coa_id>/approve/ | POST | backend\apps\quality\document_views.py:282 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/coa/<int:coa_id>/reject/ | POST | backend\apps\quality\document_views.py:304 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/documents/coa/<int:coa_id>/versions/ | GET | backend\apps\quality\document_views.py:326 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/qc-slips/ | GET,POST | backend\apps\quality\qc_slip_views.py:13 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/<int:company_id>/qc-slips/<str:order_id>/status/ | POST | backend\apps\quality\qc_slip_views.py:127 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/slips/ | GET,POST | backend\apps\quality\qc_slip_views.py:13 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/companies/slips/<str:order_id>/status/ | POST | backend\apps\quality\qc_slip_views.py:127 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/qc/<int:company_id>/qc-slips/ | GET,POST | backend\apps\quality\qc_slip_views.py:13 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/qc/<int:company_id>/qc-slips/<str:order_id>/status/ | POST | backend\apps\quality\qc_slip_views.py:127 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/qc/slips/ | GET,POST | backend\apps\quality\qc_slip_views.py:13 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/qc/slips/<str:order_id>/status/ | POST | backend\apps\quality\qc_slip_views.py:127 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-stock-summary/ | GET | backend\apps\stock_movements\views.py:275 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/stock-movements/ | GET | backend\apps\stock_movements\views.py:170 | IsAuthenticated | StockMovementSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/stock-balances/ | GET | backend\apps\stock_movements\views.py:227 | IsAuthenticated | StockBalanceSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/materials/<int:material_id>/register/ | GET | backend\apps\stock_movements\views.py:309 | IsAuthenticated | StockMovementSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/material-issues/available/ | GET | backend\apps\stock_movements\views.py:661 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-issues/ | GET,POST | backend\apps\stock_movements\views.py:440 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/material-issues/<int:issue_id>/ | GET,PATCH | backend\apps\stock_movements\views.py:546 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-issues/<int:issue_id>/post/ | POST | backend\apps\stock_movements\views.py:574 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-issues/<int:issue_id>/cancel/ | POST | backend\apps\stock_movements\views.py:595 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-issue-movements/ | GET | backend\apps\stock_movements\views.py:617 | IsAuthenticated | MaterialIssueMovementSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/production-custody/ | GET | backend\apps\stock_movements\views.py:690 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/production-custody/<int:custody_id>/ | GET | backend\apps\stock_movements\views.py:705 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/production-custody/<int:custody_id>/consume/ | POST | backend\apps\stock_movements\views.py:721 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/production-custody/<int:custody_id>/classify-defect/ | POST | backend\apps\stock_movements\views.py:748 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/production-custody/<int:custody_id>/return/ | POST | backend\apps\stock_movements\views.py:776 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/production-custody/<int:custody_id>/dispose/ | POST | backend\apps\stock_movements\views.py:804 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/material-returns/ | GET | backend\apps\stock_movements\views.py:833 | IsAuthenticated | MaterialReturnSerializer | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/material-returns/<int:return_id>/disposition/ | POST | backend\apps\stock_movements\views.py:886 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/stock-movements/<int:movement_id>/quality-status/ | POST | backend\apps\stock_movements\views.py:913 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/physical-count-drafts/ | GET,POST | backend\apps\stock_movements\views.py:956 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/cutover-stock-drafts/ | GET,POST | backend\apps\stock_movements\views.py:989 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/stores/<int:store_id>/preparations/ | GET,POST | backend\apps\store_preparation\views.py:112 | IsAuthenticated | dynamic/inline | BoundedPageNumberPagination
+api/v1/stores/<int:store_id>/preparations/<int:preparation_id>/ | GET,PATCH | backend\apps\store_preparation\views.py:181 | IsAuthenticated | dynamic/inline | manual/none
+api/v1/suppliers/ | GET,POST | backend\apps\suppliers\views.py:34 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/suppliers/<int:supplier_id>/ | GET,PATCH,DELETE | backend\apps\suppliers\views.py:79 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/suppliers/<int:supplier_id>/activate/ | POST | backend\apps\suppliers\views.py:106 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/suppliers/<int:supplier_id>/deactivate/ | POST | backend\apps\suppliers\views.py:116 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/ | GET,POST | backend\apps\users\views.py:48 | IsActiveSuperuser | dynamic/inline | BoundedPageNumberPagination
+api/v1/users/<int:user_id>/ | GET,PATCH | backend\apps\users\views.py:111 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/activate/ | POST | backend\apps\users\views.py:157 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/deactivate/ | POST | backend\apps\users\views.py:175 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/set-password/ | POST | backend\apps\users\views.py:135 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/memberships/ | GET,POST | backend\apps\users\views.py:195 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/memberships/<int:membership_id>/deactivate/ | POST | backend\apps\users\views.py:225 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/memberships/<int:membership_id>/roles/ | GET,POST | backend\apps\users\views.py:240 | IsActiveSuperuser | dynamic/inline | manual/none
+api/v1/users/<int:user_id>/memberships/<int:membership_id>/roles/<int:assignment_id>/deactivate/ | POST | backend\apps\users\views.py:283 | IsActiveSuperuser | dynamic/inline | manual/none
+^media/(?P<path>.*)$ | inspect callable | django.views.static | inspect callable | dynamic/inline | manual/none

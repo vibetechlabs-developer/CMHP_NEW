@@ -14,6 +14,7 @@ import { LoadingState } from '../../../components/Spinner'
 import Modal from '../components/Modal'
 import { getErrorMessage } from '../../../utils/errors'
 import {
+  getMaterial,
   getMyStores,
   listStockBalances,
   listStockMovements,
@@ -27,6 +28,16 @@ import { qualityStatusService } from '../qualityStatusService'
 import { finishedGoodsService } from '../finishedGoodsService'
 import './StockTab.css'
 import './CommonInventory.css'
+
+const MATERIAL_KIND_LABELS = {
+  RAW_MATERIAL: 'Raw Material',
+  PACKAGING_MATERIAL: 'Packaging Material',
+  MOTHER_TINCTURE: 'Mother Tincture',
+}
+
+function materialKindLabel(kind) {
+  return MATERIAL_KIND_LABELS[kind] || 'Unclassified'
+}
 
 function newAllocationRequestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -168,8 +179,25 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
       materialKind: materialTypeFilter === 'ALL' ? undefined : materialTypeFilter,
       companyCode: companyFilter === 'ALL' ? undefined : companyFilter,
     })
-      .then(({ results, count }) => {
-        if (request === balanceRequest.current) setBalances({ loading: false, rows: results, count, error: '' })
+      .then(async ({ results, count }) => {
+        if (request !== balanceRequest.current) return
+        const missingIds = new Set(
+          results.filter((row) => row.material_id && !MATERIAL_KIND_LABELS[row.material_kind]).map((row) => row.material_id)
+        )
+        const kinds = new Map(await Promise.all([...missingIds].map(async (id) => {
+          try {
+            const material = await getMaterial(id)
+            return [id, material.kind]
+          } catch {
+            return [id, null]
+          }
+        })))
+        const rows = results.map((row) => (
+          kinds.get(row.material_id) && !MATERIAL_KIND_LABELS[row.material_kind]
+            ? { ...row, material_kind: kinds.get(row.material_id) }
+            : row
+        ))
+        if (request === balanceRequest.current) setBalances({ loading: false, rows, count, error: '' })
       })
       .catch((err) => {
         if (request === balanceRequest.current) {
@@ -317,7 +345,7 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
         'Available to Issue',
       ]
       const rows = filteredBalances.map((r) => {
-        const kindLabel = r.material_kind === 'RAW_MATERIAL' ? 'Raw Material' : r.material_kind === 'PACKAGING_MATERIAL' ? 'Packaging Material' : r.material_kind === 'MOTHER_TINCTURE' ? 'Mother Tincture' : 'Material'
+        const kindLabel = materialKindLabel(r.material_kind)
         const availRows = availableToIssueMap[r.material_id] || []
         const matchAvail = availRows.find((a) => a.unit_id === r.unit_id && a.source_company_id === r.source_company_id)
         const availQty = matchAvail ? matchAvail.net_quantity : r.recorded_receipt_quantity
@@ -779,14 +807,7 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
                 </thead>
                 <tbody>
                   {filteredBalances.map((row, idx) => {
-                    const kindLabel =
-                      row.material_kind === 'RAW_MATERIAL'
-                        ? 'Raw Material'
-                        : row.material_kind === 'PACKAGING_MATERIAL'
-                        ? 'Packaging'
-                        : row.material_kind === 'MOTHER_TINCTURE'
-                        ? 'Mother Tincture'
-                        : 'Material'
+                    const kindLabel = materialKindLabel(row.material_kind)
 
                     const availRows = availableToIssueMap[row.material_id] || []
                     const matchAvail = availRows.find(
@@ -1262,7 +1283,7 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
                 <div><strong>Name:</strong> {selectedSource.material_name_snapshot}</div>
                 <div>
                   <strong>Category / Type:</strong>{' '}
-                  {selectedSource.material_kind === 'RAW_MATERIAL' ? 'Raw Material' : selectedSource.material_kind === 'MOTHER_TINCTURE' ? 'Mother Tincture' : selectedSource.material_kind === 'PACKAGING_MATERIAL' ? 'Packaging Material' : 'Material'}
+                  {materialKindLabel(selectedSource.material_kind)}
                 </div>
                 <div><strong>Base Unit:</strong> {selectedSource.unit_code_snapshot}</div>
               </div>

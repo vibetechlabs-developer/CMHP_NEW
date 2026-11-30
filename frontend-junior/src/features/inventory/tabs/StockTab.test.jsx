@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import StockTab from './StockTab'
 import { finishedGoodsService } from '../finishedGoodsService'
 import {
+  getMaterial,
   getMyStores,
   listStockBalances,
   listStockMovements,
@@ -13,6 +14,7 @@ import {
 import { getAvailableToIssue } from '../../store/materialIssueService'
 
 vi.mock('../../store/storeService', () => ({
+  getMaterial: vi.fn(),
   getMyStores: vi.fn(),
   listMyCompanies: vi.fn(async () => [{ id: 2, code: 'CMHP' }]),
   listStockBalances: vi.fn(),
@@ -284,6 +286,19 @@ describe('StockTab (Stock & Lots Module)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Allocation History' }))
     expect(screen.getByText('SO-123')).toBeTruthy()
     expect(screen.getByText('Warehouse User')).toBeTruthy()
+  })
+
+  it('uses Material Master types when a stock response omits them', async () => {
+    listStockBalances.mockResolvedValueOnce({
+      results: MOCK_BALANCES.map((row) => ({ ...row, material_kind: undefined })),
+      count: MOCK_BALANCES.length,
+    })
+    getMaterial.mockImplementation(async (id) => MOCK_MATERIALS.find((material) => material.id === id))
+
+    render(<MemoryRouter><StockTab storeId={10} /></MemoryRouter>)
+
+    expect(await screen.findByText('Raw Material', { exact: true })).toBeTruthy()
+    expect(await screen.findByText('Packaging Material', { exact: true })).toBeTruthy()
   })
 
   it('filters by Material Type (Packaging Material)', async () => {

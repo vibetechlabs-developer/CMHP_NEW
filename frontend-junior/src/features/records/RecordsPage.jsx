@@ -8,7 +8,7 @@ import { getErrorMessage } from '../../utils/errors'
 import { DOSAGE_FORMS } from '../../constants/dosageForms'
 import PharmaHeroBanner from '../../components/PharmaHeroBanner'
 import SharedFilterBar from '../../components/SharedFilterBar'
-import OrderDocumentViewerModal from './OrderDocumentViewerModal'
+import SavedRecordDocument from './SavedRecordDocument'
 import './RecordsPage.css'
 
 export default function RecordsPage({ mode = 'records' }) {
@@ -165,11 +165,12 @@ export default function RecordsPage({ mode = 'records' }) {
 
   // Open Document Viewer
   const handleOpenDoc = (order, docType, subType = '', title = '') => {
+    const metadata = order.documents?.[docType.toLowerCase()]
     setViewerState({
       isOpen: true,
       order,
       docType,
-      subType,
+      subType: subType || metadata?.sub_type,
       title,
     })
   }
@@ -630,7 +631,7 @@ export default function RecordsPage({ mode = 'records' }) {
                                 <button
                                   type="button"
                                   className="records-view-btn"
-                                  onClick={() => handleOpenDoc(order, 'ATTACHMENT_2', 'bulk', 'Test Request Slip (Attachment 2)')}
+                                  onClick={() => handleOpenDoc(order, 'ATTACHMENT_2', att2.sub_type, 'Test Request Slip (Attachment 2)')}
                                 >
                                   <span>View</span>
                                   <span className="records-view-btn-sub">Test Request</span>
@@ -678,7 +679,7 @@ export default function RecordsPage({ mode = 'records' }) {
                                 <button
                                   type="button"
                                   className="records-view-btn"
-                                  onClick={() => handleOpenDoc(order, 'ATTACHMENT_5', att5.sub_type || 'fp', 'After Test Slip (Attachment 5)')}
+                                  onClick={() => handleOpenDoc(order, 'ATTACHMENT_5', att5.sub_type, 'After Test Slip (Attachment 5)')}
                                 >
                                   <span>View</span>
                                   <span className="records-view-btn-sub">After Test</span>
@@ -826,7 +827,7 @@ export default function RecordsPage({ mode = 'records' }) {
 
       {/* DOCUMENT READ-ONLY VIEWER MODAL (Records mode only, hidden in dispatch mode) */}
       {!isDispatchMode && (
-        <OrderDocumentViewerModal
+        <SavedRecordDocument
           isOpen={viewerState.isOpen}
           onClose={() => setViewerState({ isOpen: false, order: null, docType: '', subType: '', title: '' })}
           order={viewerState.order}

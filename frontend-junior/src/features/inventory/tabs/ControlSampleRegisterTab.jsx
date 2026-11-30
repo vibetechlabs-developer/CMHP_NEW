@@ -1,564 +1,435 @@
-import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import Button from '../../../components/Button'
 import Alert from '../../../components/Alert'
+import StatusPill from '../../../components/StatusPill'
 import Modal from '../components/Modal'
 import { getErrorMessage } from '../../../utils/errors'
 import useSelectedCompany from '../../../hooks/useSelectedCompany'
 import { controlSamplesService } from '../controlSamplesService'
-import './StockTab.css'
 import './CommonInventory.css'
+import './ControlSampleRegisterTab.css'
+
+const SAMPLE_FIELDS = [
+  { name: 'batchNo', label: 'Batch number', required: true, maxLength: 100 },
+  { name: 'productName', label: 'Product name', required: true, maxLength: 255 },
+  { name: 'productCode', label: 'Product code', maxLength: 32 },
+  { name: 'packSize', label: 'Pack size', placeholder: 'e.g. 30 mL', maxLength: 100 },
+  { name: 'sampleQty', label: 'Retained quantity', type: 'number', min: '0.001', step: '0.001', required: true },
+  { name: 'unit', label: 'Unit', placeholder: 'e.g. Bottles, strips', required: true, maxLength: 40 },
+  { name: 'mfgDate', label: 'Manufacturing date', type: 'date' },
+  { name: 'expDate', label: 'Product expiry date', type: 'date' },
+  { name: 'storageLocation', label: 'Storage location', placeholder: 'e.g. Control room, rack A, shelf 2', required: true, maxLength: 255 },
+  { name: 'arNo', label: 'AR number', maxLength: 100 },
+  { name: 'testedBy', label: 'Tested by', maxLength: 255 },
+]
+
+const STATUSES = {
+  ACTIVE: { label: 'In storage', tone: 'success' },
+  DUE_DISPOSAL: { label: 'Due for review', tone: 'warning' },
+  DISPOSED: { label: 'Disposed', tone: 'neutral' },
+}
+
+function SampleStatus({ status }) {
+  return <StatusPill tone={STATUSES[status]?.tone}>{STATUSES[status]?.label || status}</StatusPill>
+}
 
 export default function ControlSampleRegisterTab() {
+  const { state: handoff } = useLocation()
   const { companies, companiesReady, companiesError, companyId, realCompanyId, setCompanyId } = useSelectedCompany()
   const activeCompanyId = companyId || realCompanyId
-  const [samples, setSamples] = useState([])
+  const handoffApplied = useRef(false)
+  const requestId = useRef(0)
+  const [result, setResult] = useState({ results: [], count: 0, hasNext: false })
+  const [page, setPage] = useState(1)
+  const [pending, setPending] = useState(true)
+  const samples = result.results
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-
-  // Filters
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(handoff?.batchNo || '')
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [logOpen, setLogOpen] = useState(false)
+  const [selectedBatch, setSelectedBatch] = useState(null)
+  const [disposalTarget, setDisposalTarget] = useState(null)
+  const [details, setDetails] = useState(null)
+  const [formError, setFormError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [remarks, setRemarks] = useState('')
+  const [sampleChange, setSampleChange] = useState(null)
+  const quantityInput = useRef(null)
 
-  // Modals
-  const [logModalOpen, setLogModalOpen] = useState(false)
-  const [disposeModalTarget, setDisposeModalTarget] = useState(null)
-  const [viewDetailsTarget, setViewDetailsTarget] = useState(null)
+  useEffect(() => {
+    if (logOpen && selectedBatch) quantityInput.current?.focus()
+  }, [logOpen, selectedBatch])
 
-  // New Sample Form State
-  const [newForm, setNewForm] = useState(() => ({
-    batchNo: '',
-    productName: '',
-    productCode: '',
-    packSize: '30 ml',
-    sampleQty: '5',
-    unit: 'Bottles',
-    storageLocation: 'Control Room Rack A-01',
-    arNo: '',
-    mfgDate: new Date().toISOString().split('T')[0],
-    expDate: new Date(Date.now() + 2 * 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-    testedBy: 'QC Chemist In-Charge',
-    notes: 'Schedule M retention sample. Stored in original secondary pack.',
-    deductFg: false,
-  }))
+  useEffect(() => {
+    if (!companiesReady || !handoff?.companyId || handoffApplied.current) return
+    if (companies.some((company) => String(company.id) === String(handoff.companyId))) {
+      if (String(activeCompanyId) !== String(handoff.companyId)) setCompanyId(Number(handoff.companyId))
+    }
+  }, [activeCompanyId, companies, companiesReady, handoff, setCompanyId])
 
-  // Load samples
   const fetchSamples = useCallback(async () => {
-    if (!companiesReady) return
-    if (!activeCompanyId) {
-      setSamples([])
-      setLoading(false)
-      setError(companies.length === 0 ? 'No company is linked to your account.' : '')
+    const request = ++requestId.current
+    setError('')
+    if (!companiesReady || !activeCompanyId) {
+      setResult({ results: [], count: 0, hasNext: false })
+      setLoading(!companiesReady && !companiesError)
       return
     }
     setLoading(true)
-    setError('')
     try {
-      const data = await controlSamplesService.listSamples({
-        companyId: activeCompanyId,
-        search,
-        status: statusFilter,
-      })
-      setSamples(data)
+      const filters = { companyId: activeCompanyId, search: search.trim(), page }
+      const data = pending
+        ? await controlSamplesService.listPendingBatches(filters)
+        : await controlSamplesService.listSamplePage({ ...filters, status: statusFilter })
+      if (request === requestId.current) setResult(data)
     } catch (err) {
-      setError(getErrorMessage(err) || 'Failed to load control samples.')
+      if (request === requestId.current) setError(getErrorMessage(err))
     } finally {
-      setLoading(false)
+      if (request === requestId.current) setLoading(false)
     }
-  }, [search, statusFilter, activeCompanyId, companiesReady, companies.length])
+  }, [activeCompanyId, companiesReady, companiesError, page, search, statusFilter, pending])
 
   useEffect(() => {
     fetchSamples()
+    return () => { requestId.current += 1 }
   }, [fetchSamples])
 
-  // Summary Metrics
-  const metrics = useMemo(() => {
-    return {
-      total: samples.length,
-      active: samples.filter((s) => s.status === 'ACTIVE').length,
-      dueDisposal: samples.filter((s) => s.status === 'DUE_DISPOSAL').length,
-      disposed: samples.filter((s) => s.status === 'DISPOSED').length,
-      totalUnits: samples.reduce((acc, s) => acc + (Number(s.sampleQty) || 0), 0),
+  useEffect(() => {
+    if (!pending || loading || error || handoffApplied.current || !handoff?.batchNo ||
+        String(handoff.companyId) !== String(activeCompanyId)) return
+    handoffApplied.current = true
+    const batch = samples.find((sample) => sample.batchNo === handoff.batchNo)
+    if (batch) {
+      setSelectedBatch(batch)
+      setLogOpen(true)
+    } else {
+      setNotice('This batch is not awaiting a sample. Check Recorded Samples or confirm that production is complete.')
     }
-  }, [samples])
+  }, [activeCompanyId, error, handoff, loading, pending, samples])
 
-  // Handle Log Submit
-  const handleSaveSample = async (e) => {
-    e.preventDefault()
-    if (!activeCompanyId) {
-      setError('Select a company first.')
+  const clearFilters = () => {
+    setPage(1)
+    setSearch('')
+    setStatusFilter('ALL')
+  }
+  const filtered = Boolean(search.trim() || statusFilter !== 'ALL')
+  const openLog = (batch = null) => {
+    setFormError('')
+    setSelectedBatch(batch)
+    setLogOpen(true)
+  }
+  const changeView = (showPending) => {
+    setLogOpen(false)
+    clearFilters()
+    setPending(showPending)
+  }
+  const openDisposal = (sample) => {
+    setFormError('')
+    setRemarks('')
+    setDisposalTarget(sample)
+  }
+
+  const saveSample = async (event) => {
+    event.preventDefault()
+    if (saving || !activeCompanyId) return
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    if (fields.mfgDate && fields.expDate && fields.expDate < fields.mfgDate) {
+      setFormError('Product expiry date must be on or after the manufacturing date.')
       return
     }
-    if (!newForm.batchNo || !newForm.productName) {
-      setError('Please provide Batch No. and Product Name.')
-      return
-    }
+
+    setSaving(true)
+    setFormError('')
     try {
-      await controlSamplesService.logSample({
-        ...newForm,
-        companyId: activeCompanyId,
-        mfgDate: typeof newForm.mfgDate === 'function' ? newForm.mfgDate() : newForm.mfgDate,
-        expDate: typeof newForm.expDate === 'function' ? newForm.expDate() : newForm.expDate,
-      })
-      setLogModalOpen(false)
-      setNotice(`Control sample for Batch ${newForm.batchNo} successfully registered!`)
-      fetchSamples()
+      await controlSamplesService.logSample({ ...fields, companyId: activeCompanyId, batchPlanId: selectedBatch?.id })
+      setLogOpen(false)
+      setNotice(`Retention sample recorded for batch ${fields.batchNo}.`)
+      if (selectedBatch) {
+        setPage(1)
+        setSearch(fields.batchNo)
+        setStatusFilter('ALL')
+        setPending(false)
+      } else if (filtered || page !== 1) clearFilters()
+      else await fetchSamples()
     } catch (err) {
-      setError(getErrorMessage(err) || 'Failed to log sample.')
+      setFormError(getErrorMessage(err))
+    } finally {
+      setSaving(false)
     }
   }
 
-  // Handle Disposal Submit
-  const handleConfirmDisposal = async () => {
-    if (!disposeModalTarget || !activeCompanyId) return
+  const recordDisposal = async (event) => {
+    event.preventDefault()
+    if (saving || !remarks.trim()) return
+    setSaving(true)
+    setFormError('')
     try {
-      await controlSamplesService.disposeSample(disposeModalTarget.id, {
-        companyId: activeCompanyId,
-        disposedBy: 'QA Manager',
-        remarks: 'Disposed per GMP hazardous waste disposal guidelines upon expiration of shelf life.',
-      })
-      setDisposeModalTarget(null)
-      setNotice(`Sample for Batch ${disposeModalTarget.batchNo} marked as Disposed.`)
-      fetchSamples()
+      await controlSamplesService.disposeSample(disposalTarget.id, { companyId: activeCompanyId, remarks: remarks.trim() })
+      setNotice(`Disposal recorded for batch ${disposalTarget.batchNo}.`)
+      setDisposalTarget(null)
+      if (page > 1 && statusFilter !== 'ALL' && samples.length === 1) setPage(page - 1)
+      else await fetchSamples()
     } catch (err) {
-      setError(err?.message || 'Failed to record disposal.')
+      setFormError(getErrorMessage(err))
+    } finally {
+      setSaving(false)
     }
   }
 
-  const statusBadge = (st) => {
-    switch (st) {
-      case 'ACTIVE':
-        return (
-          <span style={{ background: '#dcfce7', color: '#166534', padding: '3px 8px', borderRadius: 4, fontWeight: 700, fontSize: 11 }}>
-            ✓ In Control Room
-          </span>
-        )
-      case 'DUE_DISPOSAL':
-        return (
-          <span style={{ background: '#fef3c7', color: '#92400e', padding: '3px 8px', borderRadius: 4, fontWeight: 700, fontSize: 11 }}>
-            ⚠️ Due For Disposal
-          </span>
-        )
-      case 'DISPOSED':
-        return (
-          <span style={{ background: '#f1f5f9', color: '#64748b', padding: '3px 8px', borderRadius: 4, fontWeight: 700, fontSize: 11, textDecoration: 'line-through' }}>
-            Disposed
-          </span>
-        )
-      default:
-        return <span>{st}</span>
+  const openSampleChange = (type, sample) => {
+    setFormError('')
+    setSampleChange({ type, sample })
+  }
+
+  const saveSampleChange = async (event) => {
+    event.preventDefault()
+    if (saving || !activeCompanyId) return
+    const { type, sample } = sampleChange
+    setSaving(true)
+    setFormError('')
+    try {
+      if (type === 'delete') {
+        await controlSamplesService.deleteSample(sample.id, activeCompanyId)
+        setNotice(`Sample deleted for batch ${sample.batchNo}.`)
+      } else {
+        const fields = Object.fromEntries(new FormData(event.currentTarget))
+        await controlSamplesService.updateSample(sample.id, { ...fields, companyId: activeCompanyId })
+        setNotice(`Sample updated for batch ${sample.batchNo}.`)
+      }
+      setSampleChange(null)
+      if (type === 'delete' && page > 1 && samples.length === 1) setPage(page - 1)
+      else await fetchSamples()
+    } catch (err) {
+      setFormError(getErrorMessage(err))
+    } finally {
+      setSaving(false)
     }
   }
+
+  const renderField = ({ name, label, required, ...attributes }, defaults = {}) => (
+    <label key={name}>{label}{required && ' *'}
+      <input className="ci-input" name={name} required={required} defaultValue={defaults[name]} {...attributes} />
+    </label>
+  )
 
   return (
-    <div className="ci-container stocks-container">
-      {/* 1. Header & Quick Actions */}
-      <div className="ci-header stocks-header">
-        <div className="ci-header-titles stocks-header-titles">
-          <h2>Control Sample Register</h2>
-          <p>Pharmaceutical retention sample library per Schedule M compliance (Shelf life + 1 year).</p>
+    <div className="ci-container control-samples">
+      <div className="ci-header">
+        <div className="ci-header-titles">
+          <h1>Control Samples</h1>
+          <p>Choose a completed batch, enter what you retained, then find it under Saved samples.</p>
         </div>
-
-        <div className="ci-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Button size="sm" variant="secondary" onClick={fetchSamples} disabled={loading}>
-            {loading ? 'Refreshing...' : '🔄 Refresh'}
-          </Button>
-          <Button size="sm" variant="primary" onClick={() => setLogModalOpen(true)}>
-            + Log Retention Sample
-          </Button>
+        <div className="control-samples-actions">
+          <Button size="sm" variant="secondary" onClick={fetchSamples} disabled={loading || !activeCompanyId}>Refresh</Button>
+          {!pending && <Button size="sm" variant="secondary" onClick={() => openLog()} disabled={!companiesReady || !activeCompanyId}>Log unlinked sample</Button>}
         </div>
       </div>
 
-      {notice && (
-        <Alert type="success" onClose={() => setNotice('')} style={{ marginBottom: 14 }}>
-          {notice}
-        </Alert>
-      )}
-      {companiesError && (
-        <Alert type="error" style={{ marginBottom: 14 }}>
-          Could not load your companies: {companiesError}
-        </Alert>
-      )}
-      {error && (
-        <Alert type="error" onClose={() => setError('')} style={{ marginBottom: 14 }}>
-          {error}
-        </Alert>
-      )}
+      {notice && <Alert type="success" onClose={() => setNotice('')}>{notice}</Alert>}
+      {companiesError && <Alert type="error">{companiesError}</Alert>}
 
-      {/* 2. Top Summary KPI Cards (Horizontal 4-column Grid matching StockTab) */}
-      <div className="ci-summary-grid stocks-summary-grid">
-        <div className="ci-card stocks-card">
-          <div className="ci-card-icon stocks-card-icon" style={{ background: '#ecfdf5', color: '#16a34a' }}>
-            🧪
-          </div>
-          <div className="ci-card-info stocks-card-info">
-            <span className="ci-card-label stocks-card-label">Active Control Samples</span>
-            <span className="ci-card-value stocks-card-value" style={{ color: '#16a34a' }}>{metrics.active}</span>
-            <span className="ci-card-subtext stocks-card-subtext">Retained in Control Room library</span>
-          </div>
-        </div>
-
-        <div className="ci-card stocks-card">
-          <div className="ci-card-icon stocks-card-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
-            📦
-          </div>
-          <div className="ci-card-info stocks-card-info">
-            <span className="ci-card-label stocks-card-label">Total Retained Units</span>
-            <span className="ci-card-value stocks-card-value">{metrics.totalUnits} <span style={{ fontSize: 13, color: '#64748b' }}>bottles</span></span>
-            <span className="ci-card-subtext stocks-card-subtext">Across {metrics.total} recorded batches</span>
-          </div>
-        </div>
-
-        <div className="ci-card stocks-card">
-          <div className="ci-card-icon stocks-card-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>
-            📜
-          </div>
-          <div className="ci-card-info stocks-card-info">
-            <span className="ci-card-label stocks-card-label">Retention Standard</span>
-            <span className="ci-card-value stocks-card-value" style={{ fontSize: 18, color: '#7c3aed' }}>Schedule M</span>
-            <span className="ci-card-subtext stocks-card-subtext">Shelf life + 1 year storage protocol</span>
-          </div>
-        </div>
-
-        <div className="ci-card stocks-card">
-          <div className="ci-card-icon stocks-card-icon" style={{ background: metrics.dueDisposal > 0 ? '#fffbeb' : '#f8fafc', color: metrics.dueDisposal > 0 ? '#d97706' : '#64748b' }}>
-            ⚠️
-          </div>
-          <div className="ci-card-info stocks-card-info">
-            <span className="ci-card-label stocks-card-label">Due for Disposal</span>
-            <span className="ci-card-value stocks-card-value" style={{ color: metrics.dueDisposal > 0 ? '#d97706' : '#64748b' }}>
-              {metrics.dueDisposal}
-            </span>
-            <span className="ci-card-subtext stocks-card-subtext">Expired samples ready for destruction</span>
-          </div>
-        </div>
+      <div className="control-samples-tabs" aria-label="Sample register views">
+        <Button disabled={saving} aria-pressed={pending} variant={pending ? 'primary' : 'secondary'} onClick={() => changeView(true)}>Batches to record</Button>
+        <Button disabled={saving} aria-pressed={!pending} variant={!pending ? 'primary' : 'secondary'} onClick={() => changeView(false)}>Saved samples</Button>
       </div>
 
-      {/* 3. Filters Toolbar */}
-      <div
-        className="ci-filters stocks-filter-card"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '12px 16px',
-          background: '#ffffff',
-          borderRadius: 10,
-          border: '1px solid #e2e8f0',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-          marginBottom: 16,
-          flexWrap: 'nowrap',
-        }}
-      >
-        {/* Inner group — keeps search + dropdown + clear button on ONE line */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, flexWrap: 'nowrap', minWidth: 0 }}>
-          {companiesReady && companies.length >= 1 && (
-            <select
-              className="company-input"
-              aria-label="Select company"
-              value={activeCompanyId || ''}
-              onChange={(e) => setCompanyId(Number(e.target.value))}
-              style={{ minWidth: 180, fontWeight: 600 }}
-            >
-              {companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.legal_name || c.name || c.code}
-                </option>
-              ))}
-            </select>
-          )}
-          <input
-            type="text"
-            className="ci-input stocks-search-input"
-            placeholder="Search Batch No, Product Name, AR No, Storage Rack..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ flex: 1, minWidth: 0, padding: '7px 12px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1' }}
-          />
-
-          <select
-            className="ci-select stocks-select-input"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ flexShrink: 0, width: 190, padding: '7px 10px', fontSize: 13, borderRadius: 6, border: '1px solid #cbd5e1' }}
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">Active in Control Room</option>
-            <option value="DUE_DISPOSAL">Due for Disposal</option>
-            <option value="DISPOSED">Disposed</option>
+      <div className="control-samples-filters">
+        <label>Company
+          <select className="ci-select" disabled={saving} value={activeCompanyId || ''} onChange={(event) => {
+            setLogOpen(false)
+            setNotice('')
+            setPage(1)
+            setCompanyId(Number(event.target.value))
+          }}>
+            {!activeCompanyId && <option value="">Select company</option>}
+            {companies.map((company) => <option key={company.id} value={company.id}>{company.legal_name || company.name || company.code}</option>)}
           </select>
+        </label>
+        <label>Search samples
+          <input className="ci-input" type="search" placeholder={pending ? 'Batch, product or sales order' : 'Batch, product, AR number or storage location'} value={search} onChange={(event) => {
+            setSearch(event.target.value)
+            setPage(1)
+          }} />
+        </label>
+        {!pending && <label>Status
+          <select className="ci-select" value={statusFilter} onChange={(event) => {
+            setStatusFilter(event.target.value)
+            setPage(1)
+          }}>
+            <option value="ALL">All statuses</option>
+            {Object.entries(STATUSES).map(([key, status]) => <option key={key} value={key}>{status.label}</option>)}
+          </select>
+        </label>}
+        {filtered && <Button size="sm" variant="secondary" onClick={clearFilters}>Clear filters</Button>}
+      </div>
 
-          {(search || statusFilter !== 'ALL') && (
-            <Button size="sm" variant="secondary" onClick={() => { setSearch(''); setStatusFilter('ALL') }}>
-              Clear Filters
-            </Button>
+      {logOpen && selectedBatch && (
+        <section className="control-sample-entry" aria-labelledby="sample-entry-title">
+          <h2 id="sample-entry-title">Record sample for {selectedBatch.batchNo}</h2>
+          <p>{[selectedBatch.productName, selectedBatch.productCode, selectedBatch.packSize].filter(Boolean).join(' · ')}</p>
+          <form key={selectedBatch.id} className="control-samples-form" onSubmit={saveSample}>
+            {formError && <Alert type="error">{formError}</Alert>}
+            <input type="hidden" name="batchNo" value={selectedBatch.batchNo} />
+            <input type="hidden" name="productName" value={selectedBatch.productName} />
+            <div className="control-samples-field-grid">
+              {SAMPLE_FIELDS.filter(({ name }) => ['sampleQty', 'unit', 'storageLocation'].includes(name)).map((field) =>
+                renderField(
+                  field.name === 'sampleQty' ? { ...field, ref: quantityInput } : field,
+                  selectedBatch.batchNo === handoff?.batchNo ? { sampleQty: handoff.sampleQty, unit: handoff.unit } : {},
+                )
+              )}
+            </div>
+            <details>
+              <summary>Optional batch details and notes</summary>
+              <div className="control-samples-field-grid">
+                {SAMPLE_FIELDS.filter(({ name }) => ['mfgDate', 'expDate', 'arNo', 'testedBy'].includes(name)).map((field) => renderField(field))}
+                <label>Notes<textarea className="ci-input" name="notes" rows={2} maxLength={2000} /></label>
+              </div>
+            </details>
+            <div className="control-samples-actions">
+              <Button variant="secondary" disabled={saving} onClick={() => setLogOpen(false)}>Cancel</Button>
+              <Button type="submit" loading={saving}>Save sample</Button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {error ? <Alert type="error">{error}</Alert> : (
+        <div className="ci-table-wrap">
+          {loading ? <p className="control-samples-empty" role="status">Loading control samples…</p> : !samples.length ? (
+            <div className="control-samples-empty">
+              <strong>{!activeCompanyId ? 'Select a company' : filtered ? 'No matching records' : pending ? 'No batches awaiting a sample' : 'No retention samples recorded'}</strong>
+              <p>{!activeCompanyId ? 'Choose the company whose register you want to view.' : filtered ? 'Clear the filters to see other records.' : pending ? 'Check that the batch has an official number in Batch Planning and is marked complete in Production.' : 'Samples recorded from completed batches appear here.'}</p>
+              {activeCompanyId && pending && !filtered && <Button variant="secondary" onClick={() => setPending(false)}>View recorded samples</Button>}
+            </div>
+          ) : pending ? (
+            <table className="ci-table">
+              <thead><tr><th>Batch</th><th>Product</th><th>Sales Order</th><th>Action</th></tr></thead>
+              <tbody>{samples.map((batch) => (
+                <tr key={batch.id}>
+                  <td><strong>{batch.batchNo}</strong></td>
+                  <td>{batch.productName}<small>{[batch.productCode, batch.packSize].filter(Boolean).join(' · ')}</small></td>
+                  <td>{batch.orderNumber}</td>
+                  <td><Button size="sm" disabled={saving || (logOpen && selectedBatch?.id === batch.id)} onClick={() => openLog(batch)}>{logOpen && selectedBatch?.id === batch.id ? 'Selected' : 'Record sample'}</Button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          ) : (
+            <table className="ci-table">
+              <thead><tr><th>Batch Number</th><th>Product</th><th>Retained Qty</th><th>Storage Location</th><th>Product Expiry</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                {samples.map((sample) => (
+                  <tr key={sample.id}>
+                    <td><strong className="control-sample-batch">{sample.batchNo}</strong>{sample.arNo && <small>AR {sample.arNo}</small>}</td>
+                    <td><strong>{sample.productName}</strong><small>{[sample.productCode, sample.packSize].filter(Boolean).join(' · ')}</small></td>
+                    <td>{sample.sampleQty} {sample.unit}</td>
+                    <td>{sample.storageLocation || '—'}</td>
+                    <td>{sample.expDate || '—'}</td>
+                    <td><SampleStatus status={sample.status} /></td>
+                    <td><div className="control-samples-actions">
+                      <Button size="sm" variant="secondary" onClick={() => setDetails(sample)}>View</Button>
+                      {sample.status !== 'DISPOSED' && <>
+                        <Button size="sm" variant="secondary" onClick={() => openSampleChange('edit', sample)}>Edit</Button>
+                        <Button size="sm" variant="secondary" onClick={() => openDisposal(sample)}>Record disposal</Button>
+                        <Button size="sm" variant="danger" onClick={() => openSampleChange('delete', sample)}>Delete</Button>
+                      </>}
+                    </div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
-      </div>
+      )}
 
-      {/* 4. Data Table */}
-      <div className="ci-table-wrap">
-        {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Loading Control Sample Register...</div>
-        ) : samples.length === 0 ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>No control sample records found matching criteria.</div>
-        ) : (
-          <table className="ci-table">
-            <thead>
-              <tr>
-                <th style={{ width: 120 }}>Batch No</th>
-                <th>Product Details</th>
-                <th style={{ width: 110, textAlign: 'right' }}>Sample Qty</th>
-                <th style={{ width: 130 }}>AR No.</th>
-                <th style={{ width: 110 }}>Mfg Date</th>
-                <th style={{ width: 110 }}>Expiry Date</th>
-                <th>Control Room Location</th>
-                <th style={{ width: 150 }}>Status</th>
-                <th className="ci-actions-col" style={{ minWidth: 150, textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {samples.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <strong style={{ color: '#0f172a' }}>{row.batchNo}</strong>
-                  </td>
-                  <td>
-                    <div><strong>{row.productName}</strong></div>
-                    <div style={{ fontSize: 11.5, color: '#64748b' }}>{row.productCode} · {row.packSize}</div>
-                  </td>
-                  <td style={{ textAlign: 'right', fontWeight: 700, color: '#7c3aed' }}>
-                    {row.sampleQty} {row.unit}
-                  </td>
-                  <td>
-                    <span style={{ fontSize: 11.5, background: '#f1f5f9', padding: '2px 6px', borderRadius: 4, fontFamily: 'monospace' }}>
-                      {row.arNo || '—'}
-                    </span>
-                  </td>
-                  <td>{row.mfgDate}</td>
-                  <td>
-                    <span style={{ color: row.status === 'DUE_DISPOSAL' ? '#b91c1c' : '#334155', fontWeight: row.status === 'DUE_DISPOSAL' ? 700 : 400 }}>
-                      {row.expDate}
-                    </span>
-                  </td>
-                  <td>
-                    <span style={{ fontSize: 12, color: '#334155' }}>📍 {row.storageLocation}</span>
-                  </td>
-                  <td>{statusBadge(row.status)}</td>
-                  <td className="ci-actions-col">
-                    <div style={{ display: 'inline-flex', gap: 6, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                      <Button size="sm" variant="secondary" onClick={() => setViewDetailsTarget(row)}>
-                        View
-                      </Button>
-                      {row.status !== 'DISPOSED' && (
-                        <Button size="sm" variant="secondary" onClick={() => setDisposeModalTarget(row)}>
-                          Dispose
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {!loading && !error && (page > 1 || result.hasNext) && (
+        <nav className="control-samples-actions" aria-label="Control sample pages">
+          <span>Page {page} · {result.count} records</span>
+          <Button variant="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          <Button variant="secondary" disabled={!result.hasNext} onClick={() => setPage(page + 1)}>Next</Button>
+        </nav>
+      )}
 
-      {/* LOG RETENTION SAMPLE MODAL */}
-      {logModalOpen && (
+      {logOpen && !selectedBatch && (
+        <Modal title="Log unlinked sample" subheader="Use the actual batch and storage details." size="lg" onClose={saving ? undefined : () => setLogOpen(false)}>
+          <form className="control-samples-form" onSubmit={saveSample}>
+            {formError && <Alert type="error">{formError}</Alert>}
+            <div className="control-samples-field-grid">
+              {SAMPLE_FIELDS.map((field) => renderField(field))}
+            </div>
+            <label>Notes<textarea className="ci-input" name="notes" rows={3} maxLength={2000} /></label>
+            <div className="control-samples-actions">
+              <Button variant="secondary" type="button" disabled={saving} onClick={() => setLogOpen(false)}>Cancel</Button>
+              <Button type="submit" loading={saving}>Register sample</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {sampleChange && (
         <Modal
-          isOpen={logModalOpen}
-          onClose={() => setLogModalOpen(false)}
-          title="Register New Batch Retention / Control Sample (Schedule M)"
+          title={sampleChange.type === 'delete' ? 'Delete sample record' : 'Edit sample record'}
+          subheader={`Batch ${sampleChange.sample.batchNo} · ${sampleChange.sample.productName}`}
+          size={sampleChange.type === 'edit' ? 'lg' : 'md'}
+          onClose={saving ? undefined : () => setSampleChange(null)}
         >
-          <form onSubmit={handleSaveSample} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Batch No *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. AH2602"
-                  value={newForm.batchNo}
-                  onChange={(e) => setNewForm({ ...newForm, batchNo: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Product Code</label>
-                <input
-                  type="text"
-                  placeholder="e.g. FLX-01"
-                  value={newForm.productCode}
-                  onChange={(e) => setNewForm({ ...newForm, productCode: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Product Name *</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Flexicare Drops"
-                value={newForm.productName}
-                onChange={(e) => setNewForm({ ...newForm, productName: e.target.value })}
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-              />
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Sample Quantity *</label>
-                <input
-                  type="number"
-                  required
-                  min="1"
-                  value={newForm.sampleQty}
-                  onChange={(e) => setNewForm({ ...newForm, sampleQty: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Pack Size</label>
-                <input
-                  type="text"
-                  value={newForm.packSize}
-                  onChange={(e) => setNewForm({ ...newForm, packSize: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>AR Number</label>
-                <input
-                  type="text"
-                  placeholder="e.g. AR-2026-0412"
-                  value={newForm.arNo}
-                  onChange={(e) => setNewForm({ ...newForm, arNo: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Mfg Date</label>
-                <input
-                  type="date"
-                  value={typeof newForm.mfgDate === 'function' ? newForm.mfgDate() : newForm.mfgDate}
-                  onChange={(e) => setNewForm({ ...newForm, mfgDate: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Expiry Date</label>
-                <input
-                  type="date"
-                  value={typeof newForm.expDate === 'function' ? newForm.expDate() : newForm.expDate}
-                  onChange={(e) => setNewForm({ ...newForm, expDate: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Control Room Storage Location *</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Control Room Rack A - Shelf 2"
-                value={newForm.storageLocation}
-                onChange={(e) => setNewForm({ ...newForm, storageLocation: e.target.value })}
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Notes / Inspection Protocol</label>
-              <textarea
-                rows="2"
-                value={newForm.notes}
-                onChange={(e) => setNewForm({ ...newForm, notes: e.target.value })}
-                style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1' }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 }}>
-              <Button variant="secondary" type="button" onClick={() => setLogModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button variant="primary" type="submit">
-                ✓ Register Sample
+          <form className="control-samples-form" onSubmit={saveSampleChange}>
+            {formError && <Alert type="error">{formError}</Alert>}
+            {sampleChange.type === 'delete' ? (
+              <p>Delete the saved record for <strong>{sampleChange.sample.batchNo}</strong> ({sampleChange.sample.sampleQty} {sampleChange.sample.unit})? A linked batch will return to Batches to record.</p>
+            ) : (
+              <>
+                <div className="control-samples-field-grid">
+                  {SAMPLE_FIELDS.filter(({ name }) => !['batchNo', 'productName', 'productCode'].includes(name)).map((field) =>
+                    renderField(field, sampleChange.sample)
+                  )}
+                </div>
+                <label>Notes<textarea className="ci-input" name="notes" rows={3} maxLength={2000} defaultValue={sampleChange.sample.notes} /></label>
+              </>
+            )}
+            <div className="control-samples-actions">
+              <Button variant="secondary" disabled={saving} onClick={() => setSampleChange(null)}>Cancel</Button>
+              <Button type="submit" loading={saving} variant={sampleChange.type === 'delete' ? 'danger' : 'primary'}>
+                {sampleChange.type === 'delete' ? 'Delete sample' : 'Save changes'}
               </Button>
             </div>
           </form>
         </Modal>
       )}
 
-      {/* DISPOSE CONFIRMATION MODAL */}
-      {disposeModalTarget && (
-        <Modal
-          isOpen={Boolean(disposeModalTarget)}
-          onClose={() => setDisposeModalTarget(null)}
-          title={`Confirm Destruction / Disposal of Batch ${disposeModalTarget.batchNo} Samples`}
-        >
-          <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.6 }}>
-            <p>
-              Are you sure you want to mark the <strong>{disposeModalTarget.sampleQty} bottles</strong> of{' '}
-              <strong>{disposeModalTarget.productName}</strong> (Batch: {disposeModalTarget.batchNo}) as{' '}
-              <strong>DISPOSED</strong>?
-            </p>
-            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '10px 14px', borderRadius: 6, marginTop: 10 }}>
-              <p style={{ margin: 0, color: '#991b1b', fontSize: 12 }}>
-                ⚠️ This records permanent compliance destruction in the audit trail per SOP hazardous waste protocols.
-              </p>
+      {disposalTarget && (
+        <Modal title={`Record disposal · ${disposalTarget.batchNo}`} onClose={saving ? undefined : () => setDisposalTarget(null)}>
+          <form className="control-samples-form" onSubmit={recordDisposal}>
+            <p>Record disposal of <strong>{disposalTarget.sampleQty} {disposalTarget.unit}</strong> of {disposalTarget.productName} after physical disposal and the required sign-off.</p>
+            {formError && <Alert type="error">{formError}</Alert>}
+            <label>Disposal remarks *
+              <textarea className="ci-input" rows={3} maxLength={2000} required value={remarks} onChange={(event) => setRemarks(event.target.value)} />
+            </label>
+            <div className="control-samples-actions">
+              <Button variant="secondary" type="button" disabled={saving} onClick={() => setDisposalTarget(null)}>Cancel</Button>
+              <Button type="submit" loading={saving} disabled={!remarks.trim()}>Confirm disposal</Button>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-              <Button variant="secondary" onClick={() => setDisposeModalTarget(null)}>
-                Cancel
-              </Button>
-              <Button variant="primary" style={{ background: '#b91c1c', borderColor: '#b91c1c' }} onClick={handleConfirmDisposal}>
-                Confirm Disposal
-              </Button>
-            </div>
-          </div>
+          </form>
         </Modal>
       )}
 
-      {/* VIEW DETAILS MODAL */}
-      {viewDetailsTarget && (
-        <Modal
-          isOpen={Boolean(viewDetailsTarget)}
-          onClose={() => setViewDetailsTarget(null)}
-          title={`Control Sample Record — Batch ${viewDetailsTarget.batchNo}`}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div><strong>Product:</strong> {viewDetailsTarget.productName}</div>
-              <div><strong>Product Code:</strong> {viewDetailsTarget.productCode}</div>
-              <div><strong>Batch No:</strong> {viewDetailsTarget.batchNo}</div>
-              <div><strong>Pack Size:</strong> {viewDetailsTarget.packSize}</div>
-              <div><strong>Retained Qty:</strong> {viewDetailsTarget.sampleQty} {viewDetailsTarget.unit}</div>
-              <div><strong>AR No:</strong> {viewDetailsTarget.arNo}</div>
-              <div><strong>Mfg Date:</strong> {viewDetailsTarget.mfgDate}</div>
-              <div><strong>Exp Date:</strong> {viewDetailsTarget.expDate}</div>
-              <div><strong>Storage Location:</strong> {viewDetailsTarget.storageLocation}</div>
-              <div><strong>Tested By:</strong> {viewDetailsTarget.testedBy}</div>
-              <div><strong>Logged At:</strong> {new Date(viewDetailsTarget.loggedAt).toLocaleString()}</div>
-              <div><strong>Status:</strong> {viewDetailsTarget.status}</div>
-            </div>
-            {viewDetailsTarget.notes && (
-              <div style={{ background: '#f8fafc', padding: '8px 12px', borderRadius: 6, marginTop: 6 }}>
-                <strong>Notes:</strong> {viewDetailsTarget.notes}
-              </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
-              <Button variant="secondary" onClick={() => setViewDetailsTarget(null)}>
-                Close
-              </Button>
-            </div>
-          </div>
+      {details && (
+        <Modal title={`Batch ${details.batchNo}`} subheader={details.productName} size="lg" onClose={() => setDetails(null)}>
+          <SampleStatus status={details.status} />
+          <dl className="control-samples-field-grid control-samples-details">
+            {[
+              ['Product code', details.productCode], ['Pack size', details.packSize],
+              ['Retained quantity', `${details.sampleQty} ${details.unit}`], ['Storage location', details.storageLocation],
+              ['Manufacturing date', details.mfgDate], ['Product expiry', details.expDate],
+              ['AR number', details.arNo], ['Tested by', details.testedBy],
+              ['Logged at', details.loggedAt && new Date(details.loggedAt).toLocaleString()],
+              ['Notes', details.notes],
+              ...(details.status === 'DISPOSED' ? [['Disposal date', details.disposalDate], ['Disposal remarks', details.disposalRemarks]] : []),
+            ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}
+          </dl>
         </Modal>
       )}
     </div>

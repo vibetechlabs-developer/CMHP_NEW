@@ -4,9 +4,11 @@ from apps.quality.control_sample_views import (
     ControlSampleDetailView,
     ControlSampleDisposeView,
     ControlSampleListCreateView,
+    PendingRetentionBatchView,
 )
 
 urlpatterns = [
+    path("<int:company_id>/control-samples/pending-batches/", PendingRetentionBatchView.as_view(), name="pending-retention-batches"),
     path(
         "<int:company_id>/control-samples/",
         ControlSampleListCreateView.as_view(),

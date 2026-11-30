@@ -13,7 +13,6 @@ import { getMyStores } from '../store/storeService'
 import { getAvailableToIssue, createMaterialIssue, postMaterialIssue, listMaterialIssues } from '../store/materialIssueService'
 import api from '../../api/axios'
 import { listPurchaseOrders } from '../inventory/purchasingService'
-import { controlSamplesService } from '../inventory/controlSamplesService'
 import { finishedGoodsService } from '../inventory/finishedGoodsService'
 import { getErrorMessage } from '../../utils/errors'
 import './ProductionRawMaterialCalculator.css'
@@ -1623,27 +1622,15 @@ export default function ProductionRawMaterialCalculator({
     }
   }
 
-  // Log retention samples directly to Control Room Register (Schedule M)
-  const handleLogToControlSampleRegister = async () => {
-    if (retentionSampleNum <= 0) return
-    try {
-      await controlSamplesService.logSample({
-        companyId,
-        batchNo: batchNo || 'AH2602',
-        productCode: productCode || '',
-        productName: productName || 'Finished Medicine',
-        packSize: `${packSizeMl} ml`,
-        sampleQty: retentionSampleNum,
-        unit: 'Bottles',
-        storageLocation: 'Control Room Rack A - Main Bay',
-        deductFg: true,
-        notes: `Retained from batch ${batchNo || 'AH2602'} (${targetVolumeLtr}L / ${totalBottles} bottles). QC testing samples: ${qcSampleNum}.`,
-      })
-      setActionSuccess(`✓ ${retentionSampleNum} retention samples successfully registered in the Control Sample Register!`)
-      setTimeout(() => setActionSuccess(''), 8000)
-    } catch (e) {
-      setRevisionError(e?.message || 'Failed to log sample')
+  const handleLogToControlSampleRegister = () => {
+    if (!companyId) {
+      setRevisionError('Select a company before opening the Control Sample Register.')
+      return
     }
+    const officialBatchNo = issueBatchPlan?.official_batch_number || batchNo?.trim()
+    navigate('/inventory/control-samples', {
+      state: officialBatchNo ? { companyId, batchNo: officialBatchNo, sampleQty: retentionSampleNum, unit: 'Bottles' } : undefined,
+    })
   }
 
   // Post the verified packed quantity from the batch's approved BMR.
@@ -3487,7 +3474,7 @@ export default function ProductionRawMaterialCalculator({
                   boxShadow: '0 2px 4px rgba(124, 58, 237, 0.2)',
                 }}
               >
-                📋 Log {retentionSampleNum} Samples to Control Room Register
+                Open Control Samples
               </button>
             )}
           </div>

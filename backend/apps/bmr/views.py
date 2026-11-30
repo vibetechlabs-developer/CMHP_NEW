@@ -12,6 +12,7 @@ from django.utils import timezone
 from apps.audit.services import record
 from apps.batch_plans.models import BatchPlan
 from apps.batch_plans.views import _get_company_for_action
+from apps.bmr.dispatch_invoice import valid_dispatch_invoice
 from apps.bmr.models import (
     BatchManufacturingRecord,
     BMRLine,
@@ -37,8 +38,8 @@ from apps.companies.models import Company
 from apps.companies.services import active_companies_for_user
 from apps.permissions.services import user_has_permission
 from apps.quality.models import BatchQualityCase, BatchQualityDecision, QcSlipRecord, COADocumentAttachment, FinishedGoodsAllocation
+from apps.formulas.models import Formula
 from apps.sales_orders.models import SalesOrder
-from apps.formulas.models import ProductFormulaSlip, Product
 
 BMR_VIEW = "bmr.view"
 BMR_CREATE = "bmr.create"
@@ -529,7 +530,9 @@ class OrderSendToRecordsActionView(APIView):
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = user_companies.first()
+                company = _get_company_for_action_any(
+                    request, user_companies.first().pk, BMR_EDIT, BATCH_PLANS_EDIT,
+                )
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
@@ -560,16 +563,16 @@ class OrderSendToRecordsActionView(APIView):
         requires_bmr = not any(k in norm_type for k in ["kit", "pill", "capsule"])
 
         pending = []
+        if not pos or pos.production_status != "Completed":
+            pending.append("Production not completed")
+        if not pos or pos.packaging_status != "Completed":
+            pending.append("Packaging not completed")
 
         # 1. Check BMR complete
         bmr_done = False
         if pos and pos.bmr_status == ProductionOrderStatus.BmrStatus.YES:
             bmr_done = True
         elif BMRDocument.objects.filter(company=company, order_id=str_order_id, is_draft=False).exists():
-            bmr_done = True
-        elif BMRDocument.objects.filter(company=company, order_id=str_order_id).exists():
-            bmr_done = True
-        elif OrderDocumentRecord.objects.filter(company=company, order_id=str_order_id, doc_type=OrderDocumentRecord.DocType.BMR).exists():
             bmr_done = True
 
         if requires_bmr and not bmr_done:
@@ -584,7 +587,7 @@ class OrderSendToRecordsActionView(APIView):
         elif OrderDocumentRecord.objects.filter(company=company, order_id=str_order_id, doc_type__in=[OrderDocumentRecord.DocType.COA, OrderDocumentRecord.DocType.ATTACHMENT_3], status=OrderDocumentRecord.Status.COMPLETED).exists():
             qc_done = True
 
-        if not qc_done:
+        if not qc_done or (pos and pos.coa_returned):
             pending.append("COA pending")
 
         if pending:
@@ -598,38 +601,15 @@ class OrderSendToRecordsActionView(APIView):
             batch_no = pos.batch_no if pos and pos.batch_no else (getattr(so.lines.first(), 'batch_number_snapshot', getattr(so.lines.first(), 'batch_no', '')) if so and so.lines.exists() else "")
             order_ref = pos.order_reference if pos and pos.order_reference else (so.reference if so else f"SO-{str_order_id}")
 
-            if not pos:
-                pos = ProductionOrderStatus.objects.create(
-                    company=company,
-                    order_id=str_order_id,
-                    order_reference=order_ref,
-                    batch_no=batch_no,
-                    bmr_status=ProductionOrderStatus.BmrStatus.YES,
-                    production_status="Completed",
-                    packaging_status="Completed",
-                    dispatch_status=ProductionOrderStatus.DispatchStatus.YES,
-                    in_records=True,
-                    sent_to_records_at=now,
-                    sent_to_records_by=request.user,
-                    dispatched_at=now,
-                    dispatched_by=request.user,
-                    is_locked=True,
-                    coa_returned=False,
-                    production_returned=False,
-                )
-            else:
-                pos.in_records = True
-                pos.sent_to_records_at = now
-                pos.sent_to_records_by = request.user
-                pos.dispatch_status = ProductionOrderStatus.DispatchStatus.YES
-                pos.production_status = "Completed"
-                pos.packaging_status = "Completed"
-                pos.dispatched_at = now
-                pos.dispatched_by = request.user
-                pos.is_locked = True
-                pos.coa_returned = False
-                pos.production_returned = False
-                pos.save()
+            pos.in_records = True
+            pos.sent_to_records_at = now
+            pos.sent_to_records_by = request.user
+            pos.dispatch_status = ProductionOrderStatus.DispatchStatus.YES
+            pos.dispatched_at = now
+            pos.dispatched_by = request.user
+            pos.is_locked = True
+            pos.production_returned = False
+            pos.save()
 
             # Update sales order stage
             if so:
@@ -638,8 +618,6 @@ class OrderSendToRecordsActionView(APIView):
 
             # Lock all documents for this order except invoice (which can be created later)
             OrderDocumentRecord.objects.filter(company=company, order_id=str_order_id).exclude(doc_type=OrderDocumentRecord.DocType.INVOICE).update(is_locked=True)
-            QcSlipRecord.objects.filter(company=company, order_id=str_order_id).update(status=QcSlipRecord.Status.COMPLETED)
-            BMRDocument.objects.filter(company=company, order_id=str_order_id).update(is_draft=False)
 
             # Create Audit Log
             OrderDispatchAuditLog.objects.create(
@@ -848,11 +826,34 @@ class RecordsOrderListView(APIView):
                 comp_filter = models.Q(company__in=user_companies)
 
         try:
+            # Sales orders in records / completed / dispatched
+            dispatched_so_ids = list(
+                SalesOrder.objects.filter(comp_filter).filter(
+                    models.Q(workflow_stage__in=["DISPATCHED", "IN_RECORDS", "READY_TO_INVOICE", "QC_PASSED", "COMPLETED"]) |
+                    models.Q(status__in=["DISPATCHED", "COMPLETED"])
+                ).values_list("id", flat=True)
+            )
+
+            is_dispatch_path = "dispatch" in request.path
+            if is_dispatch_path:
+                records_filter = (
+                    models.Q(dispatch_status=ProductionOrderStatus.DispatchStatus.YES) |
+                    models.Q(in_records=True) |
+                    models.Q(order_id__in=[str(i) for i in dispatched_so_ids])
+                )
+            else:
+                records_filter = (
+                    models.Q(in_records=True) |
+                    models.Q(dispatch_status=ProductionOrderStatus.DispatchStatus.YES) |
+                    models.Q(production_status="Completed") |
+                    models.Q(order_id__in=[str(i) for i in dispatched_so_ids])
+                )
+
             # Base queryset: orders in records
             qs = ProductionOrderStatus.objects.filter(
                 comp_filter,
             ).filter(
-                models.Q(in_records=True) | models.Q(dispatch_status=ProductionOrderStatus.DispatchStatus.YES)
+                records_filter
             ).select_related("company", "dispatched_by", "sent_to_records_by").order_by(
                 models.F("sent_to_records_at").desc(nulls_last=True),
                 models.F("dispatched_at").desc(nulls_last=True),
@@ -895,7 +896,7 @@ class RecordsOrderListView(APIView):
 
             company_ids = {p.company_id for p in pos_list if p.company_id}
             ids = [int(value) for value in order_ids if value.isascii() and value.isdecimal() and len(value) <= 18]
-            references = {p.order_reference for p in pos_list if p.order_reference}
+            references = {value for p in pos_list for value in (p.order_id, p.order_reference) if value}
             sales_orders = SalesOrder.objects.filter(company_id__in=company_ids).filter(
                 models.Q(id__in=ids) | models.Q(reference__in=references)
             ).select_related("company").prefetch_related("lines__product")
@@ -904,31 +905,42 @@ class RecordsOrderListView(APIView):
             for so in sales_orders:
                 so_by_id[(so.company_id, str(so.id))] = so
                 so_by_ref[(so.company_id, so.reference)] = so
+            from apps.sales_orders.views import official_order_batch_numbers
+            official_batches = {
+                (company_id, order_id): numbers
+                for company_id in company_ids
+                for order_id, numbers in official_order_batch_numbers(
+                    company_id, [so.id for so in so_by_id.values() if so.company_id == company_id]
+                ).items()
+            }
+            order_ids = set(order_ids) | {key for _, key in so_by_id} | {key for _, key in so_by_ref}
 
             # Prefetch OrderDocumentRecord metadata
             docs_by_order = {}
-            for doc in OrderDocumentRecord.objects.filter(company_id__in=company_ids, order_id__in=order_ids).only(
+            for doc in OrderDocumentRecord.objects.filter(company_id__in=company_ids, order_id__in=order_ids).exclude(
+                models.Q(data={}) & (models.Q(file="") | models.Q(file__isnull=True))
+            ).only(
                 "id", "company_id", "order_id", "doc_type", "sub_type", "title", "status", "is_locked"
             ):
                 docs_by_order.setdefault((doc.company_id, doc.order_id), []).append(doc)
 
             # Prefetch QcSlipRecord metadata
             qc_slips_by_order = {}
-            for slip in QcSlipRecord.objects.filter(company_id__in=company_ids, order_id__in=order_ids).only(
+            for slip in QcSlipRecord.objects.filter(company_id__in=company_ids, order_id__in=order_ids).exclude(data={}).only(
                 "id", "company_id", "order_id", "slip_kind", "sub_kind", "status"
             ):
                 qc_slips_by_order.setdefault((slip.company_id, slip.order_id), []).append(slip)
 
             # Prefetch BMRDocument metadata
             bmr_by_order = {}
-            for bmr in BMRDocument.objects.filter(company_id__in=company_ids, order_id__in=order_ids).only(
+            for bmr in BMRDocument.objects.filter(company_id__in=company_ids, order_id__in=order_ids).exclude(data={}).only(
                 "id", "company_id", "order_id", "batch_no", "bmr_type", "is_draft"
             ):
-                bmr_by_order[(bmr.company_id, bmr.order_id)] = bmr
+                bmr_by_order.setdefault((bmr.company_id, bmr.order_id), bmr)
 
             results = []
             for p in pos_list:
-                so = so_by_ref.get((p.company_id, p.order_reference)) if p.order_reference else so_by_id.get((p.company_id, p.order_id))
+                so = so_by_id.get((p.company_id, p.order_id)) or so_by_ref.get((p.company_id, p.order_reference or p.order_id))
                 if not so or so.reference.upper().startswith("SO-DEMO-"):
                     continue
                 lines = list(so.lines.all())
@@ -939,7 +951,9 @@ class RecordsOrderListView(APIView):
                 # Product info
                 product_name = first_line.product_name_snapshot if first_line and first_line.product_name_snapshot else (first_line.product.name if first_line and first_line.product else "—")
                 product_code = first_line.product_code_snapshot if first_line and first_line.product_code_snapshot else (first_line.product.code if first_line and first_line.product else "")
-                product_type = first_line.product_type_snapshot if first_line and first_line.product_type_snapshot else "tablet"
+                product_type = (first_line.product_type_snapshot or first_line.product.product_type) if first_line else ""
+                batch_numbers = official_batches.get((p.company_id, so.id), [])
+                batch_no = p.batch_no or ", ".join(batch_numbers) or "—"
                 batch_size = f"{first_line.quantity} {getattr(first_line, 'sales_uom_name_snapshot', '') or getattr(first_line, 'sales_uom_code_snapshot', '') or ''}".strip() if first_line else "—"
                 company_name = getattr(p.company, 'display_name', getattr(p.company, 'name', getattr(p.company, 'code', 'CMHP'))) if p.company else (getattr(so.company, 'display_name', getattr(so.company, 'name', getattr(so.company, 'code', 'CMHP'))) if so and so.company else "CMHP")
 
@@ -949,14 +963,15 @@ class RecordsOrderListView(APIView):
                     continue
 
                 if search:
-                    text = f"{so.reference} {so.id} {product_name} {product_code} {p.batch_no}".lower()
+                    text = f"{so.reference} {so.id} {product_name} {product_code} {batch_no} {' '.join(batch_numbers)}".lower()
                     if search not in text:
                         continue
 
                 # Determine documents presence
-                order_docs = docs_by_order.get((p.company_id, p.order_id), [])
-                order_qc_slips = qc_slips_by_order.get((p.company_id, p.order_id), [])
-                bmr_doc = bmr_by_order.get((p.company_id, p.order_id))
+                order_keys = [(p.company_id, key) for key in dict.fromkeys((str(so.id), so.reference, p.order_id))]
+                order_docs = [doc for key in order_keys for doc in docs_by_order.get(key, [])]
+                order_qc_slips = [slip for key in order_keys for slip in qc_slips_by_order.get(key, [])]
+                bmr_doc = next((bmr_by_order[key] for key in order_keys if key in bmr_by_order), None)
 
                 # Attachment 1 (RM Requisition Slip)
                 att1 = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_1), None)
@@ -965,6 +980,7 @@ class RecordsOrderListView(APIView):
                     "id": att1.id if att1 else None,
                     "title": att1.title if att1 and att1.title else "RM Requisition Slip",
                     "doc_type": "ATTACHMENT_1",
+                    "sub_type": att1.sub_type if att1 else "",
                 }
 
                 # Attachment 2 (Test Request / Receipt)
@@ -976,34 +992,36 @@ class RecordsOrderListView(APIView):
                 if is_mt:
                     # Mother Tincture has two variants: Before Filter and After Filter
                     items = [
-                        {"title": "Test Request (Before Filter)", "sub_type": "before_filter", "doc_type": "ATTACHMENT_2", "exists": True},
-                        {"title": "Test Request (After Filter)", "sub_type": "after_filter", "doc_type": "ATTACHMENT_5", "exists": True},
+                        {"title": "Test Request (Before Filter)", "sub_type": "before_filter", "doc_type": "ATTACHMENT_2", "exists": any(d.sub_type == "before_filter" for d in att2_docs) or any(s.sub_kind == "before_filter" for s in att2_slips)},
+                        {"title": "Test Request (After Filter)", "sub_type": "after_filter", "doc_type": "ATTACHMENT_5", "exists": any(d.doc_type == "ATTACHMENT_5" and d.sub_type == "after_filter" for d in order_docs) or any(s.slip_kind == "test_request" and s.sub_kind == "after_filter" for s in order_qc_slips)},
                     ]
+                    items = [item for item in items if item["exists"]]
                     att2_data = {
-                        "exists": True,
+                        "exists": bool(items),
                         "has_multiple": True,
                         "items": items,
                         "title": "Test Request (Before / After Filter)",
                     }
                 else:
-                    att2_exists = bool(att2_docs) or bool(att2_slips) or ("tablet" in norm_type or "syrup" in norm_type or "oil" in norm_type or "drops" in norm_type)
+                    att2_exists = bool(att2_docs) or bool(att2_slips)
                     att2_data = {
                         "exists": att2_exists,
                         "id": att2_docs[0].id if att2_docs else (att2_slips[0].id if att2_slips else None),
                         "title": "Test Request (Bulk)",
                         "doc_type": "ATTACHMENT_2",
-                        "sub_type": "bulk",
+                        "sub_type": att2_docs[0].sub_type if att2_docs else (att2_slips[0].sub_kind if att2_slips else ""),
                     }
 
                 # Attachment 3 (Bulk Release Slip)
                 att3_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.ATTACHMENT_3), None)
                 att3_slip = next((s for s in order_qc_slips if s.slip_kind == "bulk_release"), None)
-                att3_exists = bool(att3_doc) or bool(att3_slip) or ("tablet" in norm_type or "syrup" in norm_type or "oil" in norm_type or is_mt or "drops" in norm_type)
+                att3_exists = bool(att3_doc) or bool(att3_slip)
                 att3_data = {
                     "exists": att3_exists,
                     "id": att3_doc.id if att3_doc else (att3_slip.id if att3_slip else None),
                     "title": "Bulk Release Slip",
                     "doc_type": "ATTACHMENT_3",
+                    "sub_type": att3_doc.sub_type if att3_doc else (att3_slip.sub_kind if att3_slip else ""),
                 }
 
                 # Attachment 4 (PM Requisition Slip)
@@ -1013,6 +1031,7 @@ class RecordsOrderListView(APIView):
                     "id": att4.id if att4 else None,
                     "title": att4.title if att4 and att4.title else "PM Requisition Slip",
                     "doc_type": "ATTACHMENT_4",
+                    "sub_type": att4.sub_type if att4 else "",
                 }
 
                 # Attachment 5 (After Test / FP Slip)
@@ -1034,6 +1053,7 @@ class RecordsOrderListView(APIView):
                     "id": att6.id if att6 else None,
                     "title": "Finish Product Transfer Slip",
                     "doc_type": "ATTACHMENT_6",
+                    "sub_type": att6.sub_type if att6 else "",
                 }
 
                 # BMR
@@ -1061,6 +1081,7 @@ class RecordsOrderListView(APIView):
                         "exists": bool(coa_doc),
                         "coa_returned": False,
                         "id": coa_doc.id if coa_doc else None,
+                        "sub_type": coa_doc.sub_type if coa_doc else "",
                         "title": "Certificate of Analysis",
                         "doc_type": "COA",
                     }
@@ -1070,6 +1091,7 @@ class RecordsOrderListView(APIView):
                 invoice_data = {
                     "exists": bool(inv_doc),
                     "id": inv_doc.id if inv_doc else None,
+                    "sub_type": inv_doc.sub_type if inv_doc else "",
                     "title": "Tax Invoice",
                     "doc_type": "INVOICE",
                 }
@@ -1077,6 +1099,7 @@ class RecordsOrderListView(APIView):
                 results.append({
                     "id": p.order_id,
                     "order_id": p.order_id,
+                    "sales_order_id": so.id,
                     "order_number": so.reference,
                     "company_id": p.company_id,
                     "company_name": company_name,
@@ -1084,7 +1107,7 @@ class RecordsOrderListView(APIView):
                     "product_code": product_code,
                     "product_type": product_type,
                     "product_type_display": product_type.title(),
-                    "batch_no": p.batch_no or (getattr(so.lines.first(), 'batch_number_snapshot', getattr(so.lines.first(), 'batch_no', '')) if so and so.lines.exists() else "—") or "—",
+                    "batch_no": batch_no,
                     "batch_size": batch_size,
                     "sent_to_records_at": p.sent_to_records_at.isoformat() if p.sent_to_records_at else (p.dispatched_at.isoformat() if p.dispatched_at else p.updated_at.isoformat()),
                     "sent_to_records_by": p.sent_to_records_by.username if p.sent_to_records_by else (p.dispatched_by.username if p.dispatched_by else "System"),
@@ -1198,22 +1221,34 @@ class OrderDocumentDetailView(APIView):
         else:
             user_companies = active_companies_for_user(user)
             company = user_companies.first()
+            if company is None:
+                raise exceptions.NotFound("Company not found.")
+            company = _get_company_for_action_any(request, company.pk, BMR_VIEW, BATCH_PLANS_VIEW)
 
         str_order_id = str(order_id).strip()
         sub_type = request.query_params.get("sub_type", "").strip()
+        order_keys = {str_order_id}
+        order_filter = models.Q(reference=str_order_id)
+        if str_order_id.isascii() and str_order_id.isdecimal() and len(str_order_id) <= 18:
+            order_filter |= models.Q(pk=int(str_order_id))
+        sales_order = SalesOrder.objects.filter(company=company).filter(order_filter).first()
+        if sales_order:
+            order_keys.update((str(sales_order.pk), sales_order.reference))
+            order_keys.update(ProductionOrderStatus.objects.filter(
+                company=company, order_reference=sales_order.reference,
+            ).values_list("order_id", flat=True))
 
         # Check OrderDocumentRecord first
         doc_qs = OrderDocumentRecord.objects.filter(
-            order_id=str_order_id,
+            company=company,
+            order_id__in=order_keys,
             doc_type=doc_type.upper(),
         )
-        if company:
-            doc_qs = doc_qs.filter(company=company)
-        if sub_type:
+        if "sub_type" in request.query_params:
             doc_qs = doc_qs.filter(sub_type=sub_type)
 
-        doc = doc_qs.first()
-        if doc and doc.data:
+        doc = doc_qs.exclude(models.Q(data={}) & (models.Q(file="") | models.Q(file__isnull=True))).first()
+        if doc:
             return Response({
                 "found": True,
                 "order_id": str_order_id,
@@ -1229,10 +1264,7 @@ class OrderDocumentDetailView(APIView):
         # Fallback to specialized tables
         # 1. BMR
         if doc_type.upper() == "BMR":
-            bmr = BMRDocument.objects.filter(order_id=str_order_id)
-            if company:
-                bmr = bmr.filter(company=company)
-            bmr_obj = bmr.first()
+            bmr_obj = BMRDocument.objects.filter(company=company, order_id__in=order_keys).exclude(data={}).first()
             if bmr_obj and bmr_obj.data:
                 return Response({
                     "found": True,
@@ -1254,14 +1286,10 @@ class OrderDocumentDetailView(APIView):
         }
         if doc_type.upper() in qc_kind_map:
             kind, default_sub = qc_kind_map[doc_type.upper()]
-            target_sub = sub_type or default_sub
-            slips = QcSlipRecord.objects.filter(order_id=str_order_id, slip_kind=kind)
-            if company:
-                slips = slips.filter(company=company)
-            if target_sub:
-                slip_obj = slips.filter(sub_kind=target_sub).first() or slips.first()
-            else:
-                slip_obj = slips.first()
+            target_sub = sub_type if "sub_type" in request.query_params else default_sub
+            slip_obj = QcSlipRecord.objects.filter(
+                company=company, order_id__in=order_keys, slip_kind=kind, sub_kind=target_sub,
+            ).exclude(data={}).first()
 
             if slip_obj and slip_obj.data:
                 return Response({
@@ -1274,30 +1302,6 @@ class OrderDocumentDetailView(APIView):
                     "file_url": None,
                     "is_locked": slip_obj.status == QcSlipRecord.Status.COMPLETED,
                     "updated_at": slip_obj.updated_at.isoformat(),
-                })
-
-        # 3. Formula slips fallback (Attachment 1 RM, Attachment 4 PM)
-        formula_type_map = {
-            "ATTACHMENT_1": ProductFormulaSlip.SlipType.RM,
-            "ATTACHMENT_4": ProductFormulaSlip.SlipType.PM,
-        }
-        if doc_type.upper() in formula_type_map:
-            stype = formula_type_map[doc_type.upper()]
-            f_slip = ProductFormulaSlip.objects.filter(slip_type=stype)
-            if company:
-                f_slip = f_slip.filter(company=company)
-            f_obj = f_slip.first()
-            if f_obj and f_obj.data:
-                return Response({
-                    "found": True,
-                    "order_id": str_order_id,
-                    "doc_type": doc_type.upper(),
-                    "sub_type": "",
-                    "title": f"{stype} Requisition Slip",
-                    "data": f_obj.data,
-                    "file_url": None,
-                    "is_locked": True,
-                    "updated_at": f_obj.updated_at.isoformat(),
                 })
 
         return Response({
@@ -1427,119 +1431,115 @@ class OrderDocumentUploadView(APIView):
         }, status=200)
 
 
-def _dispatch_finished_goods_batches(order_ids):
-    batches = {}
+def _dispatch_stock(order_ids):
+    batches, quantities = {}, {}
     rows = FinishedGoodsAllocation.objects.filter(
         sales_order_line__sales_order_id__in=order_ids,
         stock__is_reversed=False,
-    ).values_list("sales_order_line__sales_order_id", "stock__company_id", "stock__batch_number")
-    for order_id, company_id, batch_number in rows:
-        batches.setdefault((company_id, str(order_id)), set()).add(batch_number)
-    return batches
+        stock__company_id=models.F("sales_order_line__sales_order__company_id"),
+        stock__product_id=models.F("sales_order_line__product_id"),
+        stock__unit_code_snapshot=models.F("sales_order_line__sales_uom_code_snapshot"),
+    ).values(
+        "sales_order_line_id", "sales_order_line__sales_order_id", "stock__company_id", "stock__batch_number",
+    ).annotate(quantity=models.Sum("quantity")).order_by()
+    for row in rows:
+        key = (row["stock__company_id"], str(row["sales_order_line__sales_order_id"]))
+        batches.setdefault(key, set()).add(row["stock__batch_number"])
+        line_id = row["sales_order_line_id"]
+        quantities[line_id] = quantities.get(line_id, 0) + row["quantity"]
+    return batches, quantities
+
+
+def _dispatch_quality_cases(order_ids):
+    cases = {}
+    rows = BatchQualityCase.objects.filter(
+        batch_plan__sales_order_line__sales_order_id__in=order_ids,
+        company_id=models.F("batch_plan__sales_order_line__sales_order__company_id"),
+    ).values(
+        "batch_plan__sales_order_line__sales_order_id", "qc_status", "qa_release_status",
+        "packaging_complete", "packaging_qa_status",
+    )
+    for row in rows:
+        cases.setdefault(row["batch_plan__sales_order_line__sales_order_id"], []).append(row)
+    return cases
+
+
+def _dispatch_invoices():
+    return OrderDocumentRecord.objects.filter(
+        doc_type=OrderDocumentRecord.DocType.INVOICE,
+        status=OrderDocumentRecord.Status.COMPLETED,
+        data__invoice_no__isnull=False,
+        data__sheetData__isnull=False,
+    ).exclude(
+        models.Q(data__invoice_no="") | models.Q(data__invoice_no=None)
+        | models.Q(data__sheetData={}) | models.Q(data__sheetData=None)
+    )
+
+
+def _dispatch_bulk_slips():
+    return QcSlipRecord.objects.filter(slip_kind="bulk_release").annotate(
+        has_payload=~models.Q(data={}),
+    ).only("company_id", "order_id", "status").order_by("-updated_at", "-id")
 
 
 @method_decorator(never_cache, name="dispatch")
 class DispatchTrackingListView(APIView):
-    """GET: Real-time Live Order Tracking across manufacturing stages.
-    Returns every order from creation until Dispatch Confirm (including after Records click).
-    Computes live stage status from module data:
-    Order Created -> QA -> Production (BMR) -> QC -> Invoice
-    Colors: GREEN (completed), YELLOW (in progress), WHITE (not started/pending).
-    Every stage before current one is green.
-    """
+    """Display the same independent prerequisites enforced by dispatch confirmation."""
 
     permission_classes = [IsAuthenticated]
 
-    def _compute_stages(self, order_id, so, pos, docs, slips, bmr):
-        # 1. Order Created: always green
-        stage_order = "green"
-
-        # 2. QA stage
-        qa_approved = bool(pos and pos.qa_status in ("RELEASED", "APPROVED"))
-        has_bmr = bool(bmr or (pos and pos.bmr_status == ProductionOrderStatus.BmrStatus.YES))
-        prod_running = bool(pos and pos.production_status in ("In Progress", "Completed")) or bool(pos and pos.in_records)
-        so_advanced = bool(so and so.workflow_stage in ("PRODUCTION", "QC_PENDING", "PACKAGING", "READY_TO_INVOICE", "PACKED", "DISPATCHED", "COMPLETED"))
-        qa_completed = qa_approved or has_bmr or prod_running or so_advanced
-        order_just_created = (
-            so
-            and so.status == SalesOrder.Status.DRAFT
-            and so.workflow_stage in ("", "DRAFT")
-            and not pos
+    def _compute_stages(self, so, pos, has_invoice, slips, bmr, cases, allocations):
+        lines = list(so.lines.all()) if so else []
+        confirmed = bool(so and so.status == SalesOrder.Status.CONFIRMED and lines)
+        approved = BatchQualityDecision.Outcome.APPROVED
+        qa_complete = (
+            all(case["qa_release_status"] == approved for case in cases)
+            if cases else bool(pos and pos.qa_status in ("RELEASED", "APPROVED"))
         )
-        stage_qa = "green" if qa_completed else ("white" if order_just_created else "yellow")
+        if pos and pos.qa_status in ("REJECTED", "HOLD"):
+            qa_complete = False
 
-        # 3. Production (BMR) stage
-        prod_completed = False
-        if pos and (pos.bmr_status == ProductionOrderStatus.BmrStatus.YES or pos.production_status == "Completed" or pos.in_records):
-            prod_completed = True
-        elif bmr and not bmr.is_draft:
-            prod_completed = True
-        elif so and so.workflow_stage in ("QC_PENDING", "PACKAGING", "READY_TO_INVOICE", "PACKED", "DISPATCHED", "COMPLETED"):
-            prod_completed = True
-
-        prod_in_progress = (
-            not prod_completed and (
-                (pos and pos.production_status == "In Progress") or
-                (bmr is not None) or
-                (so and so.workflow_stage == "PRODUCTION") or
-                (stage_qa == "green")
+        requires_bmr = any(
+            not any(kind in line.product_type_snapshot.lower() for kind in ("kit", "pill", "capsule"))
+            for line in lines
+        )
+        bmr_complete = not requires_bmr or bool(
+            (pos and pos.bmr_status == ProductionOrderStatus.BmrStatus.YES) or (bmr and not bmr.is_draft)
+        )
+        production_complete = bool(pos and pos.production_status == "Completed" and bmr_complete)
+        latest_slip = next(iter(slips), None)
+        qc_complete = (
+            all(case["qc_status"] == approved for case in cases)
+            if cases else bool(
+                latest_slip and latest_slip.status == QcSlipRecord.Status.COMPLETED
+                and any(slip.has_payload for slip in slips)
             )
         )
-        stage_prod = "green" if prod_completed else ("yellow" if prod_in_progress else "white")
-
-        # 4. QC stage
-        qc_slip_done = any(s.status == QcSlipRecord.Status.COMPLETED for s in slips)
-        qc_doc_done = any(d.doc_type in ("COA", "ATTACHMENT_3") and d.status == OrderDocumentRecord.Status.COMPLETED for d in docs)
-        qc_returned = bool(pos and pos.coa_returned)
-
-        qc_completed = not qc_returned and (qc_slip_done or qc_doc_done or (pos and pos.qa_status in ("RELEASED", "APPROVED") and prod_completed))
-        qc_in_progress = not qc_completed and (
-            qc_returned or
-            (prod_completed and not qc_completed) or
-            len(slips) > 0 or
-            any(d.doc_type in ("COA", "ATTACHMENT_2", "ATTACHMENT_3", "ATTACHMENT_5") for d in docs)
+        qc_complete = qc_complete and not bool(pos and pos.coa_returned)
+        packaging_complete = (
+            all(case["packaging_complete"] and case["packaging_qa_status"] == approved for case in cases)
+            if cases else bool(pos and pos.packaging_status == "Completed")
         )
-        stage_qc = "green" if qc_completed else ("yellow" if qc_in_progress else "white")
+        stock_ready = bool(lines) and all(allocations.get(line.pk, 0) >= line.quantity for line in lines)
 
-        # 5. Invoice stage
-        has_inv_doc = any(d.doc_type == OrderDocumentRecord.DocType.INVOICE for d in docs)
-        so_invoiced = bool(so and so.workflow_stage in ("PACKED", "DISPATCHED", "COMPLETED"))
-        stage_invoice = "green" if (has_inv_doc or so_invoiced) else "white"
-
-        # Strict sequential rule: every stage before the current one is green
-        if stage_invoice == "green":
-            stage_order = "green"
-            stage_qa = "green"
-            stage_prod = "green"
-            stage_qc = "green"
-        elif stage_qc in ("green", "yellow"):
-            stage_order = "green"
-            stage_qa = "green"
-            stage_prod = "green"
-        elif stage_prod in ("green", "yellow"):
-            stage_order = "green"
-            stage_qa = "green"
-        elif stage_qa in ("green", "yellow"):
-            stage_order = "green"
-
-        stages = [
-            {"key": "order_created", "label": "Order Created", "status": stage_order},
-            {"key": "qa", "label": "QA", "status": stage_qa},
-            {"key": "production", "label": "Production (BMR)", "status": stage_prod},
-            {"key": "qc", "label": "QC", "status": stage_qc},
-            {"key": "invoice", "label": "Invoice", "status": stage_invoice},
+        readiness = [
+            ("order_created", "Confirmed Order", confirmed, bool(so)),
+            ("qa", "QA", qa_complete, bool(pos or cases)),
+            ("production", "Production (BMR)", production_complete, bool(bmr or (pos and pos.production_status in ("In Progress", "Completed")))),
+            ("qc", "QC", qc_complete, bool(slips or cases or (pos and pos.coa_returned))),
+            ("packaging", "Packaging", packaging_complete, bool(pos or cases)),
+            ("stock", "Allocated Stock", stock_ready, any(line.pk in allocations for line in lines)),
+            ("invoice", "Invoice", has_invoice, False),
         ]
-
-        done_count = sum(1 for s in stages if s["status"] == "green")
-        blocking_stage = ""
-        if done_count < 5:
-            for s in stages:
-                if s["status"] != "green":
-                    st_desc = "in progress" if s["status"] == "yellow" else "pending"
-                    blocking_stage = f"Cannot confirm dispatch: {s['label']} is {st_desc}."
-                    break
-
-        return stages, done_count, blocking_stage
+        stages = [
+            {"key": key, "label": label, "status": "green" if ready else ("yellow" if started else "white")}
+            for key, label, ready, started in readiness
+        ]
+        pending = [label for _, label, ready, _ in readiness if not ready]
+        blocking = f"Cannot confirm dispatch: {', '.join(pending)} pending." if pending else ""
+        if not has_invoice:
+            blocking += " Save a completed invoice with valid invoice details, line items and total."
+        return stages, len(stages) - len(pending), blocking
 
     def get(self, request, company_id=None):
         user = request.user
@@ -1565,28 +1565,33 @@ class DispatchTrackingListView(APIView):
         so_list = [so for so in so_qs if str(so.id) not in confirmed_order_ids and (not so.reference or so.reference not in confirmed_order_ids)]
 
         pos_qs = ProductionOrderStatus.objects.filter(comp_filter).exclude(is_dispatch_confirmed=True).select_related("company", "dispatched_by")
-        pos_by_order_id = {p.order_id: p for p in pos_qs if not p.is_dispatch_confirmed and p.order_id not in confirmed_order_ids}
-        pos_by_ref = {p.order_reference: p for p in pos_qs if p.order_reference and not p.is_dispatch_confirmed and p.order_reference not in confirmed_order_ids}
+        pos_by_order_id = {(p.company_id, p.order_id): p for p in pos_qs}
+        pos_by_ref = {(p.company_id, p.order_reference): p for p in pos_qs if p.order_reference}
 
         all_order_ids = {str(so.id) for so in so_list}
-        docs_by_order = {}
-        for doc in OrderDocumentRecord.objects.filter(order_id__in=all_order_ids).only("id", "order_id", "doc_type", "sub_type", "status"):
-            docs_by_order.setdefault(doc.order_id, []).append(doc)
+        invoices = {
+            (company_id, order_id)
+            for company_id, order_id, data in _dispatch_invoices().filter(
+                order_id__in=all_order_ids, company_id__in={so.company_id for so in so_list},
+            ).values_list("company_id", "order_id", "data").iterator()
+            if valid_dispatch_invoice(data)
+        }
 
         qc_slips_by_order = {}
-        for slip in QcSlipRecord.objects.filter(order_id__in=all_order_ids).only("id", "order_id", "slip_kind", "status"):
-            qc_slips_by_order.setdefault(slip.order_id, []).append(slip)
+        for slip in _dispatch_bulk_slips().filter(order_id__in=all_order_ids):
+            qc_slips_by_order.setdefault((slip.company_id, slip.order_id), []).append(slip)
 
         bmrs_by_order = {}
-        for bmr in BMRDocument.objects.filter(order_id__in=all_order_ids).only("id", "order_id", "is_draft"):
-            bmrs_by_order[bmr.order_id] = bmr
+        for bmr in BMRDocument.objects.filter(order_id__in=all_order_ids).only("company_id", "order_id", "is_draft"):
+            bmrs_by_order.setdefault((bmr.company_id, bmr.order_id), bmr)
 
-        allocated_batches = _dispatch_finished_goods_batches(all_order_ids)
+        allocated_batches, allocations = _dispatch_stock(all_order_ids)
+        quality_cases = _dispatch_quality_cases(all_order_ids)
         items = []
         for so in so_list:
             str_id = str(so.id)
 
-            pos = pos_by_order_id.get(str_id) or pos_by_ref.get(so.reference)
+            pos = pos_by_order_id.get((so.company_id, str_id)) or pos_by_ref.get((so.company_id, so.reference))
             if pos and pos.is_dispatch_confirmed:
                 continue
 
@@ -1596,7 +1601,11 @@ class DispatchTrackingListView(APIView):
             batch_no = pos.batch_no if pos and pos.batch_no else (getattr(first_line, 'batch_number_snapshot', getattr(first_line, 'batch_no', '')) if first_line else "")
             company_name = getattr(so.company, 'display_name', getattr(so.company, 'name', 'CMHP'))
 
-            stages, done_count, blocking_stage = self._compute_stages(str_id, so, pos, docs_by_order.get(str_id, []), qc_slips_by_order.get(str_id, []), bmrs_by_order.get(str_id))
+            order_key = (so.company_id, str_id)
+            stages, done_count, blocking_stage = self._compute_stages(
+                so, pos, order_key in invoices, qc_slips_by_order.get(order_key, []),
+                bmrs_by_order.get(order_key), quality_cases.get(so.pk, []), allocations,
+            )
 
             items.append({
                 "order_id": str_id,
@@ -1613,8 +1622,8 @@ class DispatchTrackingListView(APIView):
                 "in_records": bool(pos and pos.in_records),
                 "stages": stages,
                 "done_count": done_count,
-                "total_stages": 5,
-                "can_confirm_dispatch": done_count == 5,
+                "total_stages": len(stages),
+                "can_confirm_dispatch": not blocking_stage,
                 "blocking_stage": blocking_stage,
             })
 
@@ -1657,7 +1666,9 @@ class OrderDispatchConfirmActionView(APIView):
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = user_companies.first()
+                company = _get_company_for_action_any(
+                    request, user_companies.first().pk, BMR_EDIT, BATCH_PLANS_EDIT,
+                )
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
@@ -1668,33 +1679,36 @@ class OrderDispatchConfirmActionView(APIView):
             return Response({"success": True, "message": f"Order #{str_order_id} dispatch has already been confirmed."}, status=200)
 
         so = None
-        if str_order_id.isdigit():
+        if str_order_id.isascii() and str_order_id.isdecimal() and len(str_order_id) <= 18:
             so = SalesOrder.objects.filter(company=company, id=int(str_order_id)).prefetch_related("lines").first()
         if not so and pos and pos.order_reference:
             so = SalesOrder.objects.filter(company=company, reference=pos.order_reference).prefetch_related("lines").first()
 
-        docs = list(OrderDocumentRecord.objects.filter(company=company, order_id=str_order_id))
-        slips = list(QcSlipRecord.objects.filter(company=company, order_id=str_order_id))
+        if so is None:
+            raise exceptions.NotFound("Sales order not found.")
+        if str_order_id != str(so.pk):
+            raise exceptions.ValidationError({"order_id": "Use the persisted sales order ID to confirm dispatch."})
+        if pos is None:
+            pos = ProductionOrderStatus.objects.filter(company=company, order_reference=so.reference).first()
+            if pos and pos.is_dispatch_confirmed:
+                return Response({"success": True, "message": f"Order #{str_order_id} dispatch has already been confirmed."})
+
+        slips = list(_dispatch_bulk_slips().filter(company=company, order_id=str_order_id))
         bmr = BMRDocument.objects.filter(company=company, order_id=str_order_id).first()
-
-        tracking_view = DispatchTrackingListView()
-        stages, done_count, blocking = tracking_view._compute_stages(str_order_id, so, pos, docs, slips, bmr)
-
-        # Allow saving invoice data passed in payload if not already in docs
-        has_inv = any(d.doc_type == OrderDocumentRecord.DocType.INVOICE for d in docs)
-        if not has_inv and request.data.get("invoice_data"):
-            OrderDocumentRecord.objects.create(
-                company=company,
-                order_id=str_order_id,
-                doc_type=OrderDocumentRecord.DocType.INVOICE,
-                title="Tax Invoice",
-                data=request.data.get("invoice_data"),
-                status=OrderDocumentRecord.Status.COMPLETED,
-            )
-            done_count = 5
-
-        if done_count < 5:
-            return Response({"error": blocking or "Cannot confirm dispatch. All stages must be completed."}, status=400)
+        has_invoice = any(
+            valid_dispatch_invoice(data)
+            for data in _dispatch_invoices().filter(
+                company=company, order_id=str_order_id,
+            ).values_list("data", flat=True).iterator()
+        )
+        _, allocations = _dispatch_stock([so.pk])
+        cases = _dispatch_quality_cases([so.pk]).get(so.pk, [])
+        stages, _, blocking = DispatchTrackingListView()._compute_stages(
+            so, pos, has_invoice, slips, bmr, cases, allocations,
+        )
+        if blocking:
+            pending = [stage["label"] for stage in stages if stage["status"] != "green"]
+            return Response({"error": blocking, "pending": pending}, status=400)
 
         with transaction.atomic():
             now = timezone.now()
@@ -1705,28 +1719,11 @@ class OrderDispatchConfirmActionView(APIView):
             order_ref = pos.order_reference if pos and pos.order_reference else (so.reference if so else f"SO-{str_order_id}")
             order_date = so.order_date if so else (pos.created_at.date() if pos and pos.created_at else now.date())
 
-            if not pos:
-                pos = ProductionOrderStatus.objects.create(
-                    company=company,
-                    order_id=str_order_id,
-                    order_reference=order_ref,
-                    batch_no=batch_no,
-                    bmr_status=ProductionOrderStatus.BmrStatus.YES,
-                    production_status="Completed",
-                    packaging_status="Completed",
-                    dispatch_status=ProductionOrderStatus.DispatchStatus.YES,
-                    in_records=True,
-                    is_dispatch_confirmed=True,
-                    physically_dispatched=True,
-                    dispatched_at=now,
-                    dispatched_by=request.user,
-                )
-            else:
-                pos.is_dispatch_confirmed = True
-                pos.physically_dispatched = True
-                pos.dispatched_at = now
-                pos.dispatched_by = request.user
-                pos.save()
+            pos.is_dispatch_confirmed = True
+            pos.physically_dispatched = True
+            pos.dispatched_at = now
+            pos.dispatched_by = request.user
+            pos.save()
 
             if so:
                 so.workflow_stage = "DISPATCHED"
@@ -1804,8 +1801,8 @@ class DispatchRecordListView(APIView):
             qs = qs.filter(dispatched_at__lte=f"{date_to} 23:59:59")
 
         records = list(qs)
-        allocated_batches = _dispatch_finished_goods_batches(
-            [row.order_id for row in records if row.order_id.isdecimal()]
+        allocated_batches, _ = _dispatch_stock(
+            [row.order_id for row in records if row.order_id.isascii() and row.order_id.isdecimal() and len(row.order_id) <= 18]
         )
         results = []
         for r in records:

@@ -240,7 +240,7 @@ export default function Inventory() {
                 HEADER
                 ================================================= */}
 
-            <div className="inv-header top-banner">
+            {activeSection !== 'control-samples' && <div className="inv-header top-banner">
 
                 <div>
 
@@ -258,7 +258,7 @@ export default function Inventory() {
 
                 </div>
 
-            </div>
+            </div>}
 
 
             {/* =================================================

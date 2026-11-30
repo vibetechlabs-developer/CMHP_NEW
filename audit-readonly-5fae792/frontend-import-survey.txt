@@ -1,0 +1,53 @@
+Relative import graph. Unreachable candidates and cycles are leads. Dynamic/glob imports, CSS, build entry points and runtime registration can change reachability.
+
+frontend: 175 modules, 126 reachable from main
+VERIFY REACHABILITY frontend\src\features\companies\tabs\CompaniesTab.jsx
+VERIFY REACHABILITY frontend\src\features\dashboard\HeroArt.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\Inventory.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\permissions.js
+VERIFY REACHABILITY frontend\src\features\inventory\tabs\IssueReturnTab.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\tabs\LedgerTab.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\tabs\LocationsTab.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\tabs\MaterialsTab.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\tabs\OverviewTab.jsx
+VERIFY REACHABILITY frontend\src\features\inventory\tabs\StockTab.jsx
+VERIFY REACHABILITY frontend\src\features\operations\CustomerSearchSelect.jsx
+VERIFY REACHABILITY frontend\src\features\operations\SalesOrdersTab.jsx
+VERIFY REACHABILITY frontend\src\store\supplyChainSlice.js
+VERIFY REACHABILITY frontend\src\utils\actor.js
+
+frontend-junior: 338 modules, 251 reachable from main
+CYCLE frontend-junior\src\features\invoice\invoiceService.js -> frontend-junior\src\features\invoice\InvoiceViewPage.jsx -> frontend-junior\src\features\invoice\invoiceService.js
+VERIFY REACHABILITY frontend-junior\src\components\BmrRequisitionDocument.jsx
+VERIFY REACHABILITY frontend-junior\src\features\audit\ActivityHistory.jsx
+VERIFY REACHABILITY frontend-junior\src\features\companies\tabs\CompaniesTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\hrms\payrollLocalService.js
+VERIFY REACHABILITY frontend-junior\src\features\inventory\components\CsvImportModal.jsx
+VERIFY REACHABILITY frontend-junior\src\features\inventory\permissions.js
+VERIFY REACHABILITY frontend-junior\src\features\inventory\tabs\LedgerTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\inventory\tabs\MaterialsTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\inventory\tabs\StockLedgerTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\operations\CustomerSearchSelect.jsx
+VERIFY REACHABILITY frontend-junior\src\features\operations\ImportProductsModal.jsx
+VERIFY REACHABILITY frontend-junior\src\features\operations\ProductFormModal.jsx
+VERIFY REACHABILITY frontend-junior\src\features\operations\productImportService.js
+VERIFY REACHABILITY frontend-junior\src\features\operations\ProductsPanel.jsx
+VERIFY REACHABILITY frontend-junior\src\features\operations\productsService.js
+VERIFY REACHABILITY frontend-junior\src\features\operations\realDataSync.js
+VERIFY REACHABILITY frontend-junior\src\features\operations\SalesOrdersTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\OrganizationSetupPage.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\organizationSetupService.js
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\RolePermissionEditor.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\tabs\OrgCompaniesTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\tabs\OrgCompanyAccessTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\tabs\OrgConfirmationPolicyTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\tabs\OrgStoreAccessTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\tabs\OrgStoresTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\organizationSetup\tabs\OrgUnitsTab.jsx
+VERIFY REACHABILITY frontend-junior\src\features\production\BmrManagementPage.jsx
+VERIFY REACHABILITY frontend-junior\src\features\products\formulaCalculation.js
+VERIFY REACHABILITY frontend-junior\src\features\products\Products.jsx
+VERIFY REACHABILITY frontend-junior\src\features\quality\bulkReleasePrint.js
+VERIFY REACHABILITY frontend-junior\src\utils\appCache.js
+VERIFY REACHABILITY frontend-junior\src\utils\csvParser.js
+VERIFY REACHABILITY frontend-junior\src\utils\validation.js

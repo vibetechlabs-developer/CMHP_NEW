@@ -555,7 +555,7 @@ function CompanyDispatch({ companyId }) {
             <div className="disp-empty-state">
               <span className="disp-empty-icon">📦</span>
               <h3>No Dispatched Records Found</h3>
-              <p>When an order completes all 5 stages and you click "Dispatch Confirm", it will be archived here.</p>
+              <p>Orders appear here after all prerequisites pass and you confirm physical dispatch.</p>
             </div>
           ) : (
             <>

@@ -2,6 +2,75 @@
    ISSUE / RETURN MODULE - STYLES
    ========================================================= */
 
+.issue-return-guide {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border: 1px solid #c9e0f4;
+  border-left: 4px solid #1677b8;
+  border-radius: 10px;
+  background: #f3f8fd;
+  color: #143852;
+}
+
+.issue-return-guide p {
+  margin: 5px 0 0;
+}
+
+.issue-return-guide details {
+  margin-top: 8px;
+}
+
+.issue-return-guide summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.issue-return-screen .issue-return-filters {
+  align-items: stretch;
+}
+
+.issue-return-screen .issue-return-custody-filter {
+  flex-direction: row;
+}
+
+.issue-return-material-filter {
+  flex: 0 1 240px;
+  min-width: 0;
+}
+
+.issue-return-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.issue-return-context-line {
+  color: #52677d;
+  font-size: 12px;
+}
+
+.issue-return-context {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 14px;
+  background: #f3f8fd;
+  border-radius: 8px;
+}
+
+.issue-return-context dt {
+  color: #52677d;
+  font-size: 12px;
+}
+
+.issue-return-context dd {
+  margin: 3px 0 0;
+  font-weight: 650;
+}
+
 .ir-container {
   display: flex;
   flex-direction: column;

@@ -17,6 +17,7 @@
 // apps.batch_plans.BatchPlanCreateSerializer requires and never makes
 // optional.
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import Alert from '../../../components/Alert'
 import Button from '../../../components/Button'
@@ -64,7 +65,47 @@ function requisitionStepIndex(status) {
 }
 
 export default function BatchPlanningPage() {
-  const { companies, companiesReady, companiesError, companyId, setCompanyId } = useSelectedCompany()
+  const selection = useSelectedCompany()
+  const [params, setParams] = useSearchParams()
+  const linked = params.has('company') || params.has('order')
+  const companyParam = params.get('company')
+  const orderParam = params.get('order')
+  const validIds = /^[1-9][0-9]*$/.test(companyParam ?? '') && /^[1-9][0-9]*$/.test(orderParam ?? '')
+  const linkedCompany = selection.companies.find((company) => String(company.id) === companyParam)
+  const companyId = linked ? linkedCompany?.id ?? null : selection.companyId
+
+  const changeCompany = (id) => {
+    selection.setCompanyId(id)
+    setParams((current) => {
+      const next = new URLSearchParams(current)
+      next.delete('company')
+      next.delete('order')
+      return next
+    }, { replace: true })
+  }
+
+  if (linked && (!validIds || (selection.companiesReady && !linkedCompany))) {
+    return (
+      <div className="ci-container">
+        <h2>Batch Planning</h2>
+        <Alert type="error">{validIds ? 'The selected company is unavailable to your account.' : 'This planning link requires a valid company and sales order ID.'}</Alert>
+        <Button type="button" onClick={() => changeCompany(null)}>Choose another company or order</Button>
+      </div>
+    )
+  }
+
+  return (
+    <BatchPlanningWorkspace
+      key={`${companyId ?? ''}:${linked ? orderParam : ''}`}
+      {...selection}
+      companyId={companyId}
+      setCompanyId={changeCompany}
+      initialOrderId={linked ? orderParam : null}
+    />
+  )
+}
+
+function BatchPlanningWorkspace({ companies, companiesReady, companiesError, companyId, setCompanyId, initialOrderId }) {
   const { loading: permissionsLoading, hasPermission } = useCompanyPermissions(companyId)
 
   const canViewPlans = hasPermission('batch_plans.view')
@@ -80,7 +121,7 @@ export default function BatchPlanningPage() {
   const [orderSearch, setOrderSearch] = useState('')
   const [orderPage, setOrderPage] = useState(1)
   const [orders, setOrders] = useState({ loading: true, results: [], error: '' })
-  const [orderId, setOrderId] = useState(null)
+  const [orderId, setOrderId] = useState(initialOrderId)
   const [order, setOrder] = useState({ loading: false, data: null, error: '' })
   const [lineId, setLineId] = useState(null)
   const [linePlans, setLinePlans] = useState(null)
@@ -88,9 +129,14 @@ export default function BatchPlanningPage() {
   const [plan, setPlan] = useState(null)
   const [planView, setPlanView] = useState('create') // 'create' | 'detail'
   const [notice, setNotice] = useState('')
+  const [planError, setPlanError] = useState('')
+  const [planPage, setPlanPage] = useState(1)
+  const [planReload, setPlanReload] = useState(0)
+  const [showCreate, setShowCreate] = useState(false)
+  const planRequest = useRef(0)
 
   useEffect(() => {
-    if (!companyId || permissionsLoading || !canViewPlans) return
+    if (!companiesReady || !companyId || permissionsLoading || !canViewPlans) return
     let cancelled = false
     setOrders({ loading: true, results: [], error: '' })
     const timer = setTimeout(() => {
@@ -102,7 +148,7 @@ export default function BatchPlanningPage() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [companyId, permissionsLoading, canViewPlans, orderSearch, orderPage])
+  }, [companiesReady, companyId, permissionsLoading, canViewPlans, orderSearch, orderPage])
 
   useEffect(() => {
     setOrder({ loading: Boolean(orderId), data: null, error: '' })
@@ -110,38 +156,66 @@ export default function BatchPlanningPage() {
     setLinePlans(null)
     setPlan(null)
     setPlanView('create')
-    if (!orderId || !companyId) return
+    if (!companiesReady || !orderId || !companyId || permissionsLoading || !canViewPlans) return
     let cancelled = false
     getSalesOrder(companyId, orderId)
       .then((data) => {
         if (cancelled) return
+        if (String(data?.id) !== String(orderId) || String(data?.company_id) !== String(companyId)) {
+          setOrder({ loading: false, data: null, error: 'This order does not belong to the selected company or could not be verified.' })
+          return
+        }
         setOrder({ loading: false, data, error: '' })
       })
       .catch((err) => !cancelled && setOrder({ loading: false, data: null, error: getErrorMessage(err) }))
     return () => { cancelled = true }
-  }, [orderId, companyId])
+  }, [companiesReady, orderId, companyId, permissionsLoading, canViewPlans])
 
   const selectedLine = order.data?.lines?.find((line) => line.id === lineId) || null
   const currentLinePlans = linePlans?.lineId === lineId && linePlans.companyId === companyId ? linePlans : null
-  const existingPlanForLine = currentLinePlans?.plan
 
   useEffect(() => {
     if (!companyId || !lineId) return
     let cancelled = false
-    listBatchPlans(companyId, { order_line: lineId, page_size: 1 })
+    listBatchPlans(companyId, { order_line: lineId, page: planPage, page_size: 20 })
       .then((data) => {
-        if (!cancelled) setLinePlans({ lineId, companyId, plan: data.results?.[0] || null })
+        if (!cancelled) setLinePlans({ lineId, companyId, plans: data.results || [], next: data.next })
       })
       .catch((err) => {
         if (!cancelled) setLinePlans({ lineId, companyId, error: getErrorMessage(err) })
       })
     return () => { cancelled = true }
-  }, [companyId, lineId])
+  }, [companyId, lineId, planPage, planReload])
+
+  const resetPlanSelection = () => {
+    planRequest.current += 1
+    setLinePlans(null)
+    setPlanPage(1)
+    setShowCreate(false)
+    setPlanError('')
+    setNotice('')
+  }
 
   const openPlan = async (planId) => {
-    const data = await getBatchPlan(companyId, planId)
-    setPlan(data)
-    setPlanView('detail')
+    const request = ++planRequest.current
+    setPlanError('')
+    try {
+      const data = await getBatchPlan(companyId, planId)
+      if (request !== planRequest.current) return
+      if (String(data?.id) !== String(planId) || String(data?.sales_order_line_id) !== String(lineId)) {
+        throw new Error('The batch plan could not be verified for this order line.')
+      }
+      setPlan(data)
+      setPlanView('detail')
+    } catch (err) {
+      if (request === planRequest.current) setPlanError(getErrorMessage(err))
+    }
+  }
+
+  const refreshPlans = () => {
+    setLinePlans(null)
+    setPlanPage(1)
+    setPlanReload((value) => value + 1)
   }
 
   if (permissionsLoading) return <LoadingState label="Checking your access…" compact />
@@ -169,6 +243,7 @@ export default function BatchPlanningPage() {
       </div>
 
       {notice && <Alert type="success">{notice}</Alert>}
+      {planError && <Alert type="error">{planError}</Alert>}
       {companiesError && <Alert type="error">Could not load your companies: {companiesError}</Alert>}
       {!companiesReady && <Spinner size="sm" tone="muted" label="Loading your companies…" />}
       {companiesReady && companies.length === 0 && <Alert type="error">No company is linked to your account.</Alert>}
@@ -196,9 +271,9 @@ export default function BatchPlanningPage() {
                         setOrderPage(1)
                       }}
                     />
-                    <select id="bp-order" className="field-input" value={orderId ?? ''} onChange={(e) => setOrderId(e.target.value ? Number(e.target.value) : null)}>
+                    <select id="bp-order" className="field-input" value={orderId ?? ''} onChange={(e) => { resetPlanSelection(); setOrderId(e.target.value || null) }}>
                       <option value="">Choose a sales order</option>
-                      {orderId && !orders.results.some((o) => o.id === orderId) && (
+                      {orderId && !orders.results.some((o) => String(o.id) === String(orderId)) && (
                         <option value={orderId}>{order.data?.reference || `Order #${orderId}`}</option>
                       )}
                       {orders.results.map((o) => (
@@ -220,11 +295,11 @@ export default function BatchPlanningPage() {
                   {order.data && (
                     <div className="field" style={{ minWidth: 280, margin: 0 }}>
                       <label className="field-label" htmlFor="bp-line">Order line</label>
-                      <select id="bp-line" className="field-input" value={lineId ?? ''} onChange={(e) => { setLinePlans(null); setLineId(e.target.value ? Number(e.target.value) : null) }}>
+                      <select id="bp-line" className="field-input" value={lineId ?? ''} onChange={(e) => { resetPlanSelection(); setLineId(e.target.value ? Number(e.target.value) : null) }}>
                         <option value="">Choose a line</option>
                         {(order.data.lines || []).map((line) => (
                           <option key={line.id} value={line.id}>
-                            #{line.line_number} · {line.product_code} · {line.quantity} {line.sales_uom_code}
+                            #{line.line_number} · {line.product_code} · {line.product_name} · {line.quantity} {line.sales_uom_code}
                           </option>
                         ))}
                       </select>
@@ -242,26 +317,53 @@ export default function BatchPlanningPage() {
             !currentLinePlans ? (
               <LoadingState label="Checking existing batch plans…" compact />
             ) : currentLinePlans.error ? (
-              <Alert type="error">{currentLinePlans.error}</Alert>
-            ) : existingPlanForLine ? (
-              <div className="ci-empty-card">
-                <div className="ci-empty-title">A batch plan already exists for this line</div>
-                <p className="ci-empty-desc">{existingPlanForLine.official_batch_number || 'Not yet numbered'} · target {existingPlanForLine.target_output_quantity} {existingPlanForLine.output_uom_code}</p>
-                <Button type="button" onClick={() => openPlan(existingPlanForLine.id)}>Open this batch plan</Button>
-              </div>
+              <>
+                <Alert type="error">{currentLinePlans.error}</Alert>
+                <Button type="button" onClick={refreshPlans}>Retry loading batch plans</Button>
+              </>
             ) : (
-              <BatchPlanCreateForm
-                companyId={companyId}
-                line={selectedLine}
-                canCreate={canCreatePlans}
-                canPrintingEdit={canPrintingEdit}
-                onCreated={(created) => {
-                  setLinePlans({ lineId, companyId, plan: created })
-                  setPlan(created)
-                  setPlanView('detail')
-                  setNotice(`Batch plan created (draft, not numbered yet).`)
-                }}
-              />
+              <div className="ci-empty-card">
+                <h3>Batch plans for this line</h3>
+                {currentLinePlans.plans.length === 0 && <p>No batch plans found.</p>}
+                {currentLinePlans.plans.map((existing) => (
+                  <p key={existing.id}>
+                    <Button type="button" variant="secondary" onClick={() => openPlan(existing.id)}>
+                      Resume plan #{existing.id}
+                    </Button>
+                    {' '}{existing.official_batch_number || 'Awaiting number'} · {existing.target_output_quantity} {existing.output_uom_code}
+                  </p>
+                ))}
+                {(planPage > 1 || currentLinePlans.next) && (
+                  <div>
+                    <Button type="button" disabled={planPage === 1} onClick={() => { setLinePlans(null); setPlanPage(planPage - 1) }}>Previous plans</Button>
+                    <Button type="button" disabled={!currentLinePlans.next} onClick={() => { setLinePlans(null); setPlanPage(planPage + 1) }}>Next plans</Button>
+                  </div>
+                )}
+                {canCreatePlans && !showCreate && (
+                  <Button type="button" onClick={() => { setPlanError(''); setShowCreate(true) }}>New batch plan</Button>
+                )}
+                {showCreate && (
+                  <BatchPlanCreateForm
+                    key={lineId}
+                    companyId={companyId}
+                    line={selectedLine}
+                    canCreate={canCreatePlans}
+                    canPrintingEdit={canPrintingEdit}
+                    onCreated={(created) => {
+                      refreshPlans()
+                      setShowCreate(false)
+                      setPlan(created)
+                      setPlanView('detail')
+                      setNotice('Batch plan draft created.')
+                    }}
+                    onUncertainCreate={(error) => {
+                      setPlanError(`${error} Review the saved plans for this line before creating another.`)
+                      setShowCreate(false)
+                      refreshPlans()
+                    }}
+                  />
+                )}
+              </div>
             )
           )}
 
@@ -289,7 +391,7 @@ export default function BatchPlanningPage() {
   )
 }
 
-function BatchPlanCreateForm({ companyId, line, canCreate, canPrintingEdit, onCreated }) {
+function BatchPlanCreateForm({ companyId, line, canCreate, canPrintingEdit, onCreated, onUncertainCreate }) {
   const [revisions, setRevisions] = useState({ loading: true, results: [], error: '' })
   const [revisionId, setRevisionId] = useState('')
   const [targetQuantity, setTargetQuantity] = useState('')
@@ -388,7 +490,11 @@ function BatchPlanCreateForm({ companyId, line, canCreate, canPrintingEdit, onCr
       const created = await createBatchPlan(companyId, payload)
       onCreated(created)
     } catch (err) {
-      setError(getErrorMessage(err))
+      if (!err?.response || err.response.status === 408 || err.response.status >= 500) {
+        onUncertainCreate(getErrorMessage(err))
+      } else {
+        setError(getErrorMessage(err))
+      }
     } finally {
       setSaving(false)
     }

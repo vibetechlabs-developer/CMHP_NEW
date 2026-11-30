@@ -1,0 +1,1663 @@
+Django model metadata from source. Live schema and query plans were not inspected.
+
+audit.AuditLog audit_auditlog backend\apps\audit\models.py:8
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  actor: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  action: CharField null=False unique=False indexed=False target= on_delete=
+  target_type: CharField null=False unique=False indexed=False target= on_delete=
+  target_id: BigIntegerField null=False unique=False indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=PROTECT
+  store: ForeignKey null=True unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  before: JSONField null=True unique=False indexed=False target= on_delete=
+  after: JSONField null=True unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <Index: fields=['target_type', 'target_id'] name='audit_audit_target__2d648a_idx'>
+  <Index: fields=['action'] name='audit_audit_action_86e815_idx'>
+
+batch_plans.BatchPlan batch_plans_batchplan backend\apps\batch_plans\models.py:11
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  sales_order_line: ForeignKey null=False unique=False indexed=True target=sales_orders.SalesOrderLine on_delete=PROTECT
+  formula_revision: ForeignKey null=False unique=False indexed=True target=formulas.FormulaRevision on_delete=PROTECT
+  target_output_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  planned_manufacturing_date: DateField null=True unique=False indexed=False target= on_delete=
+  packing_size_note: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  planned_pack_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  packing_content_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  packing_content_uom: ForeignKey null=True unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  mrp_for_printing: DecimalField null=True unique=False indexed=False target= on_delete=
+  printing_status_note: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  source_order_reference_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  source_line_number_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  output_uom_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  output_uom_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  output_uom_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  pack_uom_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  pack_uom_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  pack_uom_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  formula_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  formula_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  formula_revision_number_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_base_output_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  source_snapshots: JSONField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('target_output_quantity__gt', 0)) name='batch_plan_target_output_positive'>
+  <CheckConstraint: condition=(OR: ('planned_pack_quantity__isnull', True), ('planned_pack_quantity__gt', 0)) name='batch_plan_planned_pack_quantity_positive_when_set'>
+  <CheckConstraint: condition=(OR: ('packing_content_quantity__isnull', True), ('packing_content_quantity__gt', 0)) name='batch_plan_packing_content_quantity_positive_when_set'>
+
+batch_plans.BatchNumberSequenceCounter batch_plans_batchnumbersequencecounter backend\apps\batch_plans\models.py:205
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  operating_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  client_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  allocation_year: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  last_sequence: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('operating_company', 'client_code_snapshot', 'allocation_year') name='unique_batch_number_counter_namespace'>
+
+batch_plans.BatchNumberAllocation batch_plans_batchnumberallocation backend\apps\batch_plans\models.py:237
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch_plan: OneToOneField null=False unique=True indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  operating_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  number: CharField null=False unique=False indexed=False target= on_delete=
+  client_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  allocation_year: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  sequence_value: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  numbered_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  numbered_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  allocation_timezone: CharField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('operating_company', 'client_code_snapshot', 'allocation_year', 'sequence_value') name='unique_batch_number_sequence_per_namespace'>
+
+catalog.UnitOfMeasure catalog_unitofmeasure backend\apps\catalog\models.py:9
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  dimension: CharField null=False unique=False indexed=False target= on_delete=
+  canonical_factor: DecimalField null=True unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(OR: ('canonical_factor__isnull', True), ('canonical_factor__gt', 0)) name='unit_canonical_factor_positive_when_set'>
+
+catalog.MaterialCategory catalog_materialcategory backend\apps\catalog\models.py:99
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+catalog.Material catalog_material backend\apps\catalog\models.py:143
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  kind: CharField null=False unique=False indexed=False target= on_delete=
+  category: ForeignKey null=True unique=False indexed=True target=catalog.MaterialCategory on_delete=PROTECT
+  base_unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  default_container_type: ForeignKey null=True unique=False indexed=True target=receiving.ContainerType on_delete=PROTECT
+  alcohol_percentage: DecimalField null=True unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+catalog.MaterialReorderSetting catalog_materialreordersetting backend\apps\catalog\models.py:249
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=CASCADE
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=CASCADE
+  reorder_level: DecimalField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('store', 'material') name='unique_store_material_reorder_setting'>
+  <CheckConstraint: condition=(AND: ('reorder_level__gte', 0)) name='material_reorder_level_nonnegative'>
+
+catalog.ProductType catalog_producttype backend\apps\catalog\models.py:306
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=True indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+companies.Company companies_company backend\apps\companies\models.py:13
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  legal_name: CharField null=False unique=False indexed=False target= on_delete=
+  display_name: CharField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+companies.CompanyMembership companies_companymembership backend\apps\companies\models.py:63
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('user', 'company') name='unique_user_company_membership'>
+
+customers.Customer customers_customer backend\apps\customers\models.py:9
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  contact_person: CharField null=False unique=False indexed=False target= on_delete=
+  email: CharField null=False unique=False indexed=False target= on_delete=
+  phone: CharField null=False unique=False indexed=False target= on_delete=
+  city: CharField null=False unique=False indexed=False target= on_delete=
+  gst_number: CharField null=False unique=False indexed=False target= on_delete=
+  billing_address: TextField null=False unique=False indexed=False target= on_delete=
+  shipping_address: TextField null=False unique=False indexed=False target= on_delete=
+  notes: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'code') name='unique_customer_company_code'>
+
+formula_imports.FormulaImportBatch formula_imports_formulaimportbatch backend\apps\formula_imports\models.py:8
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  source_filename: CharField null=False unique=False indexed=False target= on_delete=
+  source_checksum: CharField null=False unique=False indexed=False target= on_delete=
+  total_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  valid_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  invalid_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  total_groups: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  valid_groups: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  invalid_groups: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  eligible_for_commit: BooleanField null=False unique=False indexed=False target= on_delete=
+  file_errors: JSONField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  previewed_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  expires_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  committed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  committed_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  created_formulas: JSONField null=True unique=False indexed=False target= on_delete=
+
+formula_imports.FormulaImportGroup formula_imports_formulaimportgroup backend\apps\formula_imports\models.py:139
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch: ForeignKey null=False unique=False indexed=True target=formula_imports.FormulaImportBatch on_delete=CASCADE
+  group_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_code: CharField null=False unique=False indexed=False target= on_delete=
+  formula_name: CharField null=False unique=False indexed=False target= on_delete=
+  product_code: CharField null=False unique=False indexed=False target= on_delete=
+  resolved_product_id: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  base_output_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  output_uom_code: CharField null=False unique=False indexed=False target= on_delete=
+  resolved_output_uom_id: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  formula_notes: CharField null=False unique=False indexed=False target= on_delete=
+  revision_notes: CharField null=False unique=False indexed=False target= on_delete=
+  is_valid: BooleanField null=False unique=False indexed=False target= on_delete=
+  errors: JSONField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('batch', 'group_number') name='unique_formula_import_group_number'>
+
+formula_imports.FormulaImportLine formula_imports_formulaimportline backend\apps\formula_imports\models.py:183
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  group: ForeignKey null=False unique=False indexed=True target=formula_imports.FormulaImportGroup on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  file_row_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material_code: CharField null=False unique=False indexed=False target= on_delete=
+  resolved_material_id: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  material_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  is_valid: BooleanField null=False unique=False indexed=False target= on_delete=
+  errors: JSONField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('group', 'line_number') name='unique_formula_import_line_number'>
+
+formulas.Formula formulas_formula backend\apps\formulas\models.py:10
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  product: ForeignKey null=False unique=False indexed=True target=products.Product on_delete=PROTECT
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  latest_revision_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'code') name='unique_formula_company_code'>
+
+formulas.FormulaRevision formulas_formularevision backend\apps\formulas\models.py:99
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  formula: ForeignKey null=False unique=False indexed=True target=formulas.Formula on_delete=CASCADE
+  revision_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  base_output_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  output_uom: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  contributor_history_complete: BooleanField null=False unique=False indexed=False target= on_delete=
+  submitted_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  last_rejection_reason: CharField null=False unique=False indexed=False target= on_delete=
+  last_rejected_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  last_rejected_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  approved_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  approved_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  approval_remarks: CharField null=False unique=False indexed=False target= on_delete=
+  approval_policy_version: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  approval_policy_snapshot: JSONField null=True unique=False indexed=False target= on_delete=
+  approved_identity_snapshot: JSONField null=True unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('formula', 'revision_number') name='unique_formula_revision_number'>
+  <CheckConstraint: condition=(AND: ('base_output_quantity__gt', 0)) name='formula_revision_base_output_positive'>
+
+formulas.FormulaRevisionContributor formulas_formularevisioncontributor backend\apps\formulas\models.py:257
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  revision: ForeignKey null=False unique=False indexed=True target=formulas.FormulaRevision on_delete=CASCADE
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  first_contributed_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('revision', 'user') name='unique_formula_revision_contributor'>
+
+formulas.FormulaApprovalPolicy formulas_formulaapprovalpolicy backend\apps\formulas\models.py:284
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: OneToOneField null=False unique=True indexed=True target=companies.Company on_delete=PROTECT
+  allow_self_approval: BooleanField null=True unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+formulas.FormulaLine formulas_formulaline backend\apps\formulas\models.py:317
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  revision: ForeignKey null=False unique=False indexed=True target=formulas.FormulaRevision on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  potency: CharField null=False unique=False indexed=False target= on_delete=
+  label_claim: CharField null=False unique=False indexed=False target= on_delete=
+  ar_no: CharField null=False unique=False indexed=False target= on_delete=
+  calculation_mode: CharField null=False unique=False indexed=False target= on_delete=
+  label_claim_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  label_claim_uom: ForeignKey null=True unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  special_value: CharField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_kind_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('revision', 'line_number') name='unique_formula_line_number'>
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='formula_line_quantity_positive'>
+
+formulas.ProductFormulaSlip formulas_productformulaslip backend\apps\formulas\models.py:445
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=CASCADE
+  product: ForeignKey null=False unique=False indexed=True target=products.Product on_delete=CASCADE
+  formula_revision: ForeignKey null=True unique=False indexed=True target=formulas.FormulaRevision on_delete=CASCADE
+  slip_type: CharField null=False unique=False indexed=True target= on_delete=
+  data: JSONField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('product', 'formula_revision', 'slip_type') name='unique_product_revision_slip' condition=(AND: ('formula_revision__isnull', False))>
+  <UniqueConstraint: fields=('product', 'slip_type') name='unique_product_no_revision_slip' condition=(AND: ('formula_revision__isnull', True))>
+
+stores.SharedStore stores_sharedstore backend\apps\stores\models.py:8
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+stores.StoreMembership stores_storemembership backend\apps\stores\models.py:67
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('user', 'store') name='unique_user_store_membership'>
+
+stores.StorageLocation stores_storagelocation backend\apps\stores\models.py:127
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('store', 'code') name='unique_store_location_code'>
+
+material_imports.MaterialImportBatch material_imports_materialimportbatch backend\apps\material_imports\models.py:6
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  source_filename: CharField null=False unique=False indexed=False target= on_delete=
+  source_checksum: CharField null=False unique=False indexed=False target= on_delete=
+  total_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  valid_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  invalid_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  eligible_for_commit: BooleanField null=False unique=False indexed=False target= on_delete=
+  file_errors: JSONField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  previewed_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  expires_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  committed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  committed_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  created_material_ids: JSONField null=True unique=False indexed=False target= on_delete=
+
+material_imports.MaterialImportRow material_imports_materialimportrow backend\apps\material_imports\models.py:122
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch: ForeignKey null=False unique=False indexed=True target=material_imports.MaterialImportBatch on_delete=CASCADE
+  row_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  material_type: CharField null=False unique=False indexed=False target= on_delete=
+  base_unit_code: CharField null=False unique=False indexed=False target= on_delete=
+  resolved_base_unit_id: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  description: CharField null=False unique=False indexed=False target= on_delete=
+  is_valid: BooleanField null=False unique=False indexed=False target= on_delete=
+  errors: JSONField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('batch', 'row_number') name='unique_material_import_row_number'>
+
+material_requisitions.MaterialRequisition material_requisitions_materialrequisition backend\apps\material_requisitions\models.py:6
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch_plan: OneToOneField null=False unique=True indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  current_round: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  submitted_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  source_plan_version_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  source_order_reference_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  source_line_number_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  formula_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  formula_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  formula_revision_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_revision_number_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_revision_version_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_base_output_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  output_uom_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  output_uom_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  output_uom_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  target_output_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+
+material_requisitions.MaterialRequisitionLine material_requisitions_materialrequisitionline backend\apps\material_requisitions\models.py:239
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  requisition: ForeignKey null=False unique=False indexed=True target=material_requisitions.MaterialRequisition on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_kind_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  base_line_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  calculation_snapshot: JSONField null=False unique=False indexed=False target= on_delete=
+  requested_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  quantity_decision_issue: CharField null=False unique=False indexed=False target= on_delete=
+  quantity_remark: CharField null=False unique=False indexed=False target= on_delete=
+  requested_quantity_contributor: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  requested_quantity_contributed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('requisition', 'line_number') name='unique_material_requisition_line_number'>
+  <CheckConstraint: condition=(AND: ('base_line_quantity_snapshot__gt', 0)) name='material_requisition_line_base_quantity_positive'>
+  <CheckConstraint: condition=(OR: ('requested_quantity__isnull', True), ('requested_quantity__gt', 0)) name='material_requisition_line_requested_quantity_positive_when_set'>
+
+material_requisitions.MaterialRequisitionRound material_requisitions_materialrequisitionround backend\apps\material_requisitions\models.py:405
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  requisition: ForeignKey null=False unique=False indexed=True target=material_requisitions.MaterialRequisition on_delete=CASCADE
+  round_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  notes_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  source_plan_version_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  target_output_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  formula_revision_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_revision_version_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  submitted_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  outcome: CharField null=False unique=False indexed=False target= on_delete=
+  decided_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  decided_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  rejection_reason: CharField null=False unique=False indexed=False target= on_delete=
+  contributor_provenance_complete: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('requisition', 'round_number') name='unique_round_per_material_requisition'>
+
+material_requisitions.MaterialRequisitionRoundLine material_requisitions_materialrequisitionroundline backend\apps\material_requisitions\models.py:493
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  round: ForeignKey null=False unique=False indexed=True target=material_requisitions.MaterialRequisitionRound on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_kind_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  base_line_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  calculation_snapshot: JSONField null=False unique=False indexed=False target= on_delete=
+  requested_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  quantity_remark: CharField null=False unique=False indexed=False target= on_delete=
+  requested_quantity_contributor: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  requested_quantity_contributed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('round', 'line_number') name='unique_material_requisition_round_line_number'>
+
+permissions.PermissionDefinition permissions_permissiondefinition backend\apps\permissions\models.py:17
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  module: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  scope: CharField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+permissions.CompanyRole permissions_companyrole backend\apps\permissions\models.py:75
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  permissions: ManyToManyField null=False unique=False indexed=False target=permissions.PermissionDefinition on_delete=
+  <UniqueConstraint: fields=('company', 'code') name='unique_company_role_code'>
+
+permissions.MembershipRole permissions_membershiprole backend\apps\permissions\models.py:132
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  membership: ForeignKey null=False unique=False indexed=True target=companies.CompanyMembership on_delete=PROTECT
+  role: ForeignKey null=False unique=False indexed=True target=permissions.CompanyRole on_delete=PROTECT
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('membership', 'role') name='unique_membership_role'>
+
+permissions.StoreRole permissions_storerole backend\apps\permissions\models.py:184
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  permissions: ManyToManyField null=False unique=False indexed=False target=permissions.PermissionDefinition on_delete=
+  <UniqueConstraint: fields=('store', 'code') name='unique_store_role_code'>
+
+permissions.StoreRoleAssignment permissions_storeroleassignment backend\apps\permissions\models.py:257
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  membership: ForeignKey null=False unique=False indexed=True target=stores.StoreMembership on_delete=PROTECT
+  role: ForeignKey null=False unique=False indexed=True target=permissions.StoreRole on_delete=PROTECT
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('membership', 'role') name='unique_store_membership_role'>
+
+product_imports.ProductImportBatch product_imports_productimportbatch backend\apps\product_imports\models.py:8
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  source_filename: CharField null=False unique=False indexed=False target= on_delete=
+  source_checksum: CharField null=False unique=False indexed=False target= on_delete=
+  total_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  valid_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  invalid_rows: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  eligible_for_commit: BooleanField null=False unique=False indexed=False target= on_delete=
+  file_errors: JSONField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  previewed_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  expires_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  committed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  committed_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  created_product_ids: JSONField null=True unique=False indexed=False target= on_delete=
+
+product_imports.ProductImportRow product_imports_productimportrow backend\apps\product_imports\models.py:154
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch: ForeignKey null=False unique=False indexed=True target=product_imports.ProductImportBatch on_delete=CASCADE
+  row_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  product_type: CharField null=False unique=False indexed=False target= on_delete=
+  pack_size: CharField null=False unique=False indexed=False target= on_delete=
+  bmr_no: CharField null=False unique=False indexed=False target= on_delete=
+  description: CharField null=False unique=False indexed=False target= on_delete=
+  sales_uom_code: CharField null=False unique=False indexed=False target= on_delete=
+  resolved_sales_uom_id: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  is_valid: BooleanField null=False unique=False indexed=False target= on_delete=
+  errors: JSONField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('batch', 'row_number') name='unique_product_import_row_number'>
+
+products.Product products_product backend\apps\products\models.py:9
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  product_type: CharField null=False unique=False indexed=False target= on_delete=
+  pack_size: CharField null=False unique=False indexed=False target= on_delete=
+  bmr_no: CharField null=False unique=False indexed=False target= on_delete=
+  sales_uom: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'code') name='unique_product_company_code'>
+
+purchasing.PurchaseRequest purchasing_purchaserequest backend\apps\purchasing\models.py:10
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  reference: CharField null=False unique=True indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  required_by: DateField null=True unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancelled_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  cancelled_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancellation_reason: CharField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  current_round: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  current_step: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+
+purchasing.PurchaseRequestLine purchasing_purchaserequestline backend\apps\purchasing\models.py:128
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  purchase_request: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseRequest on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('purchase_request', 'material') name='unique_material_per_purchase_request'>
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='purchase_request_line_quantity_positive'>
+
+purchasing.PurchaseRequestApprovalRound purchasing_purchaserequestapprovalround backend\apps\purchasing\models.py:187
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  purchase_request: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseRequest on_delete=CASCADE
+  round_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  required_by_snapshot: DateField null=True unique=False indexed=False target= on_delete=
+  notes_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  submitted_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  outcome: CharField null=False unique=False indexed=False target= on_delete=
+  closed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('purchase_request', 'round_number') name='unique_round_per_purchase_request'>
+
+purchasing.PurchaseRequestApprovalRoundLine purchasing_purchaserequestapprovalroundline backend\apps\purchasing\models.py:238
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  round: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseRequestApprovalRound on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('round', 'line_number') name='unique_round_line_number'>
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='purchase_request_round_line_quantity_positive'>
+
+purchasing.PurchaseRequestApproval purchasing_purchaserequestapproval backend\apps\purchasing\models.py:274
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  round: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseRequestApprovalRound on_delete=CASCADE
+  step: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  decision: CharField null=False unique=False indexed=False target= on_delete=
+  actor: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  decided_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  reason: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('round', 'step') name='unique_decision_per_round_step'>
+
+purchasing.PurchaseOrder purchasing_purchaseorder backend\apps\purchasing\models.py:325
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  reference: CharField null=False unique=True indexed=False target= on_delete=
+  source_purchase_request: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseRequest on_delete=PROTECT
+  supplier: ForeignKey null=False unique=False indexed=True target=suppliers.Supplier on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  expected_delivery_date: DateField null=True unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  currency_code: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  issued_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  issued_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancelled_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  cancelled_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancellation_reason: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('source_purchase_request',) name='one_active_purchase_order_per_purchase_request' condition=(NOT (AND: ('status', 'CANCELLED')))>
+
+purchasing.PurchaseOrderLine purchasing_purchaseorderline backend\apps\purchasing\models.py:476
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  purchase_order: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseOrder on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  source_round_line: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseRequestApprovalRoundLine on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit_price: DecimalField null=False unique=False indexed=False target= on_delete=
+  line_amount: DecimalField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('purchase_order', 'line_number') name='unique_po_line_number'>
+  <UniqueConstraint: fields=('purchase_order', 'source_round_line') name='unique_po_source_round_line'>
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='po_line_quantity_positive'>
+  <CheckConstraint: condition=(AND: ('unit_price__gte', 0)) name='po_line_unit_price_nonnegative'>
+
+purchasing.PurchaseOrderIssueSnapshot purchasing_purchaseorderissuesnapshot backend\apps\purchasing\models.py:539
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  purchase_order: OneToOneField null=False unique=True indexed=True target=purchasing.PurchaseOrder on_delete=CASCADE
+  issued_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  issued_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  company_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  company_legal_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  company_display_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_legal_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_display_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_contact_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_email_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_phone_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_address_line_1_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_address_line_2_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_city_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_state_region_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_postal_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  supplier_country_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  currency_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  subtotal_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  expected_delivery_date_snapshot: DateField null=False unique=False indexed=False target= on_delete=
+  notes_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  source_purchase_request_reference_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  approved_round_number_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+purchasing.PurchaseOrderIssueLineSnapshot purchasing_purchaseorderissuelinesnapshot backend\apps\purchasing\models.py:602
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  issue_snapshot: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseOrderIssueSnapshot on_delete=CASCADE
+  purchase_order_line: ForeignKey null=False unique=False indexed=True target=purchasing.PurchaseOrderLine on_delete=PROTECT
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit_price_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  line_amount_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('issue_snapshot', 'line_number') name='unique_issue_snapshot_line_number'>
+
+quality.IncomingInspection quality_incominginspection backend\apps\quality\models.py:15
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  reference: CharField null=False unique=True indexed=False target= on_delete=
+  receipt_line: ForeignKey null=False unique=False indexed=True target=receiving.GoodsReceiptLine on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  lot_reference_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  received_quantity_snapshot: DecimalField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  inspection_date: DateField null=True unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  submitted_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  submitted_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancelled_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  cancelled_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancellation_reason: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('receipt_line',) name='one_active_incoming_inspection_per_receipt_line' condition=(NOT (AND: ('status', 'CANCELLED')))>
+
+quality.InspectionObservation quality_inspectionobservation backend\apps\quality\models.py:173
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  inspection: ForeignKey null=False unique=False indexed=True target=quality.IncomingInspection on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  parameter_name: CharField null=False unique=False indexed=False target= on_delete=
+  method_reference: CharField null=False unique=False indexed=False target= on_delete=
+  result: CharField null=False unique=False indexed=False target= on_delete=
+  result_unit: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('inspection', 'line_number') name='unique_inspection_observation_line_number'>
+
+quality.MaterialSpecification quality_materialspecification backend\apps\quality\models.py:224
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  latest_revision_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+
+quality.MaterialSpecificationVersion quality_materialspecificationversion backend\apps\quality\models.py:346
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  specification: ForeignKey null=False unique=False indexed=True target=quality.MaterialSpecification on_delete=CASCADE
+  revision_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  reference_document: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('specification', 'revision_number') name='unique_specification_version_revision'>
+
+quality.SpecificationTest quality_specificationtest backend\apps\quality\models.py:444
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  version: ForeignKey null=False unique=False indexed=True target=quality.MaterialSpecificationVersion on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  parameter_name: CharField null=False unique=False indexed=False target= on_delete=
+  method_reference: CharField null=False unique=False indexed=False target= on_delete=
+  result_type: CharField null=False unique=False indexed=False target= on_delete=
+  unit_label: CharField null=False unique=False indexed=False target= on_delete=
+  acceptance_criteria: TextField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('version', 'line_number') name='unique_specification_test_line_number'>
+
+quality.ControlSample quality_controlsample backend\apps\quality\models.py:498
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  product: ForeignKey null=True unique=False indexed=True target=products.Product on_delete=PROTECT
+  sales_order: ForeignKey null=True unique=False indexed=True target=sales_orders.SalesOrder on_delete=PROTECT
+  batch_plan: ForeignKey null=True unique=False indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  batch_no: CharField null=False unique=False indexed=False target= on_delete=
+  product_code: CharField null=False unique=False indexed=False target= on_delete=
+  product_name: CharField null=False unique=False indexed=False target= on_delete=
+  pack_size: CharField null=False unique=False indexed=False target= on_delete=
+  sample_qty: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit: CharField null=False unique=False indexed=False target= on_delete=
+  sample_type: CharField null=False unique=False indexed=False target= on_delete=
+  storage_location: CharField null=False unique=False indexed=False target= on_delete=
+  ar_no: CharField null=False unique=False indexed=False target= on_delete=
+  mfg_date: DateField null=True unique=False indexed=False target= on_delete=
+  exp_date: DateField null=True unique=False indexed=False target= on_delete=
+  tested_by: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  fg_deducted: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  disposed_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  disposed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  disposal_remarks: CharField null=False unique=False indexed=False target= on_delete=
+
+quality.BatchQualityCase quality_batchqualitycase backend\apps\quality\models.py:590
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch_plan: OneToOneField null=False unique=True indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  batch_number_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_id_snapshot: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  stage_status: CharField null=False unique=False indexed=False target= on_delete=
+  qc_status: CharField null=False unique=False indexed=False target= on_delete=
+  qa_release_status: CharField null=False unique=False indexed=False target= on_delete=
+  coa_status: CharField null=False unique=False indexed=False target= on_delete=
+  coa_document_reference: CharField null=False unique=False indexed=False target= on_delete=
+  packaging_complete: BooleanField null=False unique=False indexed=False target= on_delete=
+  packaging_complete_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  packaging_complete_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  packaging_qa_status: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  fg_posted: BooleanField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('batch_plan',) name='unique_batch_quality_case_per_plan'>
+  <UniqueConstraint: fields=('company', 'coa_document_reference') name='unique_company_coa_document_reference' condition=(NOT (AND: ('coa_document_reference', '')))>
+
+quality.BatchQualityDecision quality_batchqualitydecision backend\apps\quality\models.py:753
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  quality_case: ForeignKey null=False unique=False indexed=True target=quality.BatchQualityCase on_delete=PROTECT
+  decision_type: CharField null=False unique=False indexed=False target= on_delete=
+  outcome: CharField null=False unique=False indexed=False target= on_delete=
+  previous_status: CharField null=False unique=False indexed=False target= on_delete=
+  new_status: CharField null=False unique=False indexed=False target= on_delete=
+  decided_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  decided_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  remarks: TextField null=False unique=False indexed=False target= on_delete=
+  document_reference: CharField null=False unique=False indexed=False target= on_delete=
+
+quality.FinishedGoodsStock quality_finishedgoodsstock backend\apps\quality\models.py:859
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  quality_case: ForeignKey null=False unique=False indexed=True target=quality.BatchQualityCase on_delete=PROTECT
+  batch_plan: ForeignKey null=False unique=False indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  product: ForeignKey null=False unique=False indexed=True target=products.Product on_delete=PROTECT
+  batch_number: CharField null=False unique=False indexed=True target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  verified_packed_quantity: DecimalField null=True unique=False indexed=False target= on_delete=
+  planned_pack_quantity_snapshot: DecimalField null=True unique=False indexed=False target= on_delete=
+  reconciliation_document_ref: CharField null=False unique=False indexed=False target= on_delete=
+  tolerance_deviation_percent: DecimalField null=True unique=False indexed=False target= on_delete=
+  tolerance_justification: CharField null=False unique=False indexed=False target= on_delete=
+  storage_location: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: CharField null=False unique=False indexed=False target= on_delete=
+  posted_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  posted_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  is_reversed: BooleanField null=False unique=False indexed=True target= on_delete=
+  reversed_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  reversed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  reversal_reason: CharField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='finished_goods_stock_quantity_positive'>
+  <UniqueConstraint: fields=('quality_case',) name='unique_active_finished_goods_per_case' condition=(AND: ('is_reversed', False))>
+
+quality.COADocumentAttachment quality_coadocumentattachment backend\apps\quality\models.py:1039
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  batch_plan: ForeignKey null=True unique=False indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  quality_case: ForeignKey null=True unique=False indexed=True target=quality.BatchQualityCase on_delete=PROTECT
+  batch_number: CharField null=False unique=False indexed=True target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  coa_number: CharField null=False unique=False indexed=True target= on_delete=
+  document_name: CharField null=False unique=False indexed=False target= on_delete=
+  qc_reference: CharField null=False unique=False indexed=False target= on_delete=
+  mfg_date: DateField null=True unique=False indexed=False target= on_delete=
+  expiry_date: DateField null=True unique=False indexed=False target= on_delete=
+  file: FileField null=False unique=False indexed=False target= on_delete=
+  file_size: PositiveBigIntegerField null=False unique=False indexed=False target= on_delete=
+  mime_type: CharField null=False unique=False indexed=False target= on_delete=
+  sha256_checksum: CharField null=False unique=False indexed=True target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  qc_status: CharField null=False unique=False indexed=False target= on_delete=
+  qa_status: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: TextField null=False unique=False indexed=False target= on_delete=
+  uploaded_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  uploaded_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  approved_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  approved_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  approval_remarks: TextField null=False unique=False indexed=False target= on_delete=
+  rejection_reason: TextField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+quality.QcSlipRecord quality_qcsliprecord backend\apps\quality\models.py:1112
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  order_id: CharField null=False unique=False indexed=True target= on_delete=
+  batch_no: CharField null=False unique=False indexed=True target= on_delete=
+  product_type: CharField null=False unique=False indexed=True target= on_delete=
+  slip_kind: CharField null=False unique=False indexed=True target= on_delete=
+  sub_kind: CharField null=False unique=False indexed=True target= on_delete=
+  status: CharField null=False unique=False indexed=True target= on_delete=
+  data: JSONField null=False unique=False indexed=False target= on_delete=
+  completed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'order_id', 'product_type', 'slip_kind', 'sub_kind') name='unique_qc_slip_per_order_and_kind'>
+
+quality.FinishedGoodsPlacement quality_finishedgoodsplacement backend\apps\quality\models.py:1156
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  stock: OneToOneField null=False unique=True indexed=True target=quality.FinishedGoodsStock on_delete=PROTECT
+  bay: CharField null=False unique=False indexed=False target= on_delete=
+
+quality.FinishedGoodsAllocation quality_finishedgoodsallocation backend\apps\quality\models.py:1161
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  stock: ForeignKey null=False unique=False indexed=True target=quality.FinishedGoodsStock on_delete=PROTECT
+  sales_order_line: ForeignKey null=False unique=False indexed=True target=sales_orders.SalesOrderLine on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  allocated_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  allocated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  request_id: UUIDField null=False unique=True indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='fg_allocation_quantity_positive'>
+
+quotations.Quotation quotations_quotation backend\apps\quotations\models.py:10
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  reference: CharField null=False unique=False indexed=False target= on_delete=
+  customer: ForeignKey null=False unique=False indexed=True target=customers.Customer on_delete=PROTECT
+  quotation_date: DateField null=False unique=False indexed=False target= on_delete=
+  valid_until: DateField null=True unique=False indexed=False target= on_delete=
+  currency: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'reference') name='unique_quotation_company_reference'>
+
+quotations.QuotationLine quotations_quotationline backend\apps\quotations\models.py:105
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  quotation: ForeignKey null=False unique=False indexed=True target=quotations.Quotation on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product: ForeignKey null=False unique=False indexed=True target=products.Product on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit_price: DecimalField null=False unique=False indexed=False target= on_delete=
+  description: CharField null=False unique=False indexed=False target= on_delete=
+  line_amount: DecimalField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  sales_uom_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  sales_uom_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('quotation', 'line_number') name='unique_quotation_line_number'>
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='quotation_line_quantity_positive'>
+  <CheckConstraint: condition=(AND: ('unit_price__gte', 0)) name='quotation_line_unit_price_nonnegative'>
+
+receiving.ContainerType receiving_containertype backend\apps\receiving\models.py:11
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  description: CharField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+receiving.GoodsReceipt receiving_goodsreceipt backend\apps\receiving\models.py:63
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  reference: CharField null=False unique=True indexed=False target= on_delete=
+  idempotency_key: CharField null=False unique=False indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  source_purchase_order: ForeignKey null=True unique=False indexed=True target=purchasing.PurchaseOrder on_delete=PROTECT
+  supplier_name: CharField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  arrived_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  supplier_invoice_reference: CharField null=False unique=False indexed=False target= on_delete=
+  delivery_note_reference: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  posted_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  posted_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancelled_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  cancelled_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancellation_reason: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('idempotency_key',) name='unique_nonblank_goods_receipt_idempotency_key' condition=(NOT (AND: ('idempotency_key', '')))>
+
+receiving.GoodsReceiptLine receiving_goodsreceiptline backend\apps\receiving\models.py:216
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  goods_receipt: ForeignKey null=False unique=False indexed=True target=receiving.GoodsReceipt on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  source_po_line: ForeignKey null=True unique=False indexed=True target=purchasing.PurchaseOrderIssueLineSnapshot on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  received_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  lot_reference: CharField null=False unique=False indexed=False target= on_delete=
+  container_type: ForeignKey null=True unique=False indexed=True target=receiving.ContainerType on_delete=PROTECT
+  container_quantity: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_price: DecimalField null=True unique=False indexed=False target= on_delete=
+  currency_code: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('goods_receipt', 'line_number') name='unique_goods_receipt_line_number'>
+  <CheckConstraint: condition=(AND: ('received_quantity__gt', 0)) name='goods_receipt_line_quantity_positive'>
+  <CheckConstraint: condition=(OR: (AND: ('currency_code', ''), ('source_po_line__isnull', False), ('unit_price__isnull', True)), ('source_po_line__isnull', True)) name='goods_receipt_line_po_price_not_independently_set'>
+
+sales_orders.SalesOrder sales_orders_salesorder backend\apps\sales_orders\models.py:24
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  reference: CharField null=False unique=False indexed=False target= on_delete=
+  customer: ForeignKey null=False unique=False indexed=True target=customers.Customer on_delete=PROTECT
+  order_date: DateField null=False unique=False indexed=False target= on_delete=
+  requested_delivery_date: DateField null=True unique=False indexed=False target= on_delete=
+  planned_manufacturing_date: DateField null=True unique=False indexed=False target= on_delete=
+  customer_order_reference: CharField null=False unique=False indexed=False target= on_delete=
+  currency: CharField null=False unique=False indexed=False target= on_delete=
+  notes: CharField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  workflow_stage: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  confirmed_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  confirmed_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  confirmation_policy_version: PositiveIntegerField null=True unique=False indexed=False target= on_delete=
+  confirmation_policy_snapshot: JSONField null=True unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'reference') name='unique_sales_order_company_reference'>
+
+sales_orders.SalesOrderLine sales_orders_salesorderline backend\apps\sales_orders\models.py:144
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  sales_order: ForeignKey null=False unique=False indexed=True target=sales_orders.SalesOrder on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  product: ForeignKey null=False unique=False indexed=True target=products.Product on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  unit_price: DecimalField null=False unique=False indexed=False target= on_delete=
+  description: CharField null=False unique=False indexed=False target= on_delete=
+  line_amount: DecimalField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_type_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  sales_uom_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  sales_uom_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('sales_order', 'line_number') name='unique_sales_order_line_number'>
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='sales_order_line_quantity_positive'>
+  <CheckConstraint: condition=(AND: ('unit_price__gte', 0)) name='sales_order_line_unit_price_nonnegative'>
+
+sales_orders.SalesOrderConfirmationPolicy sales_orders_salesorderconfirmationpolicy backend\apps\sales_orders\models.py:196
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: OneToOneField null=False unique=True indexed=True target=companies.Company on_delete=PROTECT
+  allow_self_confirmation: BooleanField null=True unique=False indexed=False target= on_delete=
+  allow_zero_price_lines: BooleanField null=True unique=False indexed=False target= on_delete=
+  allow_past_requested_delivery_dates: BooleanField null=True unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+stock_movements.StockMovement stock_movements_stockmovement backend\apps\stock_movements\models.py:8
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  movement_type: CharField null=False unique=False indexed=False target= on_delete=
+  source_goods_receipt: ForeignKey null=False unique=False indexed=True target=receiving.GoodsReceipt on_delete=PROTECT
+  source_receipt_line: OneToOneField null=False unique=True indexed=True target=receiving.GoodsReceiptLine on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  source_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  lot_reference: CharField null=False unique=False indexed=False target= on_delete=
+  posted_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  posted_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='stock_movement_quantity_positive'>
+  <Index: fields=['store', 'source_company', 'material', 'posted_at'] name='sm_store_comp_mat_post_idx'>
+
+stock_movements.LotQualityStatus stock_movements_lotqualitystatus backend\apps\stock_movements\models.py:145
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  stock_movement: OneToOneField null=False unique=True indexed=True target=stock_movements.StockMovement on_delete=CASCADE
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  ar_no: CharField null=False unique=False indexed=False target= on_delete=
+  chemist: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: CharField null=False unique=False indexed=False target= on_delete=
+  decided_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  decided_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+stock_movements.AnalyticalReportSequence stock_movements_analyticalreportsequence backend\apps\stock_movements\models.py:183
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  last_number: PositiveBigIntegerField null=False unique=False indexed=False target= on_delete=
+
+stock_movements.MaterialIssue stock_movements_materialissue backend\apps\stock_movements\models.py:188
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  reference: CharField null=False unique=True indexed=False target= on_delete=
+  idempotency_key: CharField null=False unique=False indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  source_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  issued_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  issued_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  batch_reference: CharField null=False unique=False indexed=False target= on_delete=
+  product_reference: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: CharField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  batch_plan: ForeignKey null=True unique=False indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  sales_order: ForeignKey null=True unique=False indexed=True target=sales_orders.SalesOrder on_delete=PROTECT
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  posted_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  posted_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancelled_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  cancelled_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  cancellation_reason: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('idempotency_key',) name='unique_nonblank_material_issue_idempotency_key' condition=(NOT (AND: ('idempotency_key', '')))>
+  <CheckConstraint: condition=(AND: ('issued_quantity__gt', 0)) name='material_issue_quantity_positive'>
+
+stock_movements.MaterialIssueLine stock_movements_materialissueline backend\apps\stock_movements\models.py:327
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  material_issue: ForeignKey null=False unique=False indexed=True target=stock_movements.MaterialIssue on_delete=CASCADE
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  issued_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('material_issue', 'line_number') name='unique_material_issue_line_number'>
+  <CheckConstraint: condition=(AND: ('issued_quantity__gt', 0)) name='material_issue_line_quantity_positive'>
+
+stock_movements.MaterialIssueMovement stock_movements_materialissuemovement backend\apps\stock_movements\models.py:353
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  source_material_issue: ForeignKey null=False unique=False indexed=True target=stock_movements.MaterialIssue on_delete=PROTECT
+  source_line: ForeignKey null=True unique=False indexed=True target=stock_movements.MaterialIssueLine on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  source_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  material_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  material_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  unit_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  batch_reference: CharField null=False unique=False indexed=False target= on_delete=
+  product_reference: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: CharField null=False unique=False indexed=False target= on_delete=
+  posted_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  posted_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='material_issue_movement_quantity_positive'>
+  <Index: fields=['store', 'source_company', 'material', 'posted_at'] name='mim_store_comp_mat_post_idx'>
+
+stock_movements.ProductionCustody stock_movements_productioncustody backend\apps\stock_movements\models.py:430
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  source_issue: ForeignKey null=False unique=False indexed=True target=stock_movements.MaterialIssue on_delete=PROTECT
+  source_line: ForeignKey null=True unique=False indexed=True target=stock_movements.MaterialIssueLine on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  source_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  batch_reference: CharField null=False unique=False indexed=False target= on_delete=
+  product_reference: CharField null=False unique=False indexed=False target= on_delete=
+  issued_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  consumed_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  returned_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  damaged_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  disposed_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('issued_quantity__gte', 0)) name='custody_issued_non_negative'>
+  <CheckConstraint: condition=(AND: ('consumed_quantity__gte', 0)) name='custody_consumed_non_negative'>
+  <CheckConstraint: condition=(AND: ('returned_quantity__gte', 0)) name='custody_returned_non_negative'>
+  <CheckConstraint: condition=(AND: ('damaged_quantity__gte', 0)) name='custody_damaged_non_negative'>
+  <CheckConstraint: condition=(AND: ('disposed_quantity__gte', 0)) name='custody_disposed_non_negative'>
+
+stock_movements.ProductionFloorEvent stock_movements_productionfloorevent backend\apps\stock_movements\models.py:490
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  custody: ForeignKey null=False unique=False indexed=True target=stock_movements.ProductionCustody on_delete=PROTECT
+  event_type: CharField null=False unique=False indexed=False target= on_delete=
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  reason: CharField null=False unique=False indexed=False target= on_delete=
+  disposal_policy: CharField null=False unique=False indexed=False target= on_delete=
+  notes: TextField null=False unique=False indexed=False target= on_delete=
+  recorded_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+stock_movements.MaterialReturn stock_movements_materialreturn backend\apps\stock_movements\models.py:517
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  source_custody: ForeignKey null=False unique=False indexed=True target=stock_movements.ProductionCustody on_delete=PROTECT
+  source_issue: ForeignKey null=False unique=False indexed=True target=stock_movements.MaterialIssue on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  source_company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  return_type: CharField null=False unique=False indexed=False target= on_delete=
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  disposition: CharField null=False unique=False indexed=False target= on_delete=
+  batch_reference: CharField null=False unique=False indexed=False target= on_delete=
+  reason: CharField null=False unique=False indexed=False target= on_delete=
+  recorded_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  disposition_decided_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  disposition_decided_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  disposition_reason: CharField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('quantity__gt', 0)) name='material_return_quantity_positive'>
+  <Index: fields=['store', 'source_company', 'material', 'created_at'] name='mr_store_comp_mat_created_idx'>
+
+stock_movements.PhysicalCountDraft stock_movements_physicalcountdraft backend\apps\stock_movements\models.py:577
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  scope: CharField null=False unique=False indexed=False target= on_delete=
+  cutoff_date: DateTimeField null=False unique=False indexed=False target= on_delete=
+  book_reference_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  actual_count_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  discrepancy_quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  reason: CharField null=False unique=False indexed=False target= on_delete=
+  recorded_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  recorded_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  posting_blocker_reason: CharField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+stock_movements.CutoverStockDraft stock_movements_cutoverstockdraft backend\apps\stock_movements\models.py:614
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  material: ForeignKey null=False unique=False indexed=True target=catalog.Material on_delete=PROTECT
+  unit: ForeignKey null=False unique=False indexed=True target=catalog.UnitOfMeasure on_delete=PROTECT
+  effective_date: DateField null=False unique=False indexed=False target= on_delete=
+  quantity: DecimalField null=False unique=False indexed=False target= on_delete=
+  source_reference: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: TextField null=False unique=False indexed=False target= on_delete=
+  recorded_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  posting_blocker_reason: CharField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(AND: ('quantity__gte', 0)) name='cutover_draft_quantity_non_negative'>
+
+store_preparation.StorePreparation store_preparation_storepreparation backend\apps\store_preparation\models.py:10
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  batch_plan: OneToOneField null=True unique=True indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  sales_order_line: ForeignKey null=True unique=False indexed=True target=sales_orders.SalesOrderLine on_delete=PROTECT
+  store: ForeignKey null=False unique=False indexed=True target=stores.SharedStore on_delete=PROTECT
+  packing_type: CharField null=False unique=False indexed=False target= on_delete=
+  insert_required: BooleanField null=True unique=False indexed=False target= on_delete=
+  label_note: CharField null=False unique=False indexed=False target= on_delete=
+  box_note: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <CheckConstraint: condition=(OR: (AND: ('batch_plan__isnull', False), ('sales_order_line__isnull', True)), (AND: ('batch_plan__isnull', True), ('sales_order_line__isnull', False))) name='store_prep_exactly_one_owner'>
+  <UniqueConstraint: fields=('store', 'sales_order_line') name='unique_line_store_preparation' condition=(AND: ('batch_plan__isnull', True))>
+
+bmr.BatchManufacturingRecord bmr_batchmanufacturingrecord backend\apps\bmr\models.py:9
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  batch_plan: OneToOneField null=False unique=True indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  formula_revision: ForeignKey null=False unique=False indexed=True target=formulas.FormulaRevision on_delete=PROTECT
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  created_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+bmr.BMRLine bmr_bmrline backend\apps\bmr\models.py:30
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  bmr: ForeignKey null=False unique=False indexed=True target=bmr.BatchManufacturingRecord on_delete=PROTECT
+  slip: CharField null=False unique=False indexed=False target= on_delete=
+  line_number: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  formula_line_id: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  material_code: CharField null=False unique=False indexed=False target= on_delete=
+  material_name: CharField null=False unique=False indexed=False target= on_delete=
+  unit_code: CharField null=False unique=False indexed=False target= on_delete=
+  required_text: CharField null=False unique=False indexed=False target= on_delete=
+  special_value: CharField null=False unique=False indexed=False target= on_delete=
+  label_claim: CharField null=False unique=False indexed=False target= on_delete=
+  ar_no: CharField null=False unique=False indexed=False target= on_delete=
+  qty_received: CharField null=False unique=False indexed=False target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  updated_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=PROTECT
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('bmr', 'slip', 'line_number') name='unique_bmr_slip_line'>
+
+bmr.BMRDocument bmr_bmrdocument backend\apps\bmr\models.py:74
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  order_id: CharField null=False unique=False indexed=True target= on_delete=
+  batch_no: CharField null=False unique=False indexed=True target= on_delete=
+  bmr_type: CharField null=False unique=False indexed=False target= on_delete=
+  data: JSONField null=False unique=False indexed=False target= on_delete=
+  is_draft: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+bmr.ProductionOrderStatus bmr_productionorderstatus backend\apps\bmr\models.py:96
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  order_id: CharField null=False unique=False indexed=True target= on_delete=
+  order_reference: CharField null=False unique=False indexed=True target= on_delete=
+  batch_no: CharField null=False unique=False indexed=False target= on_delete=
+  bmr_status: CharField null=False unique=False indexed=False target= on_delete=
+  production_status: CharField null=False unique=False indexed=False target= on_delete=
+  production_remark: TextField null=False unique=False indexed=False target= on_delete=
+  packaging_status: CharField null=False unique=False indexed=False target= on_delete=
+  dispatch_status: CharField null=False unique=False indexed=False target= on_delete=
+  in_records: BooleanField null=False unique=False indexed=True target= on_delete=
+  sent_to_records_at: DateTimeField null=True unique=False indexed=True target= on_delete=
+  sent_to_records_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  is_dispatch_confirmed: BooleanField null=False unique=False indexed=True target= on_delete=
+  qa_status: CharField null=False unique=False indexed=False target= on_delete=
+  qa_remark: TextField null=False unique=False indexed=False target= on_delete=
+  dispatched_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  dispatched_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  is_locked: BooleanField null=False unique=False indexed=True target= on_delete=
+  physically_dispatched: BooleanField null=False unique=False indexed=False target= on_delete=
+  coa_returned: BooleanField null=False unique=False indexed=True target= on_delete=
+  coa_returned_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  coa_returned_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  coa_return_reason: TextField null=False unique=False indexed=False target= on_delete=
+  production_returned: BooleanField null=False unique=False indexed=True target= on_delete=
+  production_returned_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  production_returned_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  production_return_reason: TextField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  unique_together=(('company', 'order_id'),)
+
+bmr.BMRDocumentAttachment bmr_bmrdocumentattachment backend\apps\bmr\models.py:178
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=PROTECT
+  batch_plan: ForeignKey null=False unique=False indexed=True target=batch_plans.BatchPlan on_delete=PROTECT
+  batch_number: CharField null=False unique=False indexed=True target= on_delete=
+  product_name_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  product_code_snapshot: CharField null=False unique=False indexed=False target= on_delete=
+  bmr_number: CharField null=False unique=False indexed=False target= on_delete=
+  document_name: CharField null=False unique=False indexed=False target= on_delete=
+  document_type: CharField null=False unique=False indexed=False target= on_delete=
+  file: FileField null=False unique=False indexed=False target= on_delete=
+  file_size: PositiveBigIntegerField null=False unique=False indexed=False target= on_delete=
+  mime_type: CharField null=False unique=False indexed=False target= on_delete=
+  sha256_checksum: CharField null=False unique=False indexed=True target= on_delete=
+  version: PositiveIntegerField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  remarks: TextField null=False unique=False indexed=False target= on_delete=
+  uploaded_by: ForeignKey null=False unique=False indexed=True target=users.User on_delete=PROTECT
+  uploaded_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+bmr.OrderDocumentRecord bmr_orderdocumentrecord backend\apps\bmr\models.py:241
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  order_id: CharField null=False unique=False indexed=True target= on_delete=
+  order_reference: CharField null=False unique=False indexed=True target= on_delete=
+  product_type: CharField null=False unique=False indexed=True target= on_delete=
+  batch_no: CharField null=False unique=False indexed=True target= on_delete=
+  doc_type: CharField null=False unique=False indexed=True target= on_delete=
+  sub_type: CharField null=False unique=False indexed=True target= on_delete=
+  title: CharField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=True target= on_delete=
+  data: JSONField null=False unique=False indexed=False target= on_delete=
+  file: FileField null=True unique=False indexed=False target= on_delete=
+  is_locked: BooleanField null=False unique=False indexed=True target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'order_id', 'doc_type', 'sub_type') name='unique_order_doc_type_sub_type'>
+
+bmr.OrderDispatchAuditLog bmr_orderdispatchauditlog backend\apps\bmr\models.py:294
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  order_id: CharField null=False unique=False indexed=True target= on_delete=
+  order_reference: CharField null=False unique=False indexed=True target= on_delete=
+  action: CharField null=False unique=False indexed=True target= on_delete=
+  actor: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  actor_username: CharField null=False unique=False indexed=False target= on_delete=
+  reason: TextField null=False unique=False indexed=False target= on_delete=
+  metadata: JSONField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+bmr.DispatchRecord bmr_dispatchrecord backend\apps\bmr\models.py:323
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  order_id: CharField null=False unique=False indexed=True target= on_delete=
+  order_reference: CharField null=False unique=False indexed=True target= on_delete=
+  product_name: CharField null=False unique=False indexed=False target= on_delete=
+  product_type: CharField null=False unique=False indexed=False target= on_delete=
+  batch_no: CharField null=False unique=False indexed=False target= on_delete=
+  order_date: DateField null=True unique=False indexed=False target= on_delete=
+  dispatched_at: DateTimeField null=False unique=False indexed=True target= on_delete=
+  dispatched_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  dispatched_by_username: CharField null=False unique=False indexed=False target= on_delete=
+  notes: TextField null=False unique=False indexed=False target= on_delete=
+
+suppliers.Supplier suppliers_supplier backend\apps\suppliers\models.py:8
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  code: CharField null=False unique=True indexed=False target= on_delete=
+  legal_name: CharField null=False unique=False indexed=False target= on_delete=
+  display_name: CharField null=False unique=False indexed=False target= on_delete=
+  contact_name: CharField null=False unique=False indexed=False target= on_delete=
+  email: CharField null=False unique=False indexed=False target= on_delete=
+  phone: CharField null=False unique=False indexed=False target= on_delete=
+  address_line_1: CharField null=False unique=False indexed=False target= on_delete=
+  address_line_2: CharField null=False unique=False indexed=False target= on_delete=
+  city: CharField null=False unique=False indexed=False target= on_delete=
+  state_region: CharField null=False unique=False indexed=False target= on_delete=
+  postal_code: CharField null=False unique=False indexed=False target= on_delete=
+  country_code: CharField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+users.User users_user backend\apps\users\models.py:5
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  password: CharField null=False unique=False indexed=False target= on_delete=
+  last_login: DateTimeField null=True unique=False indexed=False target= on_delete=
+  is_superuser: BooleanField null=False unique=False indexed=False target= on_delete=
+  username: CharField null=False unique=True indexed=False target= on_delete=
+  first_name: CharField null=False unique=False indexed=False target= on_delete=
+  last_name: CharField null=False unique=False indexed=False target= on_delete=
+  is_staff: BooleanField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  date_joined: DateTimeField null=False unique=False indexed=False target= on_delete=
+  email: CharField null=False unique=True indexed=False target= on_delete=
+  phone: CharField null=False unique=False indexed=False target= on_delete=
+  employee_id: CharField null=False unique=False indexed=False target= on_delete=
+  department: CharField null=False unique=False indexed=False target= on_delete=
+  designation: CharField null=False unique=False indexed=False target= on_delete=
+  joining_date: DateField null=True unique=False indexed=False target= on_delete=
+  employment_status: CharField null=False unique=False indexed=False target= on_delete=
+  shift: CharField null=False unique=False indexed=False target= on_delete=
+  common_inventory_access: BooleanField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  groups: ManyToManyField null=False unique=False indexed=False target=auth.Group on_delete=
+  user_permissions: ManyToManyField null=False unique=False indexed=False target=auth.Permission on_delete=
+
+hrms.Department hrms_department backend\apps\hrms\models.py:9
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.Designation hrms_designation backend\apps\hrms\models.py:32
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  department: ForeignKey null=True unique=False indexed=True target=hrms.Department on_delete=SET_NULL
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  level: CharField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.Shift hrms_shift backend\apps\hrms\models.py:63
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  start_time: TimeField null=False unique=False indexed=False target= on_delete=
+  end_time: TimeField null=False unique=False indexed=False target= on_delete=
+  grace_period_mins: IntegerField null=False unique=False indexed=False target= on_delete=
+  half_day_hours: DecimalField null=False unique=False indexed=False target= on_delete=
+  full_day_hours: DecimalField null=False unique=False indexed=False target= on_delete=
+  working_days: JSONField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.Holiday hrms_holiday backend\apps\hrms\models.py:91
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  date: DateField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_optional: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.LeaveType hrms_leavetype backend\apps\hrms\models.py:114
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=True unique=False indexed=True target=companies.Company on_delete=CASCADE
+  name: CharField null=False unique=False indexed=False target= on_delete=
+  code: CharField null=False unique=False indexed=False target= on_delete=
+  days_allowed: DecimalField null=False unique=False indexed=False target= on_delete=
+  is_paid: BooleanField null=False unique=False indexed=False target= on_delete=
+  is_carry_forward: BooleanField null=False unique=False indexed=False target= on_delete=
+  description: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.EmployeeProfile hrms_employeeprofile backend\apps\hrms\models.py:140
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  user: OneToOneField null=False unique=True indexed=True target=users.User on_delete=CASCADE
+  gender: CharField null=False unique=False indexed=False target= on_delete=
+  dob: DateField null=True unique=False indexed=False target= on_delete=
+  employment_type: CharField null=False unique=False indexed=False target= on_delete=
+  reporting_manager: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  shift: ForeignKey null=True unique=False indexed=True target=hrms.Shift on_delete=SET_NULL
+  department: ForeignKey null=True unique=False indexed=True target=hrms.Department on_delete=SET_NULL
+  designation: ForeignKey null=True unique=False indexed=True target=hrms.Designation on_delete=SET_NULL
+  emergency_contact_name: CharField null=False unique=False indexed=False target= on_delete=
+  emergency_contact_relation: CharField null=False unique=False indexed=False target= on_delete=
+  emergency_contact_phone: CharField null=False unique=False indexed=False target= on_delete=
+  bank_name: CharField null=False unique=False indexed=False target= on_delete=
+  bank_account_number: CharField null=False unique=False indexed=False target= on_delete=
+  bank_ifsc: CharField null=False unique=False indexed=False target= on_delete=
+  monthly_salary: DecimalField null=True unique=False indexed=False target= on_delete=
+  pan: CharField null=False unique=False indexed=False target= on_delete=
+  uan: CharField null=False unique=False indexed=False target= on_delete=
+  aadhaar: CharField null=False unique=False indexed=False target= on_delete=
+  photo_url: TextField null=False unique=False indexed=False target= on_delete=
+  documents: JSONField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.AttendanceRecord hrms_attendancerecord backend\apps\hrms\models.py:197
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=CASCADE
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=CASCADE
+  date: DateField null=False unique=False indexed=False target= on_delete=
+  check_in: DateTimeField null=True unique=False indexed=False target= on_delete=
+  check_out: DateTimeField null=True unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  working_hours: DecimalField null=False unique=False indexed=False target= on_delete=
+  shift: ForeignKey null=True unique=False indexed=True target=hrms.Shift on_delete=SET_NULL
+  notes: TextField null=False unique=False indexed=False target= on_delete=
+  is_manual: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('user', 'date') name='unique_user_attendance_date'>
+
+hrms.AttendanceRegularization hrms_attendanceregularization backend\apps\hrms\models.py:250
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=CASCADE
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=CASCADE
+  date: DateField null=False unique=False indexed=False target= on_delete=
+  check_in: TimeField null=True unique=False indexed=False target= on_delete=
+  check_out: TimeField null=True unique=False indexed=False target= on_delete=
+  reason: TextField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  actioned_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  actioned_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  rejection_reason: TextField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.LeaveRequest hrms_leaverequest backend\apps\hrms\models.py:292
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=CASCADE
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=CASCADE
+  leave_type: ForeignKey null=True unique=False indexed=True target=hrms.LeaveType on_delete=PROTECT
+  from_date: DateField null=False unique=False indexed=False target= on_delete=
+  to_date: DateField null=False unique=False indexed=False target= on_delete=
+  days: DecimalField null=False unique=False indexed=False target= on_delete=
+  reason: TextField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  actioned_by: ForeignKey null=True unique=False indexed=True target=users.User on_delete=SET_NULL
+  actioned_at: DateTimeField null=True unique=False indexed=False target= on_delete=
+  rejection_reason: TextField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.SalaryStructure hrms_salarystructure backend\apps\hrms\models.py:342
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=CASCADE
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=CASCADE
+  effective_from: DateField null=False unique=False indexed=False target= on_delete=
+  basic: DecimalField null=False unique=False indexed=False target= on_delete=
+  allowances: DecimalField null=False unique=False indexed=False target= on_delete=
+  incentives: DecimalField null=False unique=False indexed=False target= on_delete=
+  bonus: DecimalField null=False unique=False indexed=False target= on_delete=
+  other: DecimalField null=False unique=False indexed=False target= on_delete=
+  deductions: DecimalField null=False unique=False indexed=False target= on_delete=
+  pf_deduction: DecimalField null=False unique=False indexed=False target= on_delete=
+  esi_deduction: DecimalField null=False unique=False indexed=False target= on_delete=
+  tax_deduction: DecimalField null=False unique=False indexed=False target= on_delete=
+  net_salary: DecimalField null=False unique=False indexed=False target= on_delete=
+  note: TextField null=False unique=False indexed=False target= on_delete=
+  is_active: BooleanField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+
+hrms.PayrollRecord hrms_payrollrecord backend\apps\hrms\models.py:394
+  id: BigAutoField null=False unique=True indexed=False target= on_delete=
+  company: ForeignKey null=False unique=False indexed=True target=companies.Company on_delete=CASCADE
+  user: ForeignKey null=False unique=False indexed=True target=users.User on_delete=CASCADE
+  month: CharField null=False unique=False indexed=False target= on_delete=
+  basic: DecimalField null=False unique=False indexed=False target= on_delete=
+  allowances: DecimalField null=False unique=False indexed=False target= on_delete=
+  deductions: DecimalField null=False unique=False indexed=False target= on_delete=
+  gross_salary: DecimalField null=False unique=False indexed=False target= on_delete=
+  net_salary: DecimalField null=False unique=False indexed=False target= on_delete=
+  present_days: DecimalField null=False unique=False indexed=False target= on_delete=
+  absent_days: DecimalField null=False unique=False indexed=False target= on_delete=
+  paid_leave_days: DecimalField null=False unique=False indexed=False target= on_delete=
+  unpaid_leave_days: DecimalField null=False unique=False indexed=False target= on_delete=
+  total_working_days: DecimalField null=False unique=False indexed=False target= on_delete=
+  status: CharField null=False unique=False indexed=False target= on_delete=
+  payment_date: DateField null=True unique=False indexed=False target= on_delete=
+  payment_mode: CharField null=False unique=False indexed=False target= on_delete=
+  reference_number: CharField null=False unique=False indexed=False target= on_delete=
+  notes: TextField null=False unique=False indexed=False target= on_delete=
+  created_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  updated_at: DateTimeField null=False unique=False indexed=False target= on_delete=
+  <UniqueConstraint: fields=('company', 'user', 'month') name='unique_company_user_payroll_month'>

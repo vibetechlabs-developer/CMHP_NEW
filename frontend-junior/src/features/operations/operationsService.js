@@ -18,7 +18,6 @@ import {
   setOrderStatus,
 
   addBatch,
-  startProductionBatchFromOrder,
   editBatch,
 
   consumeBatchMaterial as consumeBatchMaterialAction,
@@ -1043,21 +1042,5 @@ export const operationsService = {
 
   },
 
-  produceBatchFromOrder: (payload) => {
-    store.dispatch(startProductionBatchFromOrder(payload))
-    recordAudit({
-      action: 'production/batchCreatedFromOrder',
-      entityType: 'Batch',
-      entityId: payload.batchNumber,
-      payload: {
-        orderId: payload.orderId,
-        orderNumber: payload.orderNumber,
-        productName: payload.productName,
-        plannedQuantity: payload.plannedQuantity,
-        materialsIssued: payload.materialsToIssue?.length || 0,
-      },
-    })
-    return delay(null)
-  },
 
 }

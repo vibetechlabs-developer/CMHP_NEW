@@ -943,108 +943,6 @@ const erpSlice = createSlice({
       }
     },
 
-    startProductionBatchFromOrder: (state, action) => {
-      const {
-        orderId,
-        orderNumber,
-        batchNumber,
-        productId,
-        productCode,
-        productName,
-        plannedQuantity,
-        company,
-        companyKey,
-        materialsToIssue,
-      } = action.payload
-
-      if (!state.stockLedgerEntries) state.stockLedgerEntries = []
-
-      // 1. Issue each raw material to OUTWARD ledger
-      if (Array.isArray(materialsToIssue)) {
-        materialsToIssue.forEach((mat) => {
-          const qty = Number(mat.issuedQuantity || mat.requiredAmount) || 0
-          const entry = {
-            id: nextId(),
-            item_id: mat.id || mat.itemId,
-            item_code: mat.code || mat.itemCode,
-            item_name: mat.name || mat.itemName,
-            type: 'OUTWARD',
-            financial_year: '2026-27',
-            date: nowIso().slice(0, 10),
-            batch_no: batchNumber,
-            name_of_product: productName,
-            issued_quantity: qty,
-            remark: mat.remark || `${qty} KG (${Math.ceil(qty / 25)} Bag)`,
-            created_at: nowIso(),
-            reversed: false,
-          }
-          state.stockLedgerEntries.push(entry)
-
-          // Deduct from common raw materials
-          const rm = (state.commonRawMaterials || []).find(
-            (m) => String(m.id) === String(entry.item_id) || String(m.code) === String(entry.item_code)
-          )
-          if (rm) {
-            rm.current_stock = Math.max(0, (Number(rm.current_stock) || 0) - qty)
-          }
-        })
-      }
-
-      // 2. Create batch
-      const batchPayload = {
-        id: nextId(),
-        number: batchNumber,
-        company: Number(company) || (companyKey === 'tej' ? 2 : 1),
-        companyId: companyKey || (Number(company) === 2 ? 'tej' : 'cmhp'),
-        order: Number(orderId) || null,
-        product: Number(productId) || null,
-        product_name: productName,
-        product_code: productCode,
-        planned_quantity: Number(plannedQuantity) || 0,
-        status: 'IN_PRODUCTION',
-        qc_status: 'PENDING',
-        qa_status: 'PENDING',
-        created_at: nowIso(),
-        material_consumption: (materialsToIssue || []).map((m) => ({
-          item: m.id || m.itemId,
-          item_code: m.code || m.itemCode,
-          item_name: m.name || m.itemName,
-          quantity: Number(m.issuedQuantity || m.requiredAmount) || 0,
-          issued_at: nowIso(),
-        })),
-      }
-      addCompanyEntity(state, 'batches', batchPayload)
-
-      // 3. Update Order status
-      patchCompanyEntity(state, 'orders', orderId, {
-        status: 'IN_PRODUCTION',
-        batch_no: batchNumber,
-        qc_status: 'PENDING',
-      })
-
-      // 4. Create QC inspection record
-      const qcPayload = {
-        id: nextId(),
-        number: `QC-${batchNumber}`,
-        order_id: Number(orderId),
-        order_number: orderNumber,
-        batch_id: batchPayload.id,
-        batch_number: batchNumber,
-        company: Number(company) || 1,
-        companyId: companyKey || 'cmhp',
-        product_name: productName,
-        ordered_qty: Number(plannedQuantity) || 0,
-        inspected_qty: Number(plannedQuantity) || 0,
-        accepted_qty: Number(plannedQuantity) || 0,
-        rejected_qty: 0,
-        status: 'PENDING',
-        created_at: nowIso(),
-        inspection_date: nowIso().slice(0, 10),
-        remarks: 'Auto-routed from production batch formulation',
-      }
-      addCompanyEntity(state, 'qcRecords', qcPayload)
-    },
-
     setOpeningStockRecord: (state, action) => {
       if (!state.stockLedgerEntries) state.stockLedgerEntries = []
       const { item_id, item_code, item_name, financial_year, quantity, no_of_containers, date } = action.payload
@@ -3769,7 +3667,6 @@ export const {
 
   addBatch,
 
-  startProductionBatchFromOrder,
 
   editBatch,
 
