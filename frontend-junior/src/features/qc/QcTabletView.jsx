@@ -8,6 +8,7 @@ import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import { getCompanyBranding, isTejBiocare } from '../../utils/companyBranding.js'
 import { QcAutoCell, QcDateField } from './qcSharedComponents'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import usePageAccess from '../../hooks/usePageAccess'
 import './QcViewPage.css'
 import './QcTabletView.css'
 
@@ -42,6 +43,8 @@ export default function QcTabletView({
   const storageKey = propStorageKey || String(orderId)
   const navigate = useNavigate()
   const dispatch = useDispatch()
+  const { canEdit } = usePageAccess()
+  const canEditQc = canEdit('quality_control')
 
   const compKey = useSelector(selectActiveCompanyKey)
   const reduxOrders = useSelector((state) => [
@@ -184,7 +187,7 @@ export default function QcTabletView({
   }
 
   const handleSaveDraft = useCallback(() => {
-    if (!orderId) return
+    if (!orderId || !canEditQc) return
     setSaving(true)
     dispatch(
       saveOrderQc({
@@ -198,7 +201,7 @@ export default function QcTabletView({
   }, [dispatch, storageKey, orderId, data])
 
   const handlePrintFull = useCallback(() => {
-    if (orderId) {
+    if (orderId && canEditQc) {
       dispatch(saveOrderQc({ orderId: storageKey, qcData: data }))
     }
     setPrintCurrentOnly(false)
@@ -208,7 +211,7 @@ export default function QcTabletView({
   }, [dispatch, storageKey, orderId, data])
 
   const handlePrintCurrent = useCallback(() => {
-    if (orderId) {
+    if (orderId && canEditQc) {
       dispatch(saveOrderQc({ orderId: storageKey, qcData: data }))
     }
     setPrintCurrentOnly(true)
@@ -226,7 +229,7 @@ export default function QcTabletView({
   }
 
   const handleSaveAndNext = () => {
-    handleSaveDraft()
+    if (canEditQc) handleSaveDraft()
     if (activePage < 2) {
       setActivePage((prev) => prev + 1)
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -690,14 +693,16 @@ export default function QcTabletView({
         </div>
 
         <div className="qc-topbar-right">
-          <button
-            type="button"
-            className="qc-btn-secondary"
-            disabled={saving}
-            onClick={handleSaveDraft}
-          >
-            {saving ? 'Saving...' : '💾 Save Draft'}
-          </button>
+          {canEditQc && (
+            <button
+              type="button"
+              className="qc-btn-secondary"
+              disabled={saving}
+              onClick={handleSaveDraft}
+            >
+              {saving ? 'Saving...' : '💾 Save Draft'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -782,13 +787,15 @@ export default function QcTabletView({
               Page {activePage} of 2 — {activePage === 1 ? 'Parameters & Content' : 'Remarks & Sign-off'}
             </span>
 
-            <button
-              type="button"
-              className="qc-nav-btn qc-nav-btn-next"
-              onClick={handleSaveAndNext}
-            >
-              {activePage === 2 ? 'Save & Finish ✓' : 'Save & Next Page →'}
-            </button>
+            {(canEditQc || activePage < 2) && (
+              <button
+                type="button"
+                className="qc-nav-btn qc-nav-btn-next"
+                onClick={handleSaveAndNext}
+              >
+                {activePage === 2 ? 'Save & Finish ✓' : canEditQc ? 'Save & Next Page →' : 'Next Page →'}
+              </button>
+            )}
           </div>
         </main>
       </div>

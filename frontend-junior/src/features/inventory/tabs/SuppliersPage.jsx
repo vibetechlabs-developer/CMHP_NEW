@@ -1,14 +1,15 @@
 // Supplier Management — shared directory, not company-scoped.
 // Full CRUD: list, create, edit (PATCH), activate, deactivate.
 // Requires superuser (IsActiveSuperuser on backend).
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 
 import Alert from '../../../components/Alert'
 import Button from '../../../components/Button'
 import Spinner from '../../../components/Spinner'
 import { useConfirmDialog } from '../../inventory/components/ConfirmDialog'
 import { getErrorMessage } from '../../../utils/errors'
-import useAuth from '../../../hooks/useAuth'
+import { AuthContext } from '../../../context/AuthContext'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import {
   listSuppliers,
   getSupplier,
@@ -24,6 +25,9 @@ const DEFAULT_PAGE_SIZE = 10
 const PAGE_SIZE_OPTIONS = [10, 25, 50]
 
 export default function SuppliersPage() {
+  const { user } = useContext(AuthContext) || {}
+  const { canEdit } = usePageAccess()
+  const canManage = Boolean(canEdit('materials_suppliers') || user?.capabilities?.can_manage_material_catalog === true)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
@@ -121,10 +125,14 @@ export default function SuppliersPage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{ flex: 1 }} />
-          <button type="button" className="so-btn-import-csv" onClick={() => setImportOpen(true)}>
-            📥 Import CSV
-          </button>
-          <Button type="button" variant="primary" onClick={() => setEditing({ mode: 'create' })}>+ Add Supplier</Button>
+          {canManage && (
+            <>
+              <button type="button" className="so-btn-import-csv" onClick={() => setImportOpen(true)}>
+                📥 Import CSV
+              </button>
+              <Button type="button" variant="primary" onClick={() => setEditing({ mode: 'create' })}>+ Add Supplier</Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -165,7 +173,7 @@ export default function SuppliersPage() {
         <div className="ci-empty-card">
           <div className="ci-empty-icon">🔍</div>
           <div className="ci-empty-title">No suppliers {hasActiveFilters ? 'match your filters' : 'yet'}</div>
-          {!hasActiveFilters && (
+          {!hasActiveFilters && canManage && (
             <p className="ci-empty-desc">Click "+ Add Supplier" to register your first supplier.</p>
           )}
           {hasActiveFilters && <Button type="button" variant="secondary" onClick={() => { setSearch(''); setStatus(''); setPage(1) }}>Clear filters</Button>}
@@ -203,25 +211,29 @@ export default function SuppliersPage() {
                       </span>
                     </td>
                     <td>
-                      <div className="ci-row-actions">
-                        <button type="button" className="table-edit" onClick={() => setEditing({ mode: 'edit', supplierId: supplier.id })}>Edit</button>
-                        <button
-                          type="button"
-                          className="ci-row-btn"
-                          onClick={() => handleToggleActive(supplier)}
-                          disabled={busyId === supplier.id}
-                        >
-                          {supplier.is_active ? 'Deactivate' : 'Activate'}
-                        </button>
-                        <button
-                          type="button"
-                          className="table-delete"
-                          onClick={() => handleDelete(supplier)}
-                          disabled={busyId === supplier.id}
-                        >
-                          Delete
-                        </button>
-                      </div>
+                      {canManage ? (
+                        <div className="ci-row-actions">
+                          <button type="button" className="table-edit" onClick={() => setEditing({ mode: 'edit', supplierId: supplier.id })}>Edit</button>
+                          <button
+                            type="button"
+                            className="ci-row-btn"
+                            onClick={() => handleToggleActive(supplier)}
+                            disabled={busyId === supplier.id}
+                          >
+                            {supplier.is_active ? 'Deactivate' : 'Activate'}
+                          </button>
+                          <button
+                            type="button"
+                            className="table-delete"
+                            onClick={() => handleDelete(supplier)}
+                            disabled={busyId === supplier.id}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      ) : (
+                        <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -300,7 +312,7 @@ const EMPTY_FORM = {
 
 function SupplierFormModal({ supplierId, onClose, onSaved }) {
   const isEditMode = Boolean(supplierId)
-  const { user } = useAuth()
+  const { user } = useContext(AuthContext) || {}
   const isSuperuser = Boolean(user?.is_superuser)
   const [form, setForm] = useState({ ...EMPTY_FORM })
   const [loadingData, setLoadingData] = useState(isEditMode)

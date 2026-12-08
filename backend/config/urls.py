@@ -1,8 +1,12 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.permissions.views import MePageAccessView, PageAccessRegistryView
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/v1/page-access/registry/", PageAccessRegistryView.as_view(), name="page-access-registry"),
+    path("api/v1/me/page-access/", MePageAccessView.as_view(), name="me-page-access"),
     path("api/v1/", include("apps.common.urls")),
     path("api/v1/", include("apps.catalog.urls")),
     path("api/v1/", include("apps.receiving.container_type_urls")),

@@ -17,6 +17,7 @@ import StatusPill from '../../components/StatusPill'
 import { getErrorMessage } from '../../utils/errors'
 import { getCurrentWorkspaceObject } from '../../utils/workspace'
 import useAuth from '../../hooks/useAuth'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import BulkReleaseSlipEditor from './BulkReleaseSlipEditor'
 import TestRequestSlipEditor from './TestRequestSlipEditor'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
@@ -101,6 +102,8 @@ function movementToRecord(movement, storeId, overlay = {}) {
 /* ─── Component ─── */
 export default function MaterialQC() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
+  const canEditQc = canEdit('quality_control')
   const workspace = getCurrentWorkspaceObject(user)
   const companyName = workspace?.shortName || workspace?.name || 'Company'
   const { companyId } = useSelectedCompany()
@@ -767,27 +770,29 @@ export default function MaterialQC() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {!orderReadOnly ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleMarkComplete(activeOrder)}
-                      title="Mark this order's QC slip as completed"
-                    >
-                      ✓ Mark as Complete
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleReturnToPending(activeOrder)}
-                      title="Return back to Pending status to edit"
-                    >
-                      ↩ Return to Pending
-                    </Button>
-                  )}
-                </div>
+                {canEditQc && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {!orderReadOnly ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleMarkComplete(activeOrder)}
+                        title="Mark this order's QC slip as completed"
+                      >
+                        ✓ Mark as Complete
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleReturnToPending(activeOrder)}
+                        title="Return back to Pending status to edit"
+                      >
+                        ↩ Return to Pending
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {orderReadOnly && (
@@ -873,27 +878,29 @@ export default function MaterialQC() {
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {!orderReadOnly ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleMarkComplete(activeOrder)}
-                      title="Mark this order's QC slip as completed"
-                    >
-                      ✓ Mark as Complete
-                    </Button>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleReturnToPending(activeOrder)}
-                      title="Return back to Pending status to edit"
-                    >
-                      ↩ Return to Pending
-                    </Button>
-                  )}
-                </div>
+                {canEditQc && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    {!orderReadOnly ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleMarkComplete(activeOrder)}
+                        title="Mark this order's QC slip as completed"
+                      >
+                        ✓ Mark as Complete
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => handleReturnToPending(activeOrder)}
+                        title="Return back to Pending status to edit"
+                      >
+                        ↩ Return to Pending
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {orderReadOnly && (
@@ -999,9 +1006,15 @@ export default function MaterialQC() {
                     </td>
                     <td>
                       <div className="material-qc-actions">
-                        <Button size="xs" variant={rec.status === 'PENDING' ? 'primary' : 'secondary'} onClick={() => openQcModal(rec)}>
-                          {rec.status === 'PENDING' ? 'QC Check' : 'Review QC'}
-                        </Button>
+                        {canEditQc ? (
+                          <Button size="xs" variant={rec.status === 'PENDING' ? 'primary' : 'secondary'} onClick={() => openQcModal(rec)}>
+                            {rec.status === 'PENDING' ? 'QC Check' : 'Review QC'}
+                          </Button>
+                        ) : (
+                          <Button size="xs" variant="secondary" onClick={() => openQcModal(rec)}>
+                            View QC
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1122,23 +1135,25 @@ export default function MaterialQC() {
 
             {error && <Alert type="error">{error}</Alert>}
             {/* Action Buttons */}
-            <div style={{ display: 'flex', gap: 10, marginTop: 20, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <Button variant="secondary" onClick={saveDraft} disabled={busy}>💾 Save Draft</Button>
-              <Button
-                variant="danger"
-                onClick={() => saveDecision('REJECTED')}
-                disabled={busy}
-              >
-                ❌ Reject
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => saveDecision('APPROVED')}
-                disabled={busy}
-              >
-                ✅ Approve &amp; Release to Store
-              </Button>
-            </div>
+            {canEditQc && (
+              <div style={{ display: 'flex', gap: 10, marginTop: 20, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <Button variant="secondary" onClick={saveDraft} disabled={busy}>💾 Save Draft</Button>
+                <Button
+                  variant="danger"
+                  onClick={() => saveDecision('REJECTED')}
+                  disabled={busy}
+                >
+                  ❌ Reject
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => saveDecision('APPROVED')}
+                  disabled={busy}
+                >
+                  ✅ Approve &amp; Release to Store
+                </Button>
+              </div>
+            )}
           </div>
         </Modal>
       )}

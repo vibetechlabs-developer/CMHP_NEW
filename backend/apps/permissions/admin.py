@@ -8,6 +8,7 @@ from apps.permissions.models import (
     PermissionDefinition,
     StoreRole,
     StoreRoleAssignment,
+    UserPageAccess,
 )
 
 
@@ -164,3 +165,11 @@ class MembershipRoleAdmin(SuperuserOnlyAdminMixin, admin.ModelAdmin):
     @admin.action(description="Reactivate selected role assignments")
     def reactivate_selected(self, request, queryset):
         self.reactivate_queryset(request, queryset)
+
+
+@admin.register(UserPageAccess)
+class UserPageAccessAdmin(ReadOnlySuperuserAdminMixin, admin.ModelAdmin):
+    list_display = ("user", "page_key", "can_view", "can_edit", "updated_by", "updated_at")
+    list_filter = ("page_key", "can_view", "can_edit")
+    search_fields = ("user__username", "user__email", "page_key")
+    readonly_fields = ("updated_at",)

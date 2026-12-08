@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -12,11 +13,7 @@ import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import { hrService } from './hrService'
 import { currentMonthStr } from './hrUtils'
-import {
-  allowedCompanyIds,
-  canApproveLeave,
-  canManageMasters,
-} from './permissions'
+import { allowedCompanyIds } from './permissions'
 import { logAudit } from '../../utils/audit'
 
 import '../companies/Companies.css'
@@ -86,11 +83,12 @@ function calculateWorkingLeaveDays(from, to, isHalfDay, holidays = [], sandwichR
 
 export default function Leave() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canApprove = canApproveLeave(user)
-  const canManage = canManageMasters(user)
+  const canApprove = canEdit('leave')
+  const canManage = canEdit('leave')
   const myCompany = Number(activeCompanyId) || user?.profile?.primary_company
 
   const [leaveTypes, setLeaveTypes] = useState([])

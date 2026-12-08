@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import { getErrorMessage } from '../../utils/errors'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
 import PageHeader from '../../components/PageHeader'
@@ -16,6 +17,7 @@ import './Hrms.css'
 
 export default function HrDashboard() {
   const { user } = useAuth()
+  const { canView, canEdit } = usePageAccess()
   const navigate = useNavigate()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
@@ -24,14 +26,7 @@ export default function HrDashboard() {
   const [loading, setLoading] = useState(true)
 
   const scopedCompanies = allowedCompanyIds(user)
-
-  const role = String(user?.profile?.role || user?.role || '').toUpperCase()
-  const isAdminOrHr =
-    Boolean(user?.is_superuser) ||
-    role === 'SUPER_ADMIN' ||
-    role === 'HR_ADMINISTRATOR' ||
-    role === 'HR_MANAGER' ||
-    role === 'MANAGEMENT'
+  const isAdminOrHr = canEdit('hr_dashboard') || canEdit('employees') || canEdit('payroll')
 
   const activeCompId = Number(activeCompanyId) || 2
   const isCompanyB = activeCompId === 3
@@ -129,14 +124,22 @@ export default function HrDashboard() {
         title="Human Resources Command Center"
         subtitle={`Workforce headcount, attendance monitoring, leave distribution and statutory payroll for ${companyName}.`}
         pill={`${companyName} Scope`}
-        primaryAction={{
-          label: '+ Add Employee',
-          onClick: () => navigate('/hrms/employees'),
-        }}
-        secondaryAction={{
-          label: 'Apply Leave',
-          onClick: () => navigate('/hrms/leave'),
-        }}
+        primaryAction={
+          canEdit('employees')
+            ? {
+                label: '+ Add Employee',
+                onClick: () => navigate('/hrms/employees'),
+              }
+            : undefined
+        }
+        secondaryAction={
+          canView('leave')
+            ? {
+                label: 'Apply Leave',
+                onClick: () => navigate('/hrms/leave'),
+              }
+            : undefined
+        }
       />
 
       {error && (
@@ -421,9 +424,11 @@ export default function HrDashboard() {
                     <h3 className="hr-card-title">Upcoming Holidays</h3>
                     <p className="hr-card-sub">Next statutory &amp; festival breaks</p>
                   </div>
-                  <Link to="/hrms/holidays" style={{ fontSize: 12, fontWeight: 700, color: '#0284c7', textDecoration: 'none' }}>
-                    View Calendar →
-                  </Link>
+                  {canView('holidays_shifts') && (
+                    <Link to="/hrms/holidays" style={{ fontSize: 12, fontWeight: 700, color: '#0284c7', textDecoration: 'none' }}>
+                      View Calendar →
+                    </Link>
+                  )}
                 </div>
 
                 {upcomingHolidays.length > 0 ? (

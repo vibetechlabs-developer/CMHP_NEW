@@ -11,6 +11,7 @@ import { DOSAGE_FORMS } from '../../constants/dosageForms'
 import { selectDosageForms, addInvoice, saveOrderInvoice, editOrder } from '../../store/erpSlice'
 import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/companySelectors'
 import api from '../../api/axios'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import { generateInvoiceNumber } from '../invoice/invoiceService'
 import { customerGstin, deriveStateCode } from '../invoice/invoiceGstin'
 import './Production.css'
@@ -33,6 +34,9 @@ function statusTone(status) {
 
 export default function Production() {
   const navigate = useNavigate()
+  const { canView, canEdit } = usePageAccess()
+  const canEditProduction = canEdit('production')
+  const canViewInvoices = canView('invoices')
   const reduxDosageForms = useSelector(selectDosageForms)
   const dosageForms = reduxDosageForms && reduxDosageForms.length ? reduxDosageForms : DOSAGE_FORMS
   const compKey = useSelector(selectActiveCompanyKey)
@@ -739,14 +743,16 @@ export default function Production() {
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${bmrStatus === 'YES' ? 'active-yes' : ''}`}
-                            onClick={() => handleUpdate(order.id, { bmr_status: 'YES' })}
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleUpdate(order.id, { bmr_status: 'YES' })}
                           >
                             Yes
                           </button>
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${bmrStatus === 'NO' ? 'active-no' : ''}`}
-                            onClick={() => handleUpdate(order.id, { bmr_status: 'NO' })}
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleUpdate(order.id, { bmr_status: 'NO' })}
                           >
                             No
                           </button>
@@ -758,7 +764,8 @@ export default function Production() {
                         <select
                           className="prod-table-select"
                           value={prodStatus}
-                          onChange={(e) => handleUpdate(order.id, { production_status: e.target.value })}
+                          disabled={!canEditProduction}
+                          onChange={(e) => canEditProduction && handleUpdate(order.id, { production_status: e.target.value })}
                         >
                           <option value="In Planning">In Planning</option>
                           <option value="In Process">In Process</option>
@@ -771,10 +778,12 @@ export default function Production() {
                         <input
                           type="text"
                           className="prod-table-input"
-                          placeholder="Type remark..."
+                          placeholder={canEditProduction ? 'Type remark...' : '—'}
                           defaultValue={order.production_remark || ''}
+                          readOnly={!canEditProduction}
+                          disabled={!canEditProduction}
                           onBlur={(e) => {
-                            if (e.target.value !== (order.production_remark || '')) {
+                            if (canEditProduction && e.target.value !== (order.production_remark || '')) {
                               handleUpdate(order.id, { remark: e.target.value })
                             }
                           }}
@@ -825,7 +834,8 @@ export default function Production() {
                         <select
                           className="prod-table-select"
                           value={pkgStatus}
-                          onChange={(e) => handleUpdate(order.id, { packaging_status: e.target.value })}
+                          disabled={!canEditProduction}
+                          onChange={(e) => canEditProduction && handleUpdate(order.id, { packaging_status: e.target.value })}
                         >
                           <option value="Pending">Pending</option>
                           <option value="In Process">In Process</option>
@@ -839,15 +849,17 @@ export default function Production() {
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${dispatchStatus === 'YES' ? 'active-yes' : ''}`}
-                            onClick={() => handleOpenDispatchModal(order)}
-                            title="Click to dispatch order"
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleOpenDispatchModal(order)}
+                            title={canEditProduction ? 'Click to dispatch order' : 'View only'}
                           >
                             Yes
                           </button>
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${dispatchStatus === 'NO' ? 'active-no' : ''}`}
-                            onClick={() => handleUpdate(order.id, { dispatch: 'NO' })}
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleUpdate(order.id, { dispatch: 'NO' })}
                           >
                             No
                           </button>
@@ -856,7 +868,7 @@ export default function Production() {
 
                       {/* 13. Invoice (Enabled only when Prod=Completed, Pkg=Completed, BMR=Yes) */}
                       <td>
-                        {(() => {
+                        {canViewInvoices ? (() => {
                           const isProdDone = (prodStatus || '').toLowerCase() === 'completed'
                           const isPkgDone = (pkgStatus || '').toLowerCase() === 'completed'
                           const isBmrDone = (bmrStatus || '').toUpperCase() === 'YES'
@@ -885,7 +897,7 @@ export default function Production() {
                               🧾 Invoice
                             </button>
                           )
-                        })()}
+                        })() : <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>}
                       </td>
 
                       {/* 14. Actions: BMR + Brown Dispatch Button */}
@@ -898,32 +910,34 @@ export default function Production() {
                           >
                             📄 BMR
                           </button>
-                          <button
-                            type="button"
-                            className="prod-action-btn-records"
-                            style={{
-                              backgroundColor: '#78350f',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '6px',
-                              padding: '5px 12px',
-                              fontWeight: 700,
-                              fontSize: '12px',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                              transition: 'all 0.15s ease',
-                              whiteSpace: 'nowrap',
-                            }}
-                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#92400e')}
-                            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#78350f')}
-                            onClick={() => handleOpenDispatchModal(order)}
-                            title="Send this order to Records"
-                          >
-                            📋 Records
-                          </button>
+                          {canEditProduction && (
+                            <button
+                              type="button"
+                              className="prod-action-btn-records"
+                              style={{
+                                backgroundColor: '#78350f',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '5px 12px',
+                                fontWeight: 700,
+                                fontSize: '12px',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
+                                transition: 'all 0.15s ease',
+                                whiteSpace: 'nowrap',
+                              }}
+                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#92400e')}
+                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#78350f')}
+                              onClick={() => handleOpenDispatchModal(order)}
+                              title="Send this order to Records"
+                            >
+                              📋 Records
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

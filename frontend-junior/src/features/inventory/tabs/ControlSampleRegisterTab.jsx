@@ -6,6 +6,7 @@ import StatusPill from '../../../components/StatusPill'
 import Modal from '../components/Modal'
 import { getErrorMessage } from '../../../utils/errors'
 import useSelectedCompany from '../../../hooks/useSelectedCompany'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import { controlSamplesService } from '../controlSamplesService'
 import './CommonInventory.css'
 import './ControlSampleRegisterTab.css'
@@ -36,6 +37,8 @@ function SampleStatus({ status }) {
 
 export default function ControlSampleRegisterTab() {
   const { state: handoff } = useLocation()
+  const { canEdit } = usePageAccess()
+  const canEditSamples = canEdit('control_samples')
   const { companies, companiesReady, companiesError, companyId, realCompanyId, setCompanyId } = useSelectedCompany()
   const activeCompanyId = companyId || realCompanyId
   const handoffApplied = useRef(false)
@@ -216,7 +219,7 @@ export default function ControlSampleRegisterTab() {
         </div>
         <div className="control-samples-actions">
           <Button size="sm" variant="secondary" onClick={fetchSamples} disabled={loading || !activeCompanyId}>Refresh</Button>
-          {!pending && <Button size="sm" variant="secondary" onClick={() => openLog()} disabled={!companiesReady || !activeCompanyId}>Log unlinked sample</Button>}
+          {canEditSamples && !pending && <Button size="sm" variant="secondary" onClick={() => openLog()} disabled={!companiesReady || !activeCompanyId}>Log unlinked sample</Button>}
         </div>
       </div>
 
@@ -312,7 +315,7 @@ export default function ControlSampleRegisterTab() {
                   <td><strong>{batch.batchNo}</strong></td>
                   <td>{batch.productName}<small>{[batch.productCode, batch.packSize].filter(Boolean).join(' · ')}</small></td>
                   <td>{batch.orderNumber}</td>
-                  <td><Button size="sm" disabled={saving || (logOpen && selectedBatch?.id === batch.id)} onClick={() => openLog(batch)}>{logOpen && selectedBatch?.id === batch.id ? 'Selected' : 'Record sample'}</Button></td>
+                  <td>{canEditSamples ? <Button size="sm" disabled={saving || (logOpen && selectedBatch?.id === batch.id)} onClick={() => openLog(batch)}>{logOpen && selectedBatch?.id === batch.id ? 'Selected' : 'Record sample'}</Button> : <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -330,15 +333,11 @@ export default function ControlSampleRegisterTab() {
                     <td><SampleStatus status={sample.status} /></td>
                     <td><div className="control-samples-actions">
                       <Button size="sm" variant="secondary" onClick={() => setDetails(sample)}>View</Button>
-                      {sample.status !== 'DISPOSED' && (
-                        <Button size="sm" variant="secondary" onClick={() => {
-                          setFormError('')
-                          setEditingSample(sample)
-                        }}>Edit</Button>
-                      )}
-                      {sample.status === 'DUE_DISPOSAL' && (
-                        <Button size="sm" variant="danger" onClick={() => openDisposal(sample)}>Discard</Button>
-                      )}
+                      {canEditSamples && sample.status !== 'DISPOSED' && <>
+                        <Button size="sm" variant="secondary" onClick={() => openSampleChange('edit', sample)}>Edit</Button>
+                        <Button size="sm" variant="secondary" onClick={() => openDisposal(sample)}>Record disposal</Button>
+                        <Button size="sm" variant="danger" onClick={() => openSampleChange('delete', sample)}>Delete</Button>
+                      </>}
                     </div></td>
                   </tr>
                 ))}

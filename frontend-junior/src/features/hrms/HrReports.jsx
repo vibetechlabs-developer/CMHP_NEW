@@ -9,7 +9,7 @@ import { getErrorMessage } from '../../utils/errors'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import { hrService } from './hrService'
-import { allowedCompanyIds, canViewHrReports } from './permissions'
+import { allowedCompanyIds } from './permissions'
 import {
   currentMonth,
   downloadCsv,
@@ -107,7 +107,6 @@ export default function HrReports() {
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canView = canViewHrReports(user)
 
   const year = new Date().getFullYear()
 
@@ -860,18 +859,6 @@ export default function HrReports() {
       `hr-${report.toLowerCase()}-${suffix}.csv`,
       view.columns,
       view.rows
-    )
-  }
-
-
-  if (!canView) {
-    return (
-      <div className="hr-page">
-        <section className="company-panel company-no-access">
-          <h1>HR Reports</h1>
-          <p>Your current role does not have access to HR reports.</p>
-        </section>
-      </div>
     )
   }
 

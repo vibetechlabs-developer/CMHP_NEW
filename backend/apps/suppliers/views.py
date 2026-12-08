@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
-from apps.common.permissions import IsActiveSuperuser
+from apps.common.permissions import CanManageMaterialsSuppliers, CanViewMaterialsSuppliers
 from apps.common.validation import parse_strict_bool
 from apps.suppliers.models import Supplier
 from apps.suppliers.serializers import (
@@ -33,15 +33,15 @@ def _duplicate_supplier_code_error():
 
 @method_decorator(never_cache, name="dispatch")
 class SupplierListCreateView(generics.ListCreateAPIView):
-    """Active-superuser-only, both directions - unlike the shared catalog
-    (Task 07B), there is no store-permission read exception here: every
-    supplier endpoint requires IsActiveSuperuser (see backend-decisions.md,
-    Task 08A, for why this task does not reuse or extend
-    shared_catalog.view).
+    """GET: active superuser OR configured user with View access on
+    materials_suppliers / purchasing / inventory_stock.
+    POST: active superuser OR configured user with Edit access on materials_suppliers.
     """
 
-    permission_classes = [IsActiveSuperuser]
     pagination_class = BoundedPageNumberPagination
+
+    def get_permissions(self):
+        return [CanViewMaterialsSuppliers()] if self.request.method == "GET" else [CanManageMaterialsSuppliers()]
 
     def get_serializer_class(self):
         return SupplierCreateSerializer if self.request.method == "POST" else SupplierSerializer
@@ -78,7 +78,8 @@ class SupplierListCreateView(generics.ListCreateAPIView):
 
 @method_decorator(never_cache, name="dispatch")
 class SupplierDetailView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    def get_permissions(self):
+        return [CanViewMaterialsSuppliers()] if self.request.method == "GET" else [CanManageMaterialsSuppliers()]
 
     def get(self, request, supplier_id):
         supplier = get_object_or_404(Supplier, pk=supplier_id)
@@ -116,7 +117,7 @@ class SupplierDetailView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class SupplierActivateView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, supplier_id):
         supplier = get_object_or_404(Supplier, pk=supplier_id)
@@ -126,7 +127,7 @@ class SupplierActivateView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class SupplierDeactivateView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, supplier_id):
         supplier = get_object_or_404(Supplier, pk=supplier_id)

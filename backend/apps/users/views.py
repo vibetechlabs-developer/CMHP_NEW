@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.common.pagination import BoundedPageNumberPagination
-from apps.common.permissions import IsActiveSuperuser
+from apps.common.permissions import PageAccessPermission
 from apps.common.validation import parse_strict_bool
 from apps.companies.models import Company, CompanyMembership
 from apps.permissions.models import CompanyRole, MembershipRole
@@ -45,11 +45,23 @@ def _duplicate_user_error():
     )
 
 
+def _assert_non_superuser_cannot_touch_admin(actor, *, target_user=None, target_role=""):
+    """Only an active superuser may create, promote to, or modify an ADMIN/superuser account."""
+    if getattr(actor, "is_superuser", False):
+        return
+    if (target_role or "").strip().upper() == "ADMIN":
+        raise exceptions.PermissionDenied("Only Admin can assign the Admin role.")
+    if target_user is not None and target_user.is_superuser:
+        raise exceptions.PermissionDenied("Only Admin can modify a superuser account.")
+
+
 @method_decorator(never_cache, name="dispatch")
 class UserListCreateView(generics.ListCreateAPIView):
-    """List users or create an ordinary user with optional company access."""
+    """GET: paginated, searchable, filterable list. POST: create a user
+    (and seed default page access from role when provided).
+    """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
     pagination_class = BoundedPageNumberPagination
 
     def get_serializer_class(self):
@@ -98,28 +110,11 @@ class UserListCreateView(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-        company_id = data.pop("company_id", None)
-        role_ids = set(data.pop("role_ids", []))
+        _assert_non_superuser_cannot_touch_admin(
+            request.user, target_role=serializer.validated_data.get("role", "")
+        )
         try:
-            with transaction.atomic():
-                company = None
-                roles = []
-                if company_id is not None:
-                    company = Company.objects.select_for_update().filter(pk=company_id, is_active=True).first()
-                    if company is None:
-                        raise exceptions.ValidationError({"company_id": "Select an active company."})
-                    roles = list(CompanyRole.objects.select_for_update().filter(
-                        company=company, pk__in=role_ids, is_active=True,
-                    ).order_by("pk"))
-                    if len(roles) != len(role_ids):
-                        raise exceptions.ValidationError({"role_ids": "Select active roles from the chosen company."})
-
-                user = create_user(actor=request.user, **data)
-                if company is not None:
-                    membership, _ = assign_company_membership(actor=request.user, user=user, company=company)
-                    for role in roles:
-                        assign_membership_role(actor=request.user, membership=membership, role=role)
+            user = create_user(actor=request.user, **serializer.validated_data)
         except IntegrityError:
             raise _duplicate_user_error()
         return Response(UserSerializer(user).data, status=201)
@@ -127,12 +122,9 @@ class UserListCreateView(generics.ListCreateAPIView):
 
 @method_decorator(never_cache, name="dispatch")
 class UserDetailView(APIView):
-    """GET: full safe detail. PATCH: identity fields only - see
-    apps.users.serializers.UserUpdateSerializer for exactly which ones and
-    what is explicitly rejected.
-    """
+    """GET: full safe detail. PATCH: identity/work fields + role."""
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def get(self, request, user_id):
         user = get_object_or_404(User, pk=user_id)
@@ -142,6 +134,11 @@ class UserDetailView(APIView):
         user = get_object_or_404(User, pk=user_id)
         serializer = UserUpdateSerializer(user, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
+        _assert_non_superuser_cannot_touch_admin(
+            request.user,
+            target_user=user,
+            target_role=serializer.validated_data.get("role", ""),
+        )
         try:
             user = update_user(actor=request.user, user=user, data=serializer.validated_data)
         except IntegrityError:
@@ -151,15 +148,13 @@ class UserDetailView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class UserSetPasswordView(APIView):
-    """POST: superuser resets another user's password. The new password
-    goes through Django's AUTH_PASSWORD_VALIDATORS before being applied.
-    The hash is never logged or returned.
-    """
+    """POST: resets another user's password."""
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def post(self, request, user_id):
         user = get_object_or_404(User, pk=user_id)
+        _assert_non_superuser_cannot_touch_admin(request.user, target_user=user)
         new_password = request.data.get("new_password", "")
         if not new_password:
             raise exceptions.ValidationError({"new_password": "This field is required."})
@@ -177,7 +172,7 @@ class UserActivateView(APIView):
     Admin for this phase (see docs/backend-decisions.md, Task 05).
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def post(self, request, user_id):
         user = get_object_or_404(User, pk=user_id)
@@ -191,7 +186,7 @@ class UserActivateView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class UserDeactivateView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def post(self, request, user_id):
         user = get_object_or_404(User, pk=user_id)
@@ -217,7 +212,7 @@ class MembershipListCreateView(APIView):
     create-vs-reactivate-vs-no-op distinction behind the 201/200 split.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def get(self, request, user_id):
         user = get_object_or_404(User, pk=user_id)
@@ -226,6 +221,7 @@ class MembershipListCreateView(APIView):
 
     def post(self, request, user_id):
         user = get_object_or_404(User, pk=user_id)
+        _assert_non_superuser_cannot_touch_admin(request.user, target_user=user)
         serializer = MembershipCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         company = get_object_or_404(Company, pk=serializer.validated_data["company_id"])
@@ -245,10 +241,11 @@ class MembershipDeactivateView(APIView):
     revoking access is always allowed, unlike granting it.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def post(self, request, user_id, membership_id):
         user = get_object_or_404(User, pk=user_id)
+        _assert_non_superuser_cannot_touch_admin(request.user, target_user=user)
         membership = get_object_or_404(CompanyMembership, pk=membership_id, user=user)
         membership = deactivate_company_membership(actor=request.user, membership=membership)
         return Response(MembershipSerializer(membership).data)
@@ -263,7 +260,7 @@ class RoleAssignmentListCreateView(APIView):
     apps.permissions.services.assign_role() for the actual write.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def _get_membership(self, user_id, membership_id):
         user = get_object_or_404(User, pk=user_id)
@@ -276,6 +273,7 @@ class RoleAssignmentListCreateView(APIView):
 
     def post(self, request, user_id, membership_id):
         membership = self._get_membership(user_id, membership_id)
+        _assert_non_superuser_cannot_touch_admin(request.user, target_user=membership.user)
         serializer = RoleAssignmentCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         role = get_object_or_404(CompanyRole, pk=serializer.validated_data["role_id"])
@@ -303,10 +301,11 @@ class RoleAssignmentDeactivateView(APIView):
     already inactive - revoking is always allowed.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [PageAccessPermission("user_management")]
 
     def post(self, request, user_id, membership_id, assignment_id):
         user = get_object_or_404(User, pk=user_id)
+        _assert_non_superuser_cannot_touch_admin(request.user, target_user=user)
         membership = get_object_or_404(CompanyMembership, pk=membership_id, user=user)
         assignment = get_object_or_404(MembershipRole, pk=assignment_id, membership=membership)
         assignment = deactivate_membership_role(

@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
-from apps.common.permissions import IsActiveSuperuser
+from apps.common.permissions import CanManageMaterialsSuppliers
 from apps.material_imports.models import MaterialImportBatch
 from apps.material_imports.serializers import (
     MaterialImportBatchSerializer,
@@ -65,7 +65,7 @@ class MaterialImportPreviewView(APIView):
     task cannot parse at all.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request):
         upload = request.FILES.get("file")
@@ -85,7 +85,7 @@ class MaterialImportPreviewDetailView(APIView):
     `_get_owned_batch`). `?page=`/`?page_size=` over the row list.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def get(self, request, batch_id):
         batch = _get_owned_batch(request, batch_id)
@@ -101,7 +101,7 @@ class MaterialImportCommitView(APIView):
     nothing, repeat-safe commit behavior.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request):
         serializer = MaterialImportCommitSerializer(data=request.data)

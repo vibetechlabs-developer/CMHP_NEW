@@ -53,7 +53,7 @@ from apps.catalog.services import (
 )
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
-from apps.common.permissions import IsActiveSuperuser
+from apps.common.permissions import CanManageMaterialsSuppliers, IsActiveSuperuser
 from apps.common.validation import parse_int_filter, parse_strict_bool
 
 MATERIAL_RESTOCK_VIEW = "stock.view"
@@ -78,6 +78,10 @@ def _get_store_for_reorder_action(request, store_id, *required_permissions):
 
 
 def _read_write_permissions(request):
+    return [CanReadSharedCatalog()] if request.method == "GET" else [CanManageMaterialsSuppliers()]
+
+
+def _org_read_write_permissions(request):
     return [CanReadSharedCatalog()] if request.method == "GET" else [IsActiveSuperuser()]
 
 
@@ -100,7 +104,7 @@ class UnitOfMeasureListCreateView(generics.ListCreateAPIView):
     pagination_class = BoundedPageNumberPagination
 
     def get_permissions(self):
-        return _read_write_permissions(self.request)
+        return _org_read_write_permissions(self.request)
 
     def get_serializer_class(self):
         return UnitOfMeasureCreateSerializer if self.request.method == "POST" else UnitOfMeasureSerializer
@@ -133,7 +137,7 @@ class UnitOfMeasureListCreateView(generics.ListCreateAPIView):
 @method_decorator(never_cache, name="dispatch")
 class UnitOfMeasureDetailView(APIView):
     def get_permissions(self):
-        return _read_write_permissions(self.request)
+        return _org_read_write_permissions(self.request)
 
     def get(self, request, unit_id):
         unit = get_object_or_404(UnitOfMeasure, pk=unit_id)
@@ -247,7 +251,7 @@ class MaterialCategoryDetailView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class MaterialCategoryActivateView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, category_id):
         category = get_object_or_404(MaterialCategory, pk=category_id)
@@ -261,7 +265,7 @@ class MaterialCategoryDeactivateView(APIView):
     category - see apps.catalog.services.deactivate_category.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, category_id):
         category = get_object_or_404(MaterialCategory, pk=category_id)
@@ -502,7 +506,7 @@ class MaterialActivateView(APIView):
     become inactive - see apps.catalog.services.activate_material.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, material_id):
         material = get_object_or_404(Material.objects.select_related("category", "base_unit"), pk=material_id)
@@ -515,7 +519,7 @@ class MaterialActivateView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class MaterialDeactivateView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, material_id):
         material = get_object_or_404(Material, pk=material_id)
@@ -576,7 +580,7 @@ class ProductTypeListCreateView(generics.ListCreateAPIView):
     pagination_class = BoundedPageNumberPagination
 
     def get_permissions(self):
-        return _read_write_permissions(self.request)
+        return _org_read_write_permissions(self.request)
 
     def get_serializer_class(self):
         return ProductTypeWriteSerializer if self.request.method == "POST" else ProductTypeSerializer

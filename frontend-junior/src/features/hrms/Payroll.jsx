@@ -9,6 +9,9 @@ import { useSelector } from 'react-redux'
 import useAuth
   from '../../hooks/useAuth'
 
+import usePageAccess
+  from '../../hooks/usePageAccess'
+
 import Alert
   from '../../components/Alert'
 
@@ -47,7 +50,6 @@ import {
 
 import {
   allowedCompanyIds,
-  canManagePayroll,
 } from './permissions'
 
 import {
@@ -1401,10 +1403,12 @@ function PayslipDrawer({ row, month, companies, onClose, onDownload, onMarkPaid 
 
 export default function Payroll({ initialTab = 'structures' }) {
   const { user } = useAuth()
+  const { canView, canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canManage = canManagePayroll(user)
+  const canViewPayroll = canView('payroll')
+  const canManage = canEdit('payroll')
 
   const [tab, setTab] = useState(initialTab || 'structures')
   useEffect(() => {
@@ -2432,7 +2436,7 @@ export default function Payroll({ initialTab = 'structures' }) {
   }
 
 
-  if (!canManage) {
+  if (!canViewPayroll) {
     return <MySalary />
   }
 
@@ -2444,7 +2448,7 @@ export default function Payroll({ initialTab = 'structures' }) {
         title="Payroll Management"
         subtitle="Manage salary structures, process monthly salaries, configure statutory compliance, and generate payslips."
       >
-        {tab === 'structures' ? (
+        {canManage && tab === 'structures' ? (
           <Button onClick={openCreate}>+ Add Salary Structure</Button>
         ) : tab === 'payroll' ? (
           <>
@@ -2454,17 +2458,17 @@ export default function Payroll({ initialTab = 'structures' }) {
             <Button variant="secondary" onClick={exportBankTransfer} disabled={payrollRows.length === 0}>
               🏦 Bank Transfer CSV
             </Button>
-            {runStatus === 'DRAFT' && (
+            {canManage && runStatus === 'DRAFT' && (
               <Button onClick={processPayroll} disabled={payrollRows.length === 0 || payrollLoading}>
                 ⚡ Process Payroll
               </Button>
             )}
-            {runStatus === 'PROCESSED' && (
+            {canManage && runStatus === 'PROCESSED' && (
               <Button onClick={approvePayroll} disabled={payrollRows.length === 0}>
                 ✓ Approve Payroll
               </Button>
             )}
-            {runStatus === 'APPROVED' && (
+            {canManage && runStatus === 'APPROVED' && (
               <Button onClick={markAllPaid} disabled={payrollRows.length === 0}>
                 💰 Disburse & Mark Paid
               </Button>
@@ -2657,9 +2661,11 @@ export default function Payroll({ initialTab = 'structures' }) {
                 )}
               </div>
 
-              <div style={{ display: 'flex', gap: 10 }}>
-                <Button onClick={openCreate}>+ Add salary structure</Button>
-              </div>
+              {canManage && (
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <Button onClick={openCreate}>+ Add salary structure</Button>
+                </div>
+              )}
             </div>
 
             <div className="company-table-wrap">
@@ -2735,22 +2741,28 @@ export default function Payroll({ initialTab = 'structures' }) {
                           </td>
 
                           <td className="company-actions">
-                            <button
-                              type="button"
-                              className="table-edit"
-                              onClick={() => openEdit(structure)}
-                            >
-                              Edit salary
-                            </button>
+                            {canManage ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="table-edit"
+                                  onClick={() => openEdit(structure)}
+                                >
+                                  Edit salary
+                                </button>
 
-                            {!structure.virtual && (
-                              <button
-                                type="button"
-                                className="table-delete"
-                                onClick={() => remove(structure)}
-                              >
-                                Delete
-                              </button>
+                                {!structure.virtual && (
+                                  <button
+                                    type="button"
+                                    className="table-delete"
+                                    onClick={() => remove(structure)}
+                                  >
+                                    Delete
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <span style={{ fontSize: 11.5, color: '#94a3b8' }}>View only</span>
                             )}
                           </td>
                         </tr>
@@ -2782,9 +2794,11 @@ export default function Payroll({ initialTab = 'structures' }) {
                     <div>
                       📋 <strong>Draft Stage:</strong> Attendance is open for regularization and adjustments can be edited. Click <strong>Process Payroll</strong> to lock attendance and calculate final figures.
                     </div>
-                    <Button onClick={processPayroll} disabled={payrollRows.length === 0 || payrollLoading}>
-                      ⚡ Process Payroll
-                    </Button>
+                    {canManage && (
+                      <Button onClick={processPayroll} disabled={payrollRows.length === 0 || payrollLoading}>
+                        ⚡ Process Payroll
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}
@@ -2795,14 +2809,16 @@ export default function Payroll({ initialTab = 'structures' }) {
                     <div>
                       🔒 <strong>Processed Stage:</strong> Attendance records for {month} are frozen against edits. Verify figures and click <strong>Approve Payroll</strong>.
                     </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <Button variant="secondary" onClick={() => revertPayroll('DRAFT')}>
-                        ↺ Revert to Draft
-                      </Button>
-                      <Button onClick={approvePayroll} disabled={payrollRows.length === 0}>
-                        ✓ Approve Payroll
-                      </Button>
-                    </div>
+                    {canManage && (
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <Button variant="secondary" onClick={() => revertPayroll('DRAFT')}>
+                          ↺ Revert to Draft
+                        </Button>
+                        <Button onClick={approvePayroll} disabled={payrollRows.length === 0}>
+                          ✓ Approve Payroll
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -2813,14 +2829,16 @@ export default function Payroll({ initialTab = 'structures' }) {
                     <div>
                       ✅ <strong>Approved Stage:</strong> Approved by management. Upload bank transfer file to bank portal and click <strong>Disburse & Mark Paid</strong>.
                     </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <Button variant="secondary" onClick={() => revertPayroll('PROCESSED')}>
-                        ↺ Revert
-                      </Button>
-                      <Button onClick={markAllPaid} disabled={payrollRows.length === 0}>
-                        💰 Disburse & Mark Paid
-                      </Button>
-                    </div>
+                    {canManage && (
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <Button variant="secondary" onClick={() => revertPayroll('PROCESSED')}>
+                          ↺ Revert
+                        </Button>
+                        <Button onClick={markAllPaid} disabled={payrollRows.length === 0}>
+                          💰 Disburse & Mark Paid
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -3009,7 +3027,7 @@ export default function Payroll({ initialTab = 'structures' }) {
                                   e.target.blur()
                                 }
                               }}
-                              disabled={paid || runStatus !== 'DRAFT'}
+                              disabled={!canManage || paid || runStatus !== 'DRAFT'}
                               title={runStatus === 'DRAFT' ? 'Press Enter or blur to save adjustment' : 'Locked outside DRAFT stage'}
                             />
                           </td>
@@ -3034,14 +3052,16 @@ export default function Payroll({ initialTab = 'structures' }) {
                               📄 Payslip
                             </button>
 
-                            <button
-                              type="button"
-                              className="company-link"
-                              onClick={() => markPaid(row)}
-                              disabled={paid || runStatus === 'DRAFT' || runStatus === 'PAID'}
-                            >
-                              {paid ? 'Paid' : 'Pay'}
-                            </button>
+                            {canManage && (
+                              <button
+                                type="button"
+                                className="company-link"
+                                onClick={() => markPaid(row)}
+                                disabled={paid || runStatus === 'DRAFT' || runStatus === 'PAID'}
+                              >
+                                {paid ? 'Paid' : 'Pay'}
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -3277,11 +3297,13 @@ export default function Payroll({ initialTab = 'structures' }) {
                 </label>
               </div>
             </div>
-            <div style={{ marginTop: 16 }}>
-              <Button loading={savingSettings} type="submit">
-                Save Company Settings
-              </Button>
-            </div>
+            {canManage && (
+              <div style={{ marginTop: 16 }}>
+                <Button loading={savingSettings} type="submit">
+                  Save Company Settings
+                </Button>
+              </div>
+            )}
           </form>
         )}
       </section>
@@ -3301,7 +3323,7 @@ export default function Payroll({ initialTab = 'structures' }) {
               payment: selectedSlipRow.payment,
             })
           }
-          onMarkPaid={() => {
+          onMarkPaid={canManage ? () => {
             markPaid(selectedSlipRow)
             setSelectedSlipRow((prev) => ({
               ...prev,
@@ -3311,7 +3333,7 @@ export default function Payroll({ initialTab = 'structures' }) {
                 method: 'Bank Transfer',
               },
             }))
-          }}
+          } : undefined}
         />
       )}
 

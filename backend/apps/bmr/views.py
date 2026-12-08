@@ -36,7 +36,7 @@ from apps.bmr.services import create_bmr, update_bmr_line
 from apps.common.errors import translate_django_validation_error
 from apps.companies.models import Company
 from apps.companies.services import active_companies_for_user
-from apps.permissions.services import user_has_permission
+from apps.permissions.services import user_has_page_access, user_has_permission
 from apps.quality.models import BatchQualityCase, BatchQualityDecision, QcSlipRecord, COADocumentAttachment, FinishedGoodsAllocation
 from apps.formulas.models import Formula
 from apps.sales_orders.models import SalesOrder
@@ -72,6 +72,28 @@ def _get_company_for_action_any(request, company_id, *permitted_codes):
                 f"One of the following permission(s) is required: {', '.join(permitted_codes)}."
             )
     return company
+
+
+def _require_configured_page_access(user, page_keys, *, edit=False):
+    if getattr(user, "is_superuser", False):
+        return
+    if getattr(user, "page_access_configured", False):
+        if not any(user_has_page_access(user, pk, edit=edit) for pk in page_keys):
+            action = "edit" if edit else "view"
+            raise exceptions.PermissionDenied(
+                f"You do not have {action} permission for this resource."
+            )
+
+
+def _get_company_for_page_access(request, company_id, page_keys, *, edit=False, legacy_codes=()):
+    user = request.user
+    if getattr(user, "page_access_configured", False) and not getattr(user, "is_superuser", False):
+        _require_configured_page_access(user, page_keys, edit=edit)
+        company = active_companies_for_user(user).filter(pk=company_id).first()
+        if company is None:
+            raise exceptions.NotFound("Company not found.")
+        return company
+    return _get_company_for_action_any(request, company_id, *legacy_codes)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -133,9 +155,20 @@ class BMRDocumentListCreateView(APIView):
     def get(self, request, company_id=None):
         user = request.user
         if company_id:
-            company = _get_company_for_action_any(request, company_id, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                company_id,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
             qs = BMRDocument.objects.filter(company=company)
         else:
+            _require_configured_page_access(
+                user,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=False,
+            )
             user_companies = active_companies_for_user(user)
             if not user_companies.exists():
                 return Response({"found": False, "data": None, "document": None})
@@ -159,15 +192,13 @@ class BMRDocumentListCreateView(APIView):
         return Response({"found": False, "data": None, "document": None})
 
     def post(self, request, company_id=None):
+        _require_configured_page_access(request.user, ("production",), edit=True)
         payload = request.data or {}
         order_id = str(payload.get("orderId") or payload.get("order_id") or "")
         batch_no = str(payload.get("batchNo") or payload.get("batch_no") or "")
         bmr_type = str(payload.get("bmrType") or payload.get("type") or "drops").lower()
         data = payload.get("data") or {}
         is_draft = bool(payload.get("isDraft") or payload.get("is_draft", True))
-
-        if not order_id and not batch_no:
-            return Response({"error": "orderId or batchNo is required"}, status=400)
 
         cid = company_id or payload.get("companyId") or payload.get("company_id")
         if not cid:
@@ -177,7 +208,16 @@ class BMRDocumentListCreateView(APIView):
             else:
                 return Response({"error": "companyId is required for BMR document persistence"}, status=400)
 
-        company = _get_company_for_action_any(request, cid, BMR_EDIT, BMR_CREATE, BATCH_PLANS_EDIT)
+        company = _get_company_for_page_access(
+            request,
+            cid,
+            ("production",),
+            edit=True,
+            legacy_codes=(BMR_EDIT, BMR_CREATE, BATCH_PLANS_EDIT),
+        )
+
+        if not order_id and not batch_no:
+            return Response({"error": "orderId or batchNo is required"}, status=400)
 
         if order_id and ProductionOrderStatus.objects.filter(
             company=company, order_id=str(order_id), dispatch_status="YES", is_locked=True
@@ -239,9 +279,20 @@ class BMRDocumentDetailView(APIView):
     def get(self, request, order_id, company_id=None):
         user = request.user
         if company_id:
-            company = _get_company_for_action_any(request, company_id, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                company_id,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
             qs = BMRDocument.objects.filter(company=company, order_id=str(order_id))
         else:
+            _require_configured_page_access(
+                user,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=False,
+            )
             user_companies = active_companies_for_user(user)
             if not user_companies.exists():
                 return Response({"found": False, "data": None, "document": None})
@@ -280,9 +331,20 @@ class ProductionOrderStatusListCreateView(APIView):
     def get(self, request, company_id=None):
         user = request.user
         if company_id:
-            company = _get_company_for_action_any(request, company_id, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                company_id,
+                ("production", "quality_assurance", "quality_control", "records", "dispatch", "invoices"),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
             qs = ProductionOrderStatus.objects.filter(company=company)
         else:
+            _require_configured_page_access(
+                user,
+                ("production", "quality_assurance", "quality_control", "records", "dispatch", "invoices"),
+                edit=False,
+            )
             user_companies = active_companies_for_user(user)
             qs = ProductionOrderStatus.objects.filter(company__in=user_companies)
 
@@ -311,7 +373,13 @@ class ProductionOrderStatusListCreateView(APIView):
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
-        company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT)
+        company = _get_company_for_page_access(
+            request,
+            cid,
+            ("production",),
+            edit=True,
+            legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+        )
 
         with transaction.atomic():
             obj, _ = ProductionOrderStatus.objects.update_or_create(
@@ -348,9 +416,20 @@ class ProductionOrderStatusDetailView(APIView):
     def get(self, request, order_id, company_id=None):
         user = request.user
         if company_id:
-            company = _get_company_for_action_any(request, company_id, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                company_id,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
             qs = ProductionOrderStatus.objects.filter(company=company, order_id=str(order_id))
         else:
+            _require_configured_page_access(
+                user,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=False,
+            )
             user_companies = active_companies_for_user(user)
             qs = ProductionOrderStatus.objects.filter(company__in=user_companies, order_id=str(order_id))
 
@@ -370,11 +449,23 @@ class ProductionOrderStatusDetailView(APIView):
 
         cid = company_id or payload.get("company_id") or payload.get("companyId")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("production",),
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+            )
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = user_companies.first()
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    ("production",),
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+                )
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
@@ -526,12 +617,22 @@ class OrderSendToRecordsActionView(APIView):
     def post(self, request, order_id, company_id=None):
         cid = company_id or request.data.get("company_id") or request.data.get("companyId")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("production", "records"),
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+            )
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = _get_company_for_action_any(
-                    request, user_companies.first().pk, BMR_EDIT, BATCH_PLANS_EDIT,
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    ("production", "records"),
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
                 )
             else:
                 return Response({"error": "company_id is required"}, status=400)
@@ -657,11 +758,23 @@ class OrderReturnToProductionActionView(APIView):
     def post(self, request, order_id, company_id=None):
         cid = company_id or request.data.get("company_id") or request.data.get("companyId")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("records", "production"),
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+            )
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = user_companies.first()
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    ("records", "production"),
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+                )
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
@@ -732,11 +845,23 @@ class OrderBackToCoaActionView(APIView):
     def post(self, request, order_id, company_id=None):
         cid = company_id or request.data.get("company_id") or request.data.get("companyId")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("records", "quality_control", "quality_assurance"),
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+            )
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = user_companies.first()
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    ("records", "quality_control", "quality_assurance"),
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+                )
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
@@ -802,23 +927,20 @@ class RecordsOrderListView(APIView):
         user = request.user
         cid = company_id or request.query_params.get("company_id")
         if cid:
-            try:
-                company = _get_company_for_action_any(
-                    request,
-                    cid,
-                    BMR_VIEW,
-                    BATCH_PLANS_VIEW,
-                    "sales_orders.view",
-                    "batch_quality.view",
-                )
-                comp_filter = models.Q(company=company)
-            except (exceptions.NotFound, exceptions.PermissionDenied):
-                user_companies = active_companies_for_user(user)
-                if user.is_superuser and not user_companies.exists():
-                    comp_filter = models.Q()
-                else:
-                    comp_filter = models.Q(company__in=user_companies)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("records", "dispatch", "invoices"),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW, "sales_orders.view", "batch_quality.view"),
+            )
+            comp_filter = models.Q(company=company)
         else:
+            _require_configured_page_access(
+                user,
+                ("records", "dispatch", "invoices"),
+                edit=False,
+            )
             user_companies = active_companies_for_user(user)
             if user.is_superuser and not user_companies.exists():
                 comp_filter = models.Q()
@@ -1187,8 +1309,12 @@ class InvoiceHistoryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, company_id, document_id=None):
-        company = _get_company_for_action_any(
-            request, company_id, BMR_VIEW, BATCH_PLANS_VIEW, BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW
+        company = _get_company_for_page_access(
+            request,
+            company_id,
+            ("invoices",),
+            edit=False,
+            legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW, BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
         )
         documents = OrderDocumentRecord.objects.filter(company=company, doc_type=OrderDocumentRecord.DocType.INVOICE)
         if document_id is not None:
@@ -1240,14 +1366,34 @@ class OrderDocumentDetailView(APIView):
     def get(self, request, order_id, doc_type, company_id=None):
         cid = company_id or request.query_params.get("company_id")
         user = request.user
+        doc_upper = str(doc_type or "").strip().upper()
+        if doc_upper == "INVOICE":
+            page_keys = ("invoices", "records", "dispatch")
+        elif doc_upper in ("COA", "ATTACHMENT_2", "ATTACHMENT_3", "ATTACHMENT_5"):
+            page_keys = ("quality_control", "quality_assurance", "production", "records")
+        else:
+            page_keys = ("production", "quality_assurance", "quality_control", "records", "dispatch", "invoices")
+
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                page_keys,
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
         else:
             user_companies = active_companies_for_user(user)
             company = user_companies.first()
             if company is None:
                 raise exceptions.NotFound("Company not found.")
-            company = _get_company_for_action_any(request, company.pk, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                company.pk,
+                page_keys,
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
 
         str_order_id = str(order_id).strip()
         sub_type = request.query_params.get("sub_type", "").strip()
@@ -1455,18 +1601,37 @@ class OrderDocumentSaveView(APIView):
 
     def post(self, request, order_id, company_id=None):
         payload = request.data or {}
+        str_order_id = str(order_id).strip()
+        doc_type = str(payload.get("doc_type") or payload.get("docType") or "").strip().upper()
+        if doc_type == "INVOICE":
+            save_page_keys = ("invoices",)
+        elif doc_type in ("COA", "ATTACHMENT_2", "ATTACHMENT_3", "ATTACHMENT_5"):
+            save_page_keys = ("quality_control", "quality_assurance", "production")
+        else:
+            save_page_keys = ("production", "quality_assurance")
+
         cid = company_id or payload.get("company_id") or payload.get("companyId")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                save_page_keys,
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+            )
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = user_companies.first()
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    save_page_keys,
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+                )
             else:
                 return Response({"error": "company_id is required"}, status=400)
 
-        str_order_id = str(order_id).strip()
-        doc_type = str(payload.get("doc_type") or payload.get("docType") or "").strip().upper()
         sub_type = str(payload.get("sub_type") or payload.get("subType") or "").strip()
         title = str(payload.get("title") or "")
         data = payload.get("data") or {}
@@ -1523,9 +1688,25 @@ class OrderDocumentUploadView(APIView):
 
         cid = company_id or request.POST.get("company_id")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("production", "quality_assurance", "quality_control", "records"),
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+            )
         else:
-            company = active_companies_for_user(request.user).first()
+            user_companies = active_companies_for_user(request.user)
+            if user_companies.count() == 1:
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    ("production", "quality_assurance", "quality_control", "records"),
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+                )
+            else:
+                return Response({"error": "company_id is required"}, status=400)
 
         str_order_id = str(order_id).strip()
         doc_type = request.POST.get("doc_type", "SPECIMEN").upper()
@@ -1665,9 +1846,16 @@ class DispatchTrackingListView(APIView):
         user = request.user
         cid = company_id or request.query_params.get("company_id")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("dispatch",),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
             comp_filter = models.Q(company=company)
         else:
+            _require_configured_page_access(user, ("dispatch",), edit=False)
             user_companies = active_companies_for_user(user)
             comp_filter = models.Q(company__in=user_companies)
 
@@ -1782,12 +1970,22 @@ class OrderDispatchConfirmActionView(APIView):
     def post(self, request, order_id, company_id=None):
         cid = company_id or request.data.get("company_id") or request.data.get("companyId")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_EDIT, BATCH_PLANS_EDIT)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("dispatch",),
+                edit=True,
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
+            )
         else:
             user_companies = active_companies_for_user(request.user)
             if user_companies.count() == 1:
-                company = _get_company_for_action_any(
-                    request, user_companies.first().pk, BMR_EDIT, BATCH_PLANS_EDIT,
+                company = _get_company_for_page_access(
+                    request,
+                    user_companies.first().pk,
+                    ("dispatch",),
+                    edit=True,
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
                 )
             else:
                 return Response({"error": "company_id is required"}, status=400)
@@ -1892,9 +2090,16 @@ class DispatchRecordListView(APIView):
         user = request.user
         cid = company_id or request.query_params.get("company_id")
         if cid:
-            company = _get_company_for_action_any(request, cid, BMR_VIEW, BATCH_PLANS_VIEW)
+            company = _get_company_for_page_access(
+                request,
+                cid,
+                ("dispatch",),
+                edit=False,
+                legacy_codes=(BMR_VIEW, BATCH_PLANS_VIEW),
+            )
             comp_filter = models.Q(company=company)
         else:
+            _require_configured_page_access(user, ("dispatch",), edit=False)
             user_companies = active_companies_for_user(user)
             comp_filter = models.Q(company__in=user_companies)
 

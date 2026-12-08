@@ -10,6 +10,7 @@ import IssueOutwardModal from '../../store/IssueOutwardModal'
 import { getErrorMessage } from '../../../utils/errors'
 import { getMyStores, getStoreSummary } from '../../store/storeService'
 import useAuth from '../../../hooks/useAuth'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import useWorkspace from '../../../hooks/useWorkspace'
 import { addNotification } from '../../../utils/notifications'
 import './CommonInventory.css'
@@ -50,6 +51,7 @@ export default function OverviewTab({
   storesError = '',
 }) {
   const { user } = useAuth()
+  const { canView, canEdit } = usePageAccess()
   const { activeWorkspace } = useWorkspace()
   const navigate = useNavigate()
 
@@ -170,12 +172,12 @@ export default function OverviewTab({
 
   // Permissions check
   const userPermissions = summary.data?.user_permissions || []
-  const isSuperuser = user?.is_superuser === true || user?.profile?.role === 'SUPER_ADMIN'
+  const isSuperuser = user?.is_superuser === true || user?.profile?.role === 'ADMIN' || user?.profile?.role === 'SUPER_ADMIN'
 
-  const canAddMaterial = isSuperuser || user?.capabilities?.can_manage_material_catalog === true
-  const canReceiveInward = isSuperuser || userPermissions.includes('receiving.create')
-  const canIssueMaterial = isSuperuser || userPermissions.includes('material_issues.create')
-  const canViewLedger = isSuperuser || userPermissions.includes('stock.view')
+  const canAddMaterial = isSuperuser || canEdit('materials_suppliers') || user?.capabilities?.can_manage_material_catalog === true
+  const canReceiveInward = (isSuperuser || userPermissions.includes('receiving.create')) && canEdit('purchasing')
+  const canIssueMaterial = (isSuperuser || userPermissions.includes('material_issues.create')) && canEdit('issue_return')
+  const canViewLedger = canView('materials_suppliers') && (isSuperuser || userPermissions.includes('stock.view'))
 
   if (summary.loading && !summary.data) {
     return (
@@ -467,96 +469,97 @@ export default function OverviewTab({
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
           {/* Add Material */}
-          <button
-            type="button"
-            className="ci-quick-link"
-            style={{
-              textAlign: 'left',
-              cursor: canAddMaterial ? 'pointer' : 'not-allowed',
-              opacity: canAddMaterial ? 1 : 0.6,
-              background: canAddMaterial ? '#f8fafc' : '#f1f5f9',
-            }}
-            disabled={!canAddMaterial}
-            onClick={() => setShowAddMaterial(true)}
-            title={canAddMaterial ? 'Add Material to catalog' : 'Requires can_manage_material_catalog capability'}
-          >
-            <div>
-              <div style={{ fontWeight: 700 }}>🧪 Add Material</div>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                {canAddMaterial ? 'Create catalog entry' : 'Permission required'}
-              </span>
-            </div>
-            <span>&rarr;</span>
-          </button>
+          {/* Add Material */}
+          {canAddMaterial && (
+            <button
+              type="button"
+              className="ci-quick-link"
+              style={{
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: '#f8fafc',
+              }}
+              onClick={() => setShowAddMaterial(true)}
+              title="Add Material to catalog"
+            >
+              <div>
+                <div style={{ fontWeight: 700 }}>🧪 Add Material</div>
+                <span style={{ fontSize: 11, color: '#64748b' }}>
+                  Create catalog entry
+                </span>
+              </div>
+              <span>&rarr;</span>
+            </button>
+          )}
 
           {/* Receive Inward */}
-          <button
-            type="button"
-            className="ci-quick-link"
-            style={{
-              textAlign: 'left',
-              cursor: canReceiveInward ? 'pointer' : 'not-allowed',
-              opacity: canReceiveInward ? 1 : 0.6,
-              background: canReceiveInward ? '#f8fafc' : '#f1f5f9',
-            }}
-            disabled={!canReceiveInward}
-            onClick={() => setShowInwardModal(true)}
-            title={canReceiveInward ? 'Record PO Goods Receipt' : 'Requires receiving.create permission in this store'}
-          >
-            <div>
-              <div style={{ fontWeight: 700 }}>📥 Receive Inward</div>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                {canReceiveInward ? 'PO Goods Receipt' : 'Permission required'}
-              </span>
-            </div>
-            <span>&rarr;</span>
-          </button>
+          {canReceiveInward && (
+            <button
+              type="button"
+              className="ci-quick-link"
+              style={{
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: '#f8fafc',
+              }}
+              onClick={() => setShowInwardModal(true)}
+              title="Record PO Goods Receipt"
+            >
+              <div>
+                <div style={{ fontWeight: 700 }}>📥 Receive Inward</div>
+                <span style={{ fontSize: 11, color: '#64748b' }}>
+                  PO Goods Receipt
+                </span>
+              </div>
+              <span>&rarr;</span>
+            </button>
+          )}
 
           {/* Issue Material */}
-          <button
-            type="button"
-            className="ci-quick-link"
-            style={{
-              textAlign: 'left',
-              cursor: canIssueMaterial ? 'pointer' : 'not-allowed',
-              opacity: canIssueMaterial ? 1 : 0.6,
-              background: canIssueMaterial ? '#f8fafc' : '#f1f5f9',
-            }}
-            disabled={!canIssueMaterial}
-            onClick={() => setShowIssueModal(true)}
-            title={canIssueMaterial ? 'Issue stock outward' : 'Requires material_issues.create permission in this store'}
-          >
-            <div>
-              <div style={{ fontWeight: 700 }}>📤 Issue Material</div>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                {canIssueMaterial ? 'Outward to batch' : 'Permission required'}
-              </span>
-            </div>
-            <span>&rarr;</span>
-          </button>
+          {canIssueMaterial && (
+            <button
+              type="button"
+              className="ci-quick-link"
+              style={{
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: '#f8fafc',
+              }}
+              onClick={() => setShowIssueModal(true)}
+              title="Issue stock outward"
+            >
+              <div>
+                <div style={{ fontWeight: 700 }}>📤 Issue Material</div>
+                <span style={{ fontSize: 11, color: '#64748b' }}>
+                  Outward to batch
+                </span>
+              </div>
+              <span>&rarr;</span>
+            </button>
+          )}
 
           {/* Open Material Register */}
-          <button
-            type="button"
-            className="ci-quick-link"
-            style={{
-              textAlign: 'left',
-              cursor: canViewLedger ? 'pointer' : 'not-allowed',
-              opacity: canViewLedger ? 1 : 0.6,
-              background: canViewLedger ? '#f8fafc' : '#f1f5f9',
-            }}
-            disabled={!canViewLedger}
-            onClick={() => navigate('/inventory/materials')}
-            title={canViewLedger ? 'View Material Master & Registers' : 'Requires stock.view permission in this store'}
-          >
-            <div>
-              <div style={{ fontWeight: 700 }}>📑 Material Register</div>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                {canViewLedger ? 'Material catalog & registers' : 'Permission required'}
-              </span>
-            </div>
-            <span>&rarr;</span>
-          </button>
+          {canViewLedger && (
+            <button
+              type="button"
+              className="ci-quick-link"
+              style={{
+                textAlign: 'left',
+                cursor: 'pointer',
+                background: '#f8fafc',
+              }}
+              onClick={() => navigate('/inventory/materials')}
+              title="View Material Master & Registers"
+            >
+              <div>
+                <div style={{ fontWeight: 700 }}>📑 Material Register</div>
+                <span style={{ fontSize: 11, color: '#64748b' }}>
+                  Material catalog & registers
+                </span>
+              </div>
+              <span>&rarr;</span>
+            </button>
+          )}
         </div>
       </div>
 

@@ -22,6 +22,7 @@ import { getErrorMessage } from '../../../utils/errors'
 import { getMyStores, listMyCompanies } from '../../store/storeService'
 import MaterialSearchSelect from '../../store/MaterialSearchSelect'
 import { getStorePermissionCodes } from '../../operations/storePreparationService'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import {
   listMaterialIssues,
   postMaterialIssue,
@@ -120,7 +121,10 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
   const [custodyReturnType, setCustodyReturnType] = useState('UNUSED')
   const [disposalPolicy, setDisposalPolicy] = useState(DISPOSAL_POLICIES[0])
 
-  const canPost = codes.includes('stock_issue.post')
+  const { canEdit } = usePageAccess()
+  const canEditIssue = canEdit('issue_return')
+  const canEditQc = canEdit('quality_control') || canEdit('issue_return')
+  const canPost = canEditIssue && codes.includes('stock_issue.post')
 
   useEffect(() => {
     if (!propStoreId) {
@@ -457,16 +461,18 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
             <span className="ci-store-dot"></span>
             <span>Store: <strong>{storeDisplayName}</strong></span>
           </div>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setEditIssueId(null)
-              setNewIssueOpen(true)
-            }}
-            title="Create a new draft material issue to transfer stock out of store."
-          >
-            + New Issue Outward
-          </Button>
+          {canEditIssue && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                setEditIssueId(null)
+                setNewIssueOpen(true)
+              }}
+              title="Create a new draft material issue to transfer stock out of store."
+            >
+              + New Issue Outward
+            </Button>
+          )}
         </div>
       </div>
 
@@ -779,7 +785,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                                   setActiveTab('CUSTODY')
                                 }}>Track usage</Button>
                               )}
-                              {st === 'DRAFT' && (
+                              {st === 'DRAFT' && canEditIssue && (
                                 <>
                                   <Button
                                     size="sm" variant="secondary"
@@ -952,41 +958,45 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                             <Button size="sm" variant="secondary" onClick={() => setCustodyDetail(c)}>
                               Details
                             </Button>
-                            <Button
-                              size="sm" variant="secondary" disabled={sound <= 0 || actionLoading || !canPost}
-                              title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
-                              onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'CONSUME' }); setCustodyQty('') }}
-                            >
-                              Log Consumed
-                            </Button>
-                            <Button
-                              size="sm" variant="secondary" disabled={remaining <= 0 || actionLoading || !canPost}
-                              title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
-                              style={{ background: '#f0fdf4', borderColor: '#bbf7d0', color: '#15803d' }}
-                              onClick={() => {
-                                setCustodyModal({ open: true, custody: c, mode: 'RETURN' })
-                                setCustodyReturnType('UNUSED')
-                                setCustodyQty('')
-                              }}
-                            >
-                              Return to Store
-                            </Button>
-                            <Button
-                              size="sm" variant="secondary" disabled={sound <= 0 || actionLoading || !canPost}
-                              title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
-                              style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
-                              onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'DEFECT' }); setCustodyQty('1') }}
-                            >
-                              Classify Defect
-                            </Button>
-                            <Button
-                              size="sm" variant="secondary" disabled={remaining <= 0 || actionLoading || !canPost}
-                              title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
-                              style={{ background: '#f5f3ff', borderColor: '#ddd6fe', color: '#6d28d9' }}
-                              onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'DISPOSE' }); setCustodyQty(damaged > 0 ? damaged.toString() : '1') }}
-                            >
-                              Dispose
-                            </Button>
+                            {canEditIssue && (
+                              <>
+                                <Button
+                                  size="sm" variant="secondary" disabled={sound <= 0 || actionLoading || !canPost}
+                                  title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
+                                  onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'CONSUME' }); setCustodyQty('') }}
+                                >
+                                  Log Consumed
+                                </Button>
+                                <Button
+                                  size="sm" variant="secondary" disabled={remaining <= 0 || actionLoading || !canPost}
+                                  title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
+                                  style={{ background: '#f0fdf4', borderColor: '#bbf7d0', color: '#15803d' }}
+                                  onClick={() => {
+                                    setCustodyModal({ open: true, custody: c, mode: 'RETURN' })
+                                    setCustodyReturnType('UNUSED')
+                                    setCustodyQty('')
+                                  }}
+                                >
+                                  Return to Store
+                                </Button>
+                                <Button
+                                  size="sm" variant="secondary" disabled={sound <= 0 || actionLoading || !canPost}
+                                  title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
+                                  style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}
+                                  onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'DEFECT' }); setCustodyQty('1') }}
+                                >
+                                  Classify Defect
+                                </Button>
+                                <Button
+                                  size="sm" variant="secondary" disabled={remaining <= 0 || actionLoading || !canPost}
+                                  title={!canPost ? 'You need stock_issue.post in this store.' : undefined}
+                                  style={{ background: '#f5f3ff', borderColor: '#ddd6fe', color: '#6d28d9' }}
+                                  onClick={() => { setCustodyModal({ open: true, custody: c, mode: 'DISPOSE' }); setCustodyQty(damaged > 0 ? damaged.toString() : '1') }}
+                                >
+                                  Dispose
+                                </Button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1116,7 +1126,7 @@ export default function IssueReturnTab({ storeId: propStoreId }) {
                         </td>
                         <td style={{ fontSize: 12 }}>{r.recorded_by_username || `User #${r.recorded_by_id}`}</td>
                         <td>
-                          {r.disposition === 'HELD_UNASSESSED' ? (
+                          {r.disposition === 'HELD_UNASSESSED' && canEditQc ? (
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               <Button
                                 size="sm"

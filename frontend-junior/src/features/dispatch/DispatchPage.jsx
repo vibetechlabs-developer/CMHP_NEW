@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useSelector } from 'react-redux'
+import useAuth from '../../hooks/useAuth'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import api from '../../api/axios'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
 import PharmaHeroBanner from '../../components/PharmaHeroBanner'
@@ -22,6 +24,8 @@ export default function DispatchPage() {
 }
 
 function CompanyDispatch({ companyId }) {
+  const { canEdit } = usePageAccess()
+  const canEditDispatch = canEdit('dispatch')
   // Active Tab: 'live' | 'records'
   const [activeTab, setActiveTab] = useState('live')
 
@@ -487,15 +491,19 @@ function CompanyDispatch({ companyId }) {
 
                           {/* 7. Action: Dispatch Confirm Button */}
                           <td style={{ textAlign: 'center' }}>
-                            <button
-                              type="button"
-                              className={`disp-confirm-btn ${canConfirm ? 'enabled' : 'disabled'}`}
-                              disabled={!canConfirm}
-                              title={canConfirm ? 'Confirm physical dispatch and complete order' : blockingReason}
-                              onClick={() => canConfirm && handleOpenConfirmModal(item)}
-                            >
-                              🚚 Dispatch Confirm
-                            </button>
+                            {canEditDispatch ? (
+                              <button
+                                type="button"
+                                className={`disp-confirm-btn ${canConfirm ? 'enabled' : 'disabled'}`}
+                                disabled={!canConfirm}
+                                title={canConfirm ? 'Confirm physical dispatch and complete order' : blockingReason}
+                                onClick={() => canConfirm && handleOpenConfirmModal(item)}
+                              >
+                                🚚 Dispatch Confirm
+                              </button>
+                            ) : (
+                              <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                            )}
                           </td>
                         </tr>
                       )

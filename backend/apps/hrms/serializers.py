@@ -679,7 +679,9 @@ class EmployeeSerializer(serializers.ModelSerializer):
 
     def get_role(self, obj):
         if obj.is_superuser:
-            return "SUPER_ADMIN"
+            return "ADMIN"
+        if getattr(obj, "role", ""):
+            return obj.role
         cid = self.context.get("company_id")
         qs = obj.company_memberships.filter(is_active=True)
         if cid:
@@ -689,22 +691,22 @@ class EmployeeSerializer(serializers.ModelSerializer):
             r = first_m.role_assignments.filter(is_active=True).first()
             if r and r.role:
                 return r.role.code
-        return "EMPLOYEE"
+        return ""
 
     def get_role_label(self, obj):
+        from apps.permissions.page_registry import ROLE_LABELS
+
         code = self.get_role(obj)
-        role_map = {
-            "SUPER_ADMIN": "Super Admin",
-            "MANAGEMENT": "Management",
-            "HR_ADMINISTRATOR": "HR Administrator",
-            "HR_MANAGER": "HR Manager",
-            "DEPARTMENT_MANAGER": "Department Manager",
-            "STORES_MANAGER": "Stores Manager",
-            "STORES_USER": "Stores User",
-            "EMPLOYEE": "Employee",
-            "VIEWER": "Viewer",
+        if code in ROLE_LABELS:
+            return ROLE_LABELS[code]
+        legacy_map = {
+            "SUPER_ADMIN": "Admin",
+            "MANAGEMENT": "General Manager",
+            "HR_ADMINISTRATOR": "HR",
+            "HR_MANAGER": "HR",
+            "STORES_MANAGER": "Store Manager",
         }
-        return role_map.get(code, code)
+        return legacy_map.get(code, code or "User")
 
 
 class EmployeeDirectorySerializer(serializers.ModelSerializer):

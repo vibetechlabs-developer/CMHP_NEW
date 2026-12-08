@@ -9,6 +9,7 @@ import { confirmAction } from '../../../components/ConfirmProvider'
 import { getErrorMessage } from '../../../utils/errors'
 import usePermissions from '../../../hooks/usePermissions'
 import useAuth from '../../../hooks/useAuth'
+import usePageAccess from '../../../hooks/usePageAccess'
 
 import {
   activateUser,
@@ -20,6 +21,7 @@ import {
   deactivateUserRole,
   listCompanies,
   listCompanyRoles,
+  listMyCompanies,
   listUserMemberships,
   listUserRoleAssignments,
   listUsers,
@@ -27,7 +29,18 @@ import {
   updateUser,
 } from '../usersApiService'
 import UserImportModal from './UserImportModal'
+import ManagePageAccessModal from './ManagePageAccessModal'
 import './UserAccessForm.css'
+
+const ROLE_OPTIONS = [
+  ['ADMIN', 'Admin'],
+  ['GENERAL_MANAGER', 'General Manager'],
+  ['STORE_MANAGER', 'Store Manager'],
+  ['QA', 'QA'],
+  ['QC', 'QC'],
+  ['PRODUCTION', 'Production'],
+  ['HR', 'HR'],
+]
 
 const EMPTY_FORM = {
   username: '',
@@ -38,7 +51,7 @@ const EMPTY_FORM = {
   phone: '',
   employee_id: '',
   joining_date: '',
-  role_ids: [],
+  role: 'PRODUCTION',
   employment_status: 'active',
   department: '',
   designation: '',
@@ -85,7 +98,7 @@ function generateNextEmployeeId(userList = []) {
 
 // Company access for an existing user: memberships, their roles, and the
 // controls to add or remove either. Every change is its own API call.
-function CompanyAccessPanel({ userId, onError }) {
+function CompanyAccessPanel({ userId, isSuperuser = false, onError }) {
   const [memberships, setMemberships] = useState([])
   const [assignments, setAssignments] = useState({})
   const [companies, setCompanies] = useState([])
@@ -98,7 +111,8 @@ function CompanyAccessPanel({ userId, onError }) {
   const [notice, setNotice] = useState('')
 
   const loadRoles = async (companyId) => {
-    const roles = await listCompanyRoles(companyId)
+    if (!isSuperuser) return []
+    const roles = await listCompanyRoles(companyId, { skipForbiddenHandler: true })
     setRolesByCompany((prev) => ({ ...prev, [companyId]: roles }))
     return roles
   }
@@ -106,18 +120,23 @@ function CompanyAccessPanel({ userId, onError }) {
   const load = async () => {
     setLoading(true)
     try {
-      const [rows, companyRows] = await Promise.all([listUserMemberships(userId), listCompanies()])
+      const [rows, companyRows] = await Promise.all([
+        listUserMemberships(userId),
+        isSuperuser ? listCompanies({ skipForbiddenHandler: true }) : listMyCompanies(),
+      ])
       const active = rows.filter((m) => m.is_active)
       const assigned = {}
-      await Promise.all(
-        active.map(async (m) => {
-          assigned[m.id] = (await listUserRoleAssignments(userId, m.id)).filter((a) => a.is_active)
-        })
-      )
+      if (isSuperuser) {
+        await Promise.all(
+          active.map(async (m) => {
+            assigned[m.id] = (await listUserRoleAssignments(userId, m.id)).filter((a) => a.is_active)
+          })
+        )
+        await Promise.all(active.map((m) => loadRoles(m.company_id)))
+      }
       setMemberships(active)
       setAssignments(assigned)
       setCompanies(companyRows)
-      await Promise.all(active.map((m) => loadRoles(m.company_id)))
     } catch (error) {
       onError(getErrorMessage(error))
     } finally {
@@ -229,64 +248,68 @@ function CompanyAccessPanel({ userId, onError }) {
               </button>
             </div>
 
-            {/* Body: Assigned Roles */}
-            <div className="uf-roles-label">Assigned Roles ({current.length})</div>
-            {current.length === 0 ? (
-              <div className="uf-no-roles">
-                ⚠️ No roles assigned in this company yet. The user has membership but cannot access role-gated features.
-              </div>
-            ) : (
-              <div className="uf-roles-chip-wrap">
-                {current.map((a) => (
-                  <span key={a.id} className="uf-role-chip">
-                    <span>🛡️ {a.role_name}</span>
+            {isSuperuser && (
+              <>
+                {/* Body: Assigned Roles */}
+                <div className="uf-roles-label">Assigned Roles ({current.length})</div>
+                {current.length === 0 ? (
+                  <div className="uf-no-roles">
+                    No additional company role overrides assigned. Page access is managed via Permissions.
+                  </div>
+                ) : (
+                  <div className="uf-roles-chip-wrap">
+                    {current.map((a) => (
+                      <span key={a.id} className="uf-role-chip">
+                        <span>🛡️ {a.role_name}</span>
+                        <button
+                          type="button"
+                          className="uf-role-chip-x"
+                          onClick={() => removeRole(membership, a)}
+                          disabled={busy}
+                          title={`Remove role ${a.role_name}`}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Inline Add Role */}
+                {assignable.length > 0 ? (
+                  <div className="uf-add-role-bar">
+                    <select
+                      className="uf-add-role-select"
+                      value={newRoleIds[membership.id] || ''}
+                      onChange={(e) => setNewRoleIds((prev) => ({ ...prev, [membership.id]: e.target.value }))}
+                      disabled={busy}
+                    >
+                      <option value="">+ Select role to grant in {membership.company_code}…</option>
+                      {assignable.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} ({r.code})
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
-                      className="uf-role-chip-x"
-                      onClick={() => removeRole(membership, a)}
-                      disabled={busy}
-                      title={`Remove role ${a.role_name}`}
+                      className="uf-add-role-btn"
+                      onClick={() => addRole(membership)}
+                      disabled={busy || !newRoleIds[membership.id]}
                     >
-                      ×
+                      + Add Role
                     </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {/* Inline Add Role */}
-            {assignable.length > 0 ? (
-              <div className="uf-add-role-bar">
-                <select
-                  className="uf-add-role-select"
-                  value={newRoleIds[membership.id] || ''}
-                  onChange={(e) => setNewRoleIds((prev) => ({ ...prev, [membership.id]: e.target.value }))}
-                  disabled={busy}
-                >
-                  <option value="">+ Select role to grant in {membership.company_code}…</option>
-                  {assignable.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} ({r.code})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="uf-add-role-btn"
-                  onClick={() => addRole(membership)}
-                  disabled={busy || !newRoleIds[membership.id]}
-                >
-                  + Add Role
-                </button>
-              </div>
-            ) : roles.length > 0 ? (
-              <div style={{ fontSize: 11.5, color: '#16a34a', fontWeight: 600 }}>
-                ✓ All available roles in {membership.company_code} are already granted to this user.
-              </div>
-            ) : (
-              <div style={{ fontSize: 11.5, color: '#94a3b8', fontStyle: 'italic' }}>
-                No active roles configured for this company yet.
-              </div>
+                  </div>
+                ) : roles.length > 0 ? (
+                  <div style={{ fontSize: 11.5, color: '#16a34a', fontWeight: 600 }}>
+                    ✓ All available roles in {membership.company_code} are already granted to this user.
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: '#94a3b8', fontStyle: 'italic' }}>
+                    No active roles configured for this company yet.
+                  </div>
+                )}
+              </>
             )}
           </div>
         )
@@ -318,27 +341,29 @@ function CompanyAccessPanel({ userId, onError }) {
                 ))}
               </select>
             </div>
-            <div>
-              <label className="field-label" style={{ fontSize: 11, marginBottom: 4 }}>
-                Initial Role (Optional)
-              </label>
-              <select
-                className="field-input"
-                style={{ height: 36 }}
-                value={newCompanyRoleId}
-                onChange={(e) => setNewCompanyRoleId(e.target.value)}
-                disabled={busy || !newCompanyId}
-              >
-                <option value="">{newCompanyId ? '-- Select Initial Role (Optional) --' : 'Pick a company first'}</option>
-                {(rolesByCompany[Number(newCompanyId)] || [])
-                  .filter((r) => r.is_active)
-                  .map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} ({r.code})
-                    </option>
-                  ))}
-              </select>
-            </div>
+            {isSuperuser && (
+              <div>
+                <label className="field-label" style={{ fontSize: 11, marginBottom: 4 }}>
+                  Initial Role (Optional)
+                </label>
+                <select
+                  className="field-input"
+                  style={{ height: 36 }}
+                  value={newCompanyRoleId}
+                  onChange={(e) => setNewCompanyRoleId(e.target.value)}
+                  disabled={busy || !newCompanyId}
+                >
+                  <option value="">{newCompanyId ? '-- Select Initial Role (Optional) --' : 'Pick a company first'}</option>
+                  {(rolesByCompany[Number(newCompanyId)] || [])
+                    .filter((r) => r.is_active)
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.code})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -367,17 +392,20 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
   // possible from the create/edit form below - this only scopes the list.)
   const { loading: permissionsLoading, realCompanyId } = usePermissions()
   const companyId = propCompanyId || realCompanyId || ''
-  const { user } = useAuth()
-  const activeCompanyName = user?.profile?.real_companies?.find((c) => c.id === realCompanyId)?.display_name
-    || user?.profile?.real_companies?.find((c) => c.id === realCompanyId)?.legal_name
+  const { user: currentUser } = useAuth()
+  const { canEdit, isSuperuser: contextSuperuser } = usePageAccess()
+  const isSuperuser = Boolean(currentUser?.is_superuser || contextSuperuser)
+  const canEditUsers = canEdit('user_management')
+  const activeCompanyName = currentUser?.profile?.real_companies?.find((c) => c.id === realCompanyId)?.display_name
+    || currentUser?.profile?.real_companies?.find((c) => c.id === realCompanyId)?.legal_name
     || ''
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [modal, setModal] = useState(null) // null | { mode: 'create' } | { mode: 'edit', user }
+  const [permissionsUser, setPermissionsUser] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
-  const [createRoles, setCreateRoles] = useState([])
   const [createCompanies, setCreateCompanies] = useState([])
   const [fieldErrors, setFieldErrors] = useState({})
   const [saving, setSaving] = useState(false)
@@ -425,24 +453,15 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
 
   useEffect(() => {
     if (!modal) return
-    listCompanies().then(setCreateCompanies).catch(() => setCreateCompanies([]))
-  }, [modal]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const targetCompany = form.company_id || companyId
-    setCreateRoles([])
-    if (modal?.mode !== 'create' || !targetCompany) return
-
-    let cancelled = false
-    listCompanyRoles(targetCompany)
-      .then((roles) => {
-        if (!cancelled) setCreateRoles(roles.filter((role) => role.is_active))
-      })
+    const loader = isSuperuser
+      ? listCompanies({ skipForbiddenHandler: true })
+      : listMyCompanies()
+    loader
+      .then(setCreateCompanies)
       .catch(() => {
-        if (!cancelled) setCreateRoles([])
+        setCreateCompanies(currentUser?.profile?.real_companies || [])
       })
-    return () => { cancelled = true }
-  }, [form.company_id, companyId, modal?.mode])
+  }, [modal, isSuperuser]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const openCreate = () => {
     const autoEmpId = generateNextEmployeeId(users)
@@ -461,21 +480,22 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
     setModal({ mode: 'create' })
   }
 
-  const openEdit = (user) => {
+  const openEdit = (target) => {
     setForm({
       ...EMPTY_FORM,
-      username: user.username,
-      first_name: user.first_name || '',
-      last_name: user.last_name || '',
-      email: user.email || '',
-      phone: user.phone || '',
-      employee_id: user.employee_id || '',
-      joining_date: user.joining_date || '',
-      employment_status: user.employment_status || 'active',
-      department: user.department || '',
-      designation: user.designation || '',
-      shift: user.shift || '',
-      common_inventory_access: Boolean(user.common_inventory_access),
+      username: target.username,
+      first_name: target.first_name || '',
+      last_name: target.last_name || '',
+      email: target.email || '',
+      phone: target.phone || '',
+      employee_id: target.employee_id || '',
+      joining_date: target.joining_date || '',
+      role: target.is_superuser ? 'ADMIN' : (target.role || ''),
+      employment_status: target.employment_status || 'active',
+      department: target.department || '',
+      designation: target.designation || '',
+      shift: target.shift || '',
+      common_inventory_access: Boolean(target.common_inventory_access),
       both_companies_access: false,
     })
     setFieldErrors({})
@@ -485,7 +505,7 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
     setPwSuccess('')
     setError('')
     setNotice('')
-    setModal({ mode: 'edit', user })
+    setModal({ mode: 'edit', user: target })
   }
 
   const closeModal = () => {
@@ -527,6 +547,7 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
     joining_date: form.joining_date || null,
     employment_status: form.employment_status,
     common_inventory_access: form.common_inventory_access,
+    ...(form.role ? { role: form.role } : {}),
   })
 
   const save = async () => {
@@ -544,24 +565,22 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
           last_name: form.last_name.trim(),
           initial_password: form.password,
           ...profilePayload(),
-          ...(activeCompId ? { company_id: activeCompId, role_ids: form.role_ids } : {}),
         })
-        let access = activeCompId ? ' Company assigned.' : ''
-        if (form.role_ids.length) {
-          access += ` Roles assigned (${form.role_ids.length}).`
-        }
-        if (activeCompId && form.both_companies_access) {
-          const others = createCompanies.filter((company) => company.id !== activeCompId)
-          let additionalAccessAssigned = false
-          for (const other of others) {
-            try {
-              await assignUserMembership(created.id, other.id)
-              additionalAccessAssigned = true
-            } catch {
-              // Keep the user and primary company access if an additional assignment fails.
+        let access = ''
+        if (activeCompId) {
+          await assignUserMembership(created.id, activeCompId)
+          access = ' Active company assigned.'
+          if (form.both_companies_access) {
+            const others = createCompanies.filter((c) => c.id !== activeCompId)
+            for (const other of others) {
+              try {
+                await assignUserMembership(created.id, other.id)
+                access = ' Both companies access assigned.'
+              } catch {
+                // Ignore if duplicate
+              }
             }
           }
-          if (additionalAccessAssigned) access += ' Additional company access assigned.'
         }
         setNotice(`User ${form.username.trim()} created.${access}`)
         closeModal()
@@ -625,14 +644,16 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
             {activeCompanyName && <> Showing <strong>{activeCompanyName}</strong>&rsquo;s own members.</>}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="so-btn-import-csv" onClick={() => setImporting(true)}>
-            📥 Import CSV
-          </button>
-          <Button type="button" onClick={openCreate}>
-            + Add user
-          </Button>
-        </div>
+        {canEditUsers && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="so-btn-import-csv" onClick={() => setImporting(true)}>
+              📥 Import CSV
+            </button>
+            <Button type="button" onClick={openCreate}>
+              + Add user
+            </Button>
+          </div>
+        )}
       </div>
 
       {error && !modal && (
@@ -677,6 +698,7 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
             <tr>
               <th>User</th>
               <th>Username</th>
+              <th>Role</th>
               <th>Email</th>
               <th>Phone</th>
               <th>Employee ID</th>
@@ -691,30 +713,37 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan="11" className="company-empty" style={{ textAlign: 'center', padding: '30px' }}>
+                <td colSpan="12" className="company-empty" style={{ textAlign: 'center', padding: '30px' }}>
                   <Spinner tone="brand" label="Loading users..." />
                 </td>
               </tr>
             )}
             {!loading &&
-              users.map((user) => (
-                <tr key={user.id}>
+              users.map((rowUser) => {
+                const canModifyRow = canEditUsers && (!rowUser.is_superuser || isSuperuser)
+                return (
+                <tr key={rowUser.id}>
                   <td>
-                    <strong>{displayName(user)}</strong>
-                    {user.is_superuser && (
+                    <strong>{displayName(rowUser)}</strong>
+                    {rowUser.is_superuser && (
                       <span className="company-badge" style={{ marginLeft: 6, fontSize: 10, background: '#ede9fe', color: '#6d28d9', padding: '2px 6px', borderRadius: 4 }}>
                         Superuser
                       </span>
                     )}
                   </td>
-                  <td>{user.username}</td>
-                  <td>{user.email || '—'}</td>
-                  <td>{user.phone || '—'}</td>
-                  <td>{user.employee_id || '—'}</td>
-                  <td>{user.department || '—'}</td>
-                  <td>{user.designation || '—'}</td>
-                  <td>{user.shift || '—'}</td>
-                  <td>{statusLabel(user.employment_status)}</td>
+                  <td>{rowUser.username}</td>
+                  <td>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#334155' }}>
+                      {rowUser.role_label || ROLE_OPTIONS.find(([code]) => code === rowUser.role)?.[1] || rowUser.role || '—'}
+                    </span>
+                  </td>
+                  <td>{rowUser.email || '—'}</td>
+                  <td>{rowUser.phone || '—'}</td>
+                  <td>{rowUser.employee_id || '—'}</td>
+                  <td>{rowUser.department || '—'}</td>
+                  <td>{rowUser.designation || '—'}</td>
+                  <td>{rowUser.shift || '—'}</td>
+                  <td>{statusLabel(rowUser.employment_status)}</td>
                   <td>
                     <span
                       style={{
@@ -722,30 +751,58 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
                         borderRadius: 12,
                         fontSize: 11,
                         fontWeight: 600,
-                        background: user.is_active ? '#dcfce7' : '#fee2e2',
-                        color: user.is_active ? '#15803d' : '#b91c1c',
+                        background: rowUser.is_active ? '#dcfce7' : '#fee2e2',
+                        color: rowUser.is_active ? '#15803d' : '#b91c1c',
                       }}
                     >
-                      {user.is_active ? 'Active' : 'Inactive'}
+                      {rowUser.is_active ? 'Active' : 'Inactive'}
                     </span>
                   </td>
                   <td className="company-actions">
-                    <button type="button" className="table-edit" onClick={() => openEdit(user)}>
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      className={user.is_active ? 'table-delete' : 'table-edit'}
-                      onClick={() => toggleActive(user)}
-                    >
-                      {user.is_active ? 'Deactivate' : 'Activate'}
-                    </button>
+                    {canModifyRow && (
+                      <button
+                        type="button"
+                        className="table-edit"
+                        onClick={() => openEdit(rowUser)}
+                        title="Edit user"
+                      >
+                        <span aria-hidden="true" style={{ marginRight: 4 }}>✏️</span>
+                        Edit
+                      </button>
+                    )}
+                    {canEditUsers && isSuperuser && (
+                      <button
+                        type="button"
+                        className="table-edit"
+                        onClick={() => setPermissionsUser(rowUser)}
+                        title="Manage Page Access"
+                        aria-label={`Manage page access for ${displayName(rowUser)}`}
+                        style={{
+                          background: '#f0f9ff',
+                          color: '#0369a1',
+                          borderColor: '#bae6fd',
+                        }}
+                      >
+                        <span aria-hidden="true" style={{ marginRight: 4 }}>🔑</span>
+                        Permissions
+                      </button>
+                    )}
+                    {canModifyRow && !rowUser.is_superuser && (
+                      <button
+                        type="button"
+                        className={rowUser.is_active ? 'table-delete' : 'table-edit'}
+                        onClick={() => toggleActive(rowUser)}
+                      >
+                        {rowUser.is_active ? 'Deactivate' : 'Activate'}
+                      </button>
+                    )}
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             {!loading && users.length === 0 && !error && (
               <tr>
-                <td colSpan="10" className="company-empty" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
+                <td colSpan="12" className="company-empty" style={{ textAlign: 'center', padding: '30px', color: '#64748b' }}>
                   No users found.
                 </td>
               </tr>
@@ -850,42 +907,28 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
               <span className="uf-title">Access & Work Profile</span>
               <div className="inv-form-grid">
                 <div className="field">
-                  <span className="field-label" id="uf-role-label">Roles</span>
-                  {modal.mode === 'create' ? (
-                    <>
-                      <details className="uf-role-picker">
-                        <summary className="field-input" aria-labelledby="uf-role-label uf-role-summary">
-                          <span id="uf-role-summary">
-                            {form.role_ids.length ? `${form.role_ids.length} selected` : 'Select roles'}
-                          </span>
-                        </summary>
-                        <div className="uf-role-options" role="group" aria-labelledby="uf-role-label">
-                          {createRoles.length === 0 && <span className="uf-help">No roles available.</span>}
-                          {createRoles.map((role) => (
-                            <label key={role.id} className="uf-check">
-                              <input
-                                type="checkbox"
-                                checked={form.role_ids.includes(role.id)}
-                                onChange={(event) => {
-                                  const checked = event.target.checked
-                                  setForm((current) => ({
-                                    ...current,
-                                    role_ids: checked
-                                      ? [...current.role_ids, role.id]
-                                      : current.role_ids.filter((id) => id !== role.id),
-                                  }))
-                                }}
-                              />
-                              {role.name}
-                            </label>
-                          ))}
-                        </div>
-                      </details>
-                      {fieldError('company_id')}
-                      {fieldError('role_ids')}
-                    </>
-                  ) : (
-                    <span className="uf-help">Set per company below under Company access and roles.</span>
+                  <label className="field-label" htmlFor="uf-role">Role</label>
+                  <select
+                    id="uf-role"
+                    className="field-input"
+                    value={form.role}
+                    onChange={(e) => setForm({ ...form, role: e.target.value })}
+                    required={modal.mode === 'create'}
+                  >
+                    {!form.role && <option value="">Select role</option>}
+                    {ROLE_OPTIONS.map(([code, label]) => (
+                      <option
+                        key={code}
+                        value={code}
+                        disabled={code === 'ADMIN' && !isSuperuser}
+                      >
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  {fieldError('role')}
+                  {modal.mode === 'edit' && (
+                    <span className="uf-help">Changing the role label keeps existing page permissions unchanged.</span>
                   )}
                 </div>
                 <div className="field">
@@ -1013,8 +1056,24 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
             </section>
           )}
 
-          {modal.mode === 'edit' && <CompanyAccessPanel userId={modal.user.id} onError={setError} />}
+          {modal.mode === 'edit' && (
+            <CompanyAccessPanel
+              userId={modal.user.id}
+              isSuperuser={isSuperuser}
+              onError={setError}
+            />
+          )}
         </Modal>
+      )}
+
+      {permissionsUser && (
+        <ManagePageAccessModal
+          user={permissionsUser}
+          onClose={() => setPermissionsUser(null)}
+          onSaved={() => {
+            load(search)
+          }}
+        />
       )}
 
       {importing && (

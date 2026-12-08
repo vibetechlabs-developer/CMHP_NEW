@@ -16,7 +16,7 @@ from apps.companies.models import Company
 from apps.common.pagination import BoundedPageNumberPagination
 from apps.common.validation import parse_int_filter
 from apps.companies.services import active_companies_for_user
-from apps.permissions.services import store_user_has_permission, user_has_permission
+from apps.permissions.services import store_user_has_permission, user_has_page_access, user_has_permission
 from apps.stock_movements.models import MaterialIssue, MaterialReturn, ProductionCustody
 from apps.stock_movements.serializers import (
     COVERAGE_NOTICE,
@@ -920,6 +920,12 @@ class LotQualityStatusView(APIView):
 
     def _get_movement(self, request, store_id, movement_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not (
+                user_has_page_access(request.user, "quality_control", edit=True)
+                or user_has_page_access(request.user, "inventory_stock", edit=True)
+            ):
+                raise exceptions.PermissionDenied("You do not have edit permission to update lot QC status.")
         from apps.stock_movements.models import StockMovement
 
         return get_object_or_404(
@@ -979,6 +985,9 @@ class PhysicalCountDraftListCreateView(APIView):
 
     def post(self, request, store_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not user_has_page_access(request.user, "inventory_stock", edit=True):
+                raise exceptions.PermissionDenied("You do not have edit permission to record physical counts.")
         serializer = PhysicalCountDraftCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -1012,6 +1021,9 @@ class CutoverStockDraftListCreateView(APIView):
 
     def post(self, request, store_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not user_has_page_access(request.user, "inventory_stock", edit=True):
+                raise exceptions.PermissionDenied("You do not have edit permission to record cutover stock.")
         serializer = CutoverStockDraftCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data

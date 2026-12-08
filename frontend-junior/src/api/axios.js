@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { storage } from '../utils/storage'
+import { notifyError } from '../utils/notifications'
 import { getCsrfTokenFromCookie } from './csrf'
 
 // Ported from frontend/src/api/axios.js as part of replacing
@@ -56,6 +57,7 @@ plainApi.interceptors.request.use(attachAuthHeaders)
 
 let refreshPromise = null
 let sessionEnding = false
+let lastForbiddenToastAt = 0
 
 // One refresh call in flight at a time. Page-load restore and concurrent 401
 // recovery both share it, so the refresh token is rotated exactly once.
@@ -104,6 +106,18 @@ api.interceptors.response.use(
   async (error) => {
     const { config, response } = error
     const isAuthEndpoint = config?.url?.includes('/v1/auth/login/') || config?.url?.includes('/v1/auth/refresh/')
+
+    if (response?.status === 403 && !isAuthEndpoint && !config?._skipForbiddenHandler) {
+      const now = Date.now()
+      if (now - lastForbiddenToastAt > 800) {
+        lastForbiddenToastAt = now
+        notifyError("You don't have permission for this action")
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('cmhp:forbidden', { detail: { url: config?.url } }))
+      }
+      return Promise.reject(error)
+    }
 
     if (response?.status !== 401 || isAuthEndpoint) {
       return Promise.reject(error)

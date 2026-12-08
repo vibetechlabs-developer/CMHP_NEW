@@ -19,9 +19,12 @@ import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import masterCopyImg from '../../assets/cmhp_master_copy.png'
 import masterOilImg from '../../assets/cmhp_master_oil.png'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './BmrForm.css'
 
-export default function BmrForm({ readOnly = false, initialOrderId = null, onBack = null } = {}) {
+export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId = null, onBack = null } = {}) {
+  const { canEdit } = usePageAccess()
+  const readOnly = Boolean(propReadOnly || !canEdit('production'))
   const navigate = useNavigate()
   const { orderId: paramOrderId } = useParams()
   const [searchParams] = useSearchParams()

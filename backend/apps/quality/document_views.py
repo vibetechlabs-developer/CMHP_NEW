@@ -15,7 +15,7 @@ from apps.bmr.models import BMRDocumentAttachment
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
 from apps.companies.services import active_companies_for_user
-from apps.permissions.services import user_has_permission
+from apps.permissions.services import user_has_page_access, user_has_permission
 from apps.quality.document_serializers import (
     BMRDocumentAttachmentSerializer,
     BMRDocumentUploadSerializer,
@@ -44,6 +44,12 @@ def _get_company_for_read(request, company_id):
     company = active_companies_for_user(request.user).filter(pk=company_id).first()
     if company is None:
         raise exceptions.NotFound("Company not found or access denied.")
+    if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+        if not any(
+            user_has_page_access(request.user, pk, edit=False)
+            for pk in ("quality_assurance", "quality_control", "production", "records")
+        ):
+            raise exceptions.PermissionDenied("You do not have permission to view quality documents.")
     return company
 
 
@@ -116,6 +122,12 @@ class BMRDocumentListView(APIView):
 
     def post(self, request, company_id):
         company = _get_company_for_read(request, company_id)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not (
+                user_has_page_access(request.user, "production", edit=True)
+                or user_has_page_access(request.user, "quality_assurance", edit=True)
+            ):
+                raise exceptions.PermissionDenied("You do not have edit permission to upload BMR documents.")
         serializer = BMRDocumentUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -222,6 +234,12 @@ class COADocumentListView(APIView):
 
     def post(self, request, company_id):
         company = _get_company_for_read(request, company_id)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not (
+                user_has_page_access(request.user, "quality_control", edit=True)
+                or user_has_page_access(request.user, "quality_assurance", edit=True)
+            ):
+                raise exceptions.PermissionDenied("You do not have edit permission to upload COA documents.")
         serializer = COADocumentUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -10,7 +11,7 @@ import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import { hrService } from './hrService'
 import { companyDisplayName, todayStr } from './hrUtils'
-import { allowedCompanyIds, canManageEmployees } from './permissions'
+import { allowedCompanyIds } from './permissions'
 import { formatDateTimeIN, maskAadhaar, maskBankAcc, maskPAN } from '../../utils/formatters'
 import { logAudit } from '../../utils/audit'
 
@@ -20,15 +21,13 @@ import './Hrms.css'
 
 
 const ROLES = [
-  ['SUPER_ADMIN', 'Super Admin'],
-  ['MANAGEMENT', 'Management'],
-  ['HR_ADMINISTRATOR', 'HR Administrator'],
-  ['HR_MANAGER', 'HR Manager'],
-  ['DEPARTMENT_MANAGER', 'Department Manager'],
-  ['STORES_MANAGER', 'Stores Manager'],
-  ['STORES_USER', 'Stores User'],
-  ['EMPLOYEE', 'Employee'],
-  ['VIEWER', 'Viewer'],
+  ['ADMIN', 'Admin'],
+  ['GENERAL_MANAGER', 'General Manager'],
+  ['STORE_MANAGER', 'Store Manager'],
+  ['QA', 'QA'],
+  ['QC', 'QC'],
+  ['PRODUCTION', 'Production'],
+  ['HR', 'HR'],
 ]
 
 const EMPLOYMENT_STATUS = [
@@ -63,7 +62,7 @@ const EMPTY_FORM = {
   phone: '',
   gender: 'MALE',
   dob: '',
-  role: 'EMPLOYEE',
+  role: 'PRODUCTION',
   primary_company: '',
   department: '',
   designation: '',
@@ -95,10 +94,11 @@ const EMPTY_FORM = {
 
 export default function Employees() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canManage = canManageEmployees(user)
+  const canManage = canEdit('employees')
 
   const [employees, setEmployees] = useState([])
   const [companies, setCompanies] = useState([])
@@ -647,21 +647,6 @@ export default function Employees() {
   const paginatedEmployees = filtered.slice((page - 1) * pageSize, page * pageSize)
 
 
-  if (!canManage) {
-    return (
-      <div className="hr-page">
-        <section className="company-panel company-no-access">
-          <h1>Employees</h1>
-          <p>
-            Your current role does not have access to the employee master.
-            Ask an HR Administrator to review your permissions.
-          </p>
-        </section>
-      </div>
-    )
-  }
-
-
   return (
     <div className="hr-page">
       <PageHeader
@@ -671,10 +656,14 @@ export default function Employees() {
         ]}
         title="Employee Directory"
         subtitle="Manage personal profiles, roles, KYC credentials, shifts, and departmental assignments."
-        primaryAction={{
-          label: '+ Add Employee',
-          onClick: openCreate
-        }}
+        primaryAction={
+          canManage
+            ? {
+                label: '+ Add Employee',
+                onClick: openCreate
+              }
+            : undefined
+        }
       />
 
       {/* KPI METRIC CARDS */}
@@ -964,27 +953,31 @@ export default function Employees() {
                           >
                             View
                           </button>
-                          <button
-                            type="button"
-                            className="table-edit"
-                            onClick={() => openEdit(employee)}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            className={employee.is_active ? 'table-delete' : 'table-edit'}
-                            onClick={() => changeStatus(employee)}
-                          >
-                            {employee.is_active ? 'Deactivate' : 'Reactivate'}
-                          </button>
-                          <button
-                            type="button"
-                            className="table-delete"
-                            onClick={() => removeEmployee(employee)}
-                          >
-                            Archive
-                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                type="button"
+                                className="table-edit"
+                                onClick={() => openEdit(employee)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                className={employee.is_active ? 'table-delete' : 'table-edit'}
+                                onClick={() => changeStatus(employee)}
+                              >
+                                {employee.is_active ? 'Deactivate' : 'Reactivate'}
+                              </button>
+                              <button
+                                type="button"
+                                className="table-delete"
+                                onClick={() => removeEmployee(employee)}
+                              >
+                                Archive
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1100,27 +1093,31 @@ export default function Employees() {
                         >
                           View
                         </button>
-                        <button
-                          type="button"
-                          className="table-edit"
-                          onClick={() => openEdit(employee)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className={employee.is_active ? 'table-delete' : 'table-edit'}
-                          onClick={() => changeStatus(employee)}
-                        >
-                          {employee.is_active ? 'Deactivate' : 'Reactivate'}
-                        </button>
-                        <button
-                          type="button"
-                          className="table-delete"
-                          onClick={() => removeEmployee(employee)}
-                        >
-                          Archive
-                        </button>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              className="table-edit"
+                              onClick={() => openEdit(employee)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={employee.is_active ? 'table-delete' : 'table-edit'}
+                              onClick={() => changeStatus(employee)}
+                            >
+                              {employee.is_active ? 'Deactivate' : 'Reactivate'}
+                            </button>
+                            <button
+                              type="button"
+                              className="table-delete"
+                              onClick={() => removeEmployee(employee)}
+                            >
+                              Archive
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   )

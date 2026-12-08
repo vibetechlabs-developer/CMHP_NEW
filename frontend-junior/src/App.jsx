@@ -7,6 +7,10 @@ import {
 } from './context/AuthProvider'
 
 import {
+  PageAccessProvider,
+} from './context/PageAccessContext'
+
+import {
   WorkspaceProvider,
 } from './context/WorkspaceContext'
 
@@ -36,14 +40,18 @@ export default function App() {
 
           <AuthProvider>
 
-            <WorkspaceProvider>
+            <PageAccessProvider>
 
-              <AppRoutes />
+              <WorkspaceProvider>
 
-              <ToastContainer />
+                <AppRoutes />
+
+                <ToastContainer />
 
 
-            </WorkspaceProvider>
+              </WorkspaceProvider>
+
+            </PageAccessProvider>
 
           </AuthProvider>
 
