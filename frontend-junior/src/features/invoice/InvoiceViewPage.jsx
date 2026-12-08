@@ -21,6 +21,7 @@ import {
 import api from '../../api/axios'
 import { getErrorMessage } from '../../utils/errors'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './InvoiceViewPage.css'
 
 
@@ -1040,6 +1041,8 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const dispatch = useDispatch()
+  const { canEdit } = usePageAccess()
+  const readOnlyEditor = Boolean(historySnapshot) || !canEdit('invoices')
 
   const isNew = Boolean(isNewProp || id === 'new' || !id)
   const [createdId, setCreatedId] = useState(null)
@@ -2088,7 +2091,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
             ))}
           </div>
 
-          {!historySnapshot && <button
+          {!readOnlyEditor && <button
             type="button"
             className="inv-view-btn-secondary inv-add-row-btn"
             onClick={handleAddLine}
@@ -2097,7 +2100,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
             + Add Line
           </button>}
 
-          {!historySnapshot && !isNew && (
+          {!readOnlyEditor && !isNew && (
             <button
               type="button"
               className="inv-view-btn-reset"
@@ -2108,7 +2111,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
             </button>
           )}
 
-          {!historySnapshot && !isNew && currentInvoice?.status !== 'PAID' && (
+          {!readOnlyEditor && !isNew && currentInvoice?.status !== 'PAID' && (
             <button
               type="button"
               className="inv-view-btn-pay"
@@ -2121,7 +2124,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
             </button>
           )}
 
-          {!historySnapshot && <button
+          {!readOnlyEditor && <button
             type="button"
             className="inv-view-btn-save"
             disabled={savingHistory}
@@ -2152,7 +2155,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
         <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
           <div className="inv-sheet-zoom-wrapper" style={zoomStyle}>
             {/* THE SINGLE MASTER INVOICE SHEET */}
-            <fieldset disabled={Boolean(historySnapshot) || savingHistory} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <fieldset disabled={readOnlyEditor || savingHistory} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <InvoiceSheet
                 sheet={sheet}
                 computed={computed}

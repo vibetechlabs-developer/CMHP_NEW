@@ -11,11 +11,14 @@ import { listCompletedProductionOrders } from '../operations/salesOrdersService'
 import { normalizeOrder } from '../production/productionApiService'
 import { DOSAGE_FORMS } from '../../constants/dosageForms'
 import { getQcTemplate } from './qcTemplates'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './QcList.css'
 
 export default function QcList({ onSelectOrder, companyId, refreshVersion = 0 }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const { canEdit } = usePageAccess()
+  const canChangeQaStatus = canEdit('quality_control') || canEdit('quality_assurance')
 
   const activeCompanyId = useSelector(selectActiveCompanyId)
   const effectiveCompanyId = companyId || activeCompanyId
@@ -407,7 +410,7 @@ export default function QcList({ onSelectOrder, companyId, refreshVersion = 0 })
                       <td onClick={(e) => e.stopPropagation()}>
                         <select
                           className="qc-status-select"
-                          disabled={order.inHistory}
+                          disabled={order.inHistory || !canChangeQaStatus}
                           value={order.qa_status || 'Pending'}
                           onChange={(e) => handleQaStatusChange(order.id, e.target.value)}
                           style={{

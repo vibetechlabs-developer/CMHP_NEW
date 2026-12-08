@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 from apps.catalog.permissions import CanReadSharedCatalog
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
-from apps.common.permissions import IsActiveSuperuser
+from apps.common.permissions import CanManageMaterialsSuppliers, IsActiveSuperuser
 from apps.common.validation import parse_strict_bool
 from apps.companies.models import Company
 from apps.permissions.services import store_user_has_permission, user_has_permission
@@ -358,7 +358,7 @@ class EligiblePurchaseOrdersView(generics.ListAPIView):
 
 
 def _container_type_read_write_permissions(request):
-    return [CanReadSharedCatalog()] if request.method == "GET" else [IsActiveSuperuser()]
+    return [CanReadSharedCatalog()] if request.method == "GET" else [CanManageMaterialsSuppliers()]
 
 
 def _duplicate_container_type_code_error():
@@ -424,7 +424,7 @@ class ContainerTypeDetailView(APIView):
 
 @method_decorator(never_cache, name="dispatch")
 class ContainerTypeActivateView(APIView):
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, container_type_id):
         container_type = get_object_or_404(ContainerType, pk=container_type_id)
@@ -439,7 +439,7 @@ class ContainerTypeDeactivateView(APIView):
     apps.receiving.services.deactivate_container_type.
     """
 
-    permission_classes = [IsActiveSuperuser]
+    permission_classes = [CanManageMaterialsSuppliers]
 
     def post(self, request, container_type_id):
         container_type = get_object_or_404(ContainerType, pk=container_type_id)

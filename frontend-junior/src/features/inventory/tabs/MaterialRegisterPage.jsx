@@ -38,6 +38,7 @@ import { cancelGoodsReceipt, createGoodsReceipt, getGoodsReceipt, postGoodsRecei
 import { cancelMaterialIssue, getMaterialIssue } from '../../store/materialIssueService'
 import GrnPrintButtons from '../../store/GrnPrintButtons'
 import { GRN_KIND_PACKING, GRN_KIND_RAW } from '../../store/grnNotePrint'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import './StockLedger.css'
 
 const PAGE_SIZE = 25
@@ -107,6 +108,11 @@ function exportMovementsCsv(material, movements, coverage) {
 
 export default function MaterialRegisterPage({ materialId, stores, storesReady, storeId, onSelectStore }) {
   const location = useLocation()
+  const { canEdit } = usePageAccess()
+  const canEditMaterials = canEdit('materials_suppliers')
+  const canEditStock = canEdit('inventory_stock')
+  const canEditPurchasing = canEdit('purchasing')
+  const canEditIssue = canEdit('issue_return')
   const returnSearch = location.state?.returnSearch || ''
 
   const [material, setMaterial] = useState({ state: 'loading', data: null, error: '' })
@@ -203,6 +209,11 @@ function emptyRegisterState() {
 
 function Register({ material, materialId, storeId, stores, onSelectStore }) {
   const navigate = useNavigate()
+  const { canEdit } = usePageAccess()
+  const canEditMaterials = canEdit('materials_suppliers')
+  const canEditStock = canEdit('inventory_stock')
+  const canEditPurchasing = canEdit('purchasing')
+  const canEditIssue = canEdit('issue_return')
   // Committed filters + pagination live in the URL (this material's own
   // /inventory/materials/:id path) - same pattern CommonMaterialsTab.jsx
   // already uses for its own filters - so reloading the exact same URL
@@ -614,28 +625,36 @@ function Register({ material, materialId, storeId, stores, onSelectStore }) {
 
         {/* Action Buttons Row */}
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <button type="button" className="stock-btn-action stock-btn-inward" onClick={() => setCreatingReceipt(true)}>
-            <span>📥</span> + Inward Stock
-          </button>
-          <button type="button" className="stock-btn-action stock-btn-outward" onClick={() => setIssuingStock(true)}>
-            <span>📤</span> + Issue Outward
-          </button>
-          <button
-            type="button"
-            className="stock-btn-action stock-btn-secondary"
-            onClick={() => setCutoverModalOpen(true)}
-            title="Create an initial opening stock cutover draft."
-          >
-            <span>📋</span> Opening Stock
-          </button>
-          <button
-            type="button"
-            className="stock-btn-action stock-btn-secondary"
-            onClick={() => setPhysicalAuditOpen(true)}
-            title="Create a physical count audit session and variance draft."
-          >
-            <span>🔍</span> Physical Audit
-          </button>
+          {(canEditStock || canEditPurchasing) && (
+            <button type="button" className="stock-btn-action stock-btn-inward" onClick={() => setCreatingReceipt(true)}>
+              <span>📥</span> + Inward Stock
+            </button>
+          )}
+          {canEditIssue && (
+            <button type="button" className="stock-btn-action stock-btn-outward" onClick={() => setIssuingStock(true)}>
+              <span>📤</span> + Issue Outward
+            </button>
+          )}
+          {canEditStock && (
+            <>
+              <button
+                type="button"
+                className="stock-btn-action stock-btn-secondary"
+                onClick={() => setCutoverModalOpen(true)}
+                title="Create an initial opening stock cutover draft."
+              >
+                <span>📋</span> Opening Stock
+              </button>
+              <button
+                type="button"
+                className="stock-btn-action stock-btn-secondary"
+                onClick={() => setPhysicalAuditOpen(true)}
+                title="Create a physical count audit session and variance draft."
+              >
+                <span>🔍</span> Physical Audit
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="stock-btn-action stock-btn-secondary"
@@ -645,9 +664,11 @@ function Register({ material, materialId, storeId, stores, onSelectStore }) {
           >
             <span>💾</span> Export CSV
           </button>
-          <button type="button" className="stock-btn-action stock-btn-secondary" onClick={() => navigate('/inventory/materials?new=1')}>
-            + Register Material
-          </button>
+          {canEditMaterials && (
+            <button type="button" className="stock-btn-action stock-btn-secondary" onClick={() => navigate('/inventory/materials?new=1')}>
+              + Register Material
+            </button>
+          )}
         </div>
       </div>
 
@@ -808,18 +829,22 @@ function Register({ material, materialId, storeId, stores, onSelectStore }) {
                               }
                               size="sm"
                             />
-                            <button
-                              type="button"
-                              className="table-edit"
-                              title="Edit this receipt"
-                              onClick={() => setEditingReceiptRow(row)}
-                            >Edit</button>
-                            <button
-                              type="button"
-                              className="table-delete"
-                              title="Cancel / delete this receipt"
-                              onClick={() => openDeleteConfirm('inward', row)}
-                            >Delete</button>
+                            {(canEditStock || canEditPurchasing) && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="table-edit"
+                                  title="Edit this receipt"
+                                  onClick={() => setEditingReceiptRow(row)}
+                                >Edit</button>
+                                <button
+                                  type="button"
+                                  className="table-delete"
+                                  title="Cancel / delete this receipt"
+                                  onClick={() => openDeleteConfirm('inward', row)}
+                                >Delete</button>
+                              </>
+                            )}
                           </div>
                         )}
                       </td>
@@ -889,7 +914,7 @@ function Register({ material, materialId, storeId, stores, onSelectStore }) {
                       <td style={{ textAlign: 'right', fontWeight: 700, color: '#ea580c', whiteSpace: 'nowrap' }}>{row.quantity} {row.unit_code_snapshot}</td>
                       <td style={{ color: '#64748b', maxWidth: 140, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{row.remarks || '—'}</td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {row.source_material_issue_id && (
+                        {row.source_material_issue_id && canEditIssue ? (
                           <>
                             <button
                               type="button"
@@ -905,7 +930,7 @@ function Register({ material, materialId, storeId, stores, onSelectStore }) {
                               onClick={() => openDeleteConfirm('outward', row)}
                             >Delete</button>
                           </>
-                        )}
+                        ) : <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>}
                       </td>
                     </tr>
                   ))}

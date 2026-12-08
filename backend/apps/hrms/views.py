@@ -68,14 +68,40 @@ from apps.hrms.services import (
     process_monthly_payroll,
 )
 from apps.permissions.models import CompanyRole, MembershipRole
+from apps.permissions.page_registry import ROLE_CODES, map_legacy_role
+from apps.permissions.services import seed_user_page_access, user_has_page_access
 
 User = get_user_model()
 
-HR_MANAGE_ROLES = {"SUPER_ADMIN", "ADMIN_DEMOA", "ADMIN_DEMOB", "HR_ADMINISTRATOR", "HR_MANAGER"}
-MASTERS_MANAGE_ROLES = {"SUPER_ADMIN", "ADMIN_DEMOA", "ADMIN_DEMOB", "HR_ADMINISTRATOR"}
-PAYROLL_MANAGE_ROLES = {"SUPER_ADMIN", "ADMIN_DEMOA", "ADMIN_DEMOB", "HR_ADMINISTRATOR"}
-LEAVE_APPROVE_ROLES = {"SUPER_ADMIN", "ADMIN_DEMOA", "ADMIN_DEMOB", "HR_ADMINISTRATOR", "HR_MANAGER", "DEPARTMENT_MANAGER"}
-REPORT_VIEW_ROLES = {"SUPER_ADMIN", "ADMIN_DEMOA", "ADMIN_DEMOB", "HR_ADMINISTRATOR", "HR_MANAGER", "MANAGEMENT"}
+
+def _has_page_view(user, *page_keys):
+    if user.is_superuser:
+        return True
+    if not getattr(user, "page_access_configured", False):
+        return False
+    return any(user_has_page_access(user, k, edit=False) for k in page_keys)
+
+
+def _has_page_edit(user, *page_keys):
+    if user.is_superuser:
+        return True
+    if not getattr(user, "page_access_configured", False):
+        return False
+    return any(user_has_page_access(user, k, edit=True) for k in page_keys)
+
+
+def _require_page_view(user, *page_keys, message="You do not have permission to view this HRMS resource."):
+    if not _has_page_view(user, *page_keys):
+        raise exceptions.PermissionDenied(message)
+
+
+def _require_page_edit(user, *page_keys, message="You do not have permission for this HRMS action."):
+    if not _has_page_edit(user, *page_keys):
+        raise exceptions.PermissionDenied(message)
+
+
+def _is_unconfigured_legacy_user(user):
+    return bool(user and user.is_authenticated and not user.is_superuser and not getattr(user, "page_access_configured", False))
 
 
 def _get_company_for_hrms(request, company_id):
@@ -91,32 +117,6 @@ def _get_company_for_hrms(request, company_id):
     return company
 
 
-def _get_user_role_codes(user, company_id):
-    if user.is_superuser:
-        return {"SUPER_ADMIN"}
-    membership = CompanyMembership.objects.filter(
-        user=user, company_id=company_id, is_active=True
-    ).first()
-    if not membership:
-        return set()
-    codes = set(
-        membership.role_assignments.filter(is_active=True, role__is_active=True)
-        .values_list("role__code", flat=True)
-    )
-    return codes or {"EMPLOYEE"}
-
-
-def _has_any_role(user, company_id, allowed_roles):
-    if user.is_superuser:
-        return True
-    return bool(_get_user_role_codes(user, company_id) & allowed_roles)
-
-
-def _require_role(user, company_id, allowed_roles, message="You do not have permission for this HRMS action."):
-    if not _has_any_role(user, company_id, allowed_roles):
-        raise exceptions.PermissionDenied(message)
-
-
 def _safe_str(val):
     return str(val).strip() if val is not None else ""
 
@@ -130,6 +130,17 @@ class MyHrmsProfileView(APIView):
 
     def get(self, request, company_id):
         _get_company_for_hrms(request, company_id)
+        if not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(
+                request.user,
+                "self_service",
+                "attendance",
+                "leave",
+                "holidays_shifts",
+                "employees",
+                "hr_dashboard",
+                "payroll",
+            )
         serializer = EmployeeSerializer(request.user, context={"company_id": company_id})
         return Response(serializer.data)
 
@@ -139,6 +150,8 @@ class DashboardSummaryView(APIView):
 
     def get(self, request, company_id):
         _get_company_for_hrms(request, company_id)
+        if not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(request.user, "hr_dashboard")
         summary = get_dashboard_summary(company_id)
         return Response(summary)
 
@@ -152,6 +165,15 @@ class EmployeeListCreateView(APIView):
 
     def get(self, request, company_id):
         _get_company_for_hrms(request, company_id)
+        legacy = _is_unconfigured_legacy_user(request.user)
+        if not legacy:
+            can_list = (
+                _has_page_view(request.user, "employees", "hr_dashboard", "payroll", "hr_reports_audit")
+                or _has_page_edit(request.user, "attendance", "leave", "holidays_shifts")
+            )
+            if not can_list:
+                raise exceptions.PermissionDenied("You do not have permission to view the employees directory.")
+
         qs = (
             User.objects.filter(
                 company_memberships__company_id=company_id,
@@ -170,7 +192,10 @@ class EmployeeListCreateView(APIView):
         if request.query_params.get("active_only") == "true":
             qs = qs.filter(is_active=True)
 
-        is_hr = _has_any_role(request.user, company_id, REPORT_VIEW_ROLES | HR_MANAGE_ROLES)
+        is_hr = (
+            request.user.is_superuser
+            or _has_page_view(request.user, "employees", "payroll", "hr_reports_audit")
+        )
         if is_hr:
             serializer = EmployeeSerializer(qs, many=True, context={"company_id": company_id})
         else:
@@ -180,7 +205,7 @@ class EmployeeListCreateView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES, "Only HR or Admin can create employees.")
+        _require_page_edit(request.user, "employees", message="Only HR or Admin can create employees.")
         data = request.data.copy()
 
         username = _safe_str(data.get("username"))
@@ -251,12 +276,18 @@ class EmployeeListCreateView(APIView):
             employment_status=(_safe_str(data.get("employment_status")) or "active").lower(),
             is_active=True,
         )
+        raw_role = _safe_str(data.get("role"))
+        mapped_role = raw_role.upper() if raw_role.upper() in ROLE_CODES else (map_legacy_role(raw_role) if raw_role else "")
+        if mapped_role and mapped_role in ROLE_CODES:
+            user.role = mapped_role
         password = _safe_str(data.get("password")) or "Employee@123"
         user.set_password(password)
         user.save()
 
+        seed_user_page_access(user, role_code=user.role or None, actor=request.user)
+
         membership, _ = company.memberships.get_or_create(user=user, defaults={"is_active": True})
-        role_code = _safe_str(data.get("role")) or "EMPLOYEE"
+        role_code = raw_role or "EMPLOYEE"
         role_obj = CompanyRole.objects.filter(company=company, code=role_code, is_active=True).first()
         if role_obj:
             MembershipRole.objects.get_or_create(membership=membership, role=role_obj, defaults={"is_active": True})
@@ -343,7 +374,12 @@ class EmployeeDetailView(APIView):
             User.objects.filter(company_memberships__company_id=company_id, company_memberships__is_active=True).distinct(),
             id=user_id,
         )
-        is_hr = _has_any_role(request.user, company_id, REPORT_VIEW_ROLES | HR_MANAGE_ROLES)
+        if not _is_unconfigured_legacy_user(request.user):
+            if request.user.id != user.id:
+                _require_page_view(request.user, "employees", "hr_reports_audit", "payroll")
+            else:
+                _require_page_view(request.user, "employees", "self_service", "attendance", "leave", "holidays_shifts", "payroll")
+        is_hr = request.user.is_superuser or _has_page_view(request.user, "employees", "hr_reports_audit", "payroll")
         if not is_hr and request.user.id != user.id:
             serializer = EmployeeDirectorySerializer(user, context={"company_id": company_id})
         else:
@@ -353,7 +389,7 @@ class EmployeeDetailView(APIView):
     @transaction.atomic
     def patch(self, request, company_id, user_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES, "Only HR or Admin can edit employees.")
+        _require_page_edit(request.user, "employees", message="Only HR or Admin can edit employees.")
         user = get_object_or_404(
             User.objects.filter(company_memberships__company_id=company_id, company_memberships__is_active=True).distinct(),
             id=user_id,
@@ -513,7 +549,7 @@ class EmployeeDetailView(APIView):
     @transaction.atomic
     def delete(self, request, company_id, user_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES, "Only HR or Admin can archive employees.")
+        _require_page_edit(request.user, "employees", message="Only HR or Admin can archive employees.")
         user = get_object_or_404(
             User.objects.filter(company_memberships__company_id=company_id).distinct(),
             id=user_id,
@@ -538,7 +574,7 @@ class EmployeeActivateView(APIView):
     @transaction.atomic
     def post(self, request, company_id, user_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(request.user, "employees")
         user = get_object_or_404(User.objects.filter(company_memberships__company_id=company_id).distinct(), id=user_id)
         user.is_active = True
         user.save(update_fields=["is_active"])
@@ -559,7 +595,7 @@ class EmployeeDeactivateView(APIView):
     @transaction.atomic
     def post(self, request, company_id, user_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(request.user, "employees")
         user = get_object_or_404(User.objects.filter(company_memberships__company_id=company_id).distinct(), id=user_id)
         user.is_active = False
         user.save(update_fields=["is_active"])
@@ -585,13 +621,29 @@ class DepartmentListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "designations", "user_management")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(
+                self.request.user,
+                "user_management",
+                "designations",
+                "employees",
+                "hr_dashboard",
+                "attendance",
+                "leave",
+                "holidays_shifts",
+                "payroll",
+                "hr_reports_audit",
+                "self_service",
+            )
         return Department.objects.filter(Q(company_id=company_id) | Q(company__isnull=True)).order_by("name")
 
     @transaction.atomic
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "designations", "user_management")
         obj = serializer.save(company=company)
         audit_record(actor=self.request.user, action="hrms.department.created", target_type="Department", target_id=obj.id, company=company, after={"name": obj.name})
 
@@ -603,16 +655,34 @@ class DepartmentDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "designations", "user_management")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(
+                self.request.user,
+                "user_management",
+                "designations",
+                "employees",
+                "hr_dashboard",
+                "attendance",
+                "leave",
+                "holidays_shifts",
+                "payroll",
+                "hr_reports_audit",
+                "self_service",
+            )
         return Department.objects.filter(Q(company_id=company_id) | Q(company__isnull=True))
 
     def perform_update(self, serializer):
         company_id = self.kwargs["company_id"]
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _get_company_for_hrms(self.request, company_id)
+        _require_page_edit(self.request.user, "designations", "user_management")
         serializer.save()
 
     def perform_destroy(self, instance):
         company_id = self.kwargs["company_id"]
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _get_company_for_hrms(self.request, company_id)
+        _require_page_edit(self.request.user, "designations", "user_management")
         instance.delete()
 
 
@@ -623,13 +693,17 @@ class DesignationListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "designations")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "designations", "employees", "hr_dashboard", "hr_reports_audit", "self_service")
         return Designation.objects.filter(Q(company_id=company_id) | Q(company__isnull=True)).select_related("department").order_by("name")
 
     @transaction.atomic
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "designations")
         obj = serializer.save(company=company)
         audit_record(actor=self.request.user, action="hrms.designation.created", target_type="Designation", target_id=obj.id, company=company, after={"name": obj.name, "code": obj.code})
 
@@ -641,13 +715,17 @@ class DesignationDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "designations")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "designations", "employees", "hr_dashboard", "hr_reports_audit", "self_service")
         return Designation.objects.filter(Q(company_id=company_id) | Q(company__isnull=True))
 
     @transaction.atomic
     def perform_update(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "designations")
         obj = serializer.save()
         audit_record(actor=self.request.user, action="hrms.designation.updated", target_type="Designation", target_id=obj.id, company=company, after={"name": obj.name, "is_active": obj.is_active})
 
@@ -655,7 +733,7 @@ class DesignationDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "designations")
         did = instance.id
         dname = instance.name
         instance.delete()
@@ -673,13 +751,17 @@ class ShiftListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "holidays_shifts")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "holidays_shifts", "attendance", "leave", "employees", "hr_dashboard", "self_service")
         return Shift.objects.filter(Q(company_id=company_id) | Q(company__isnull=True)).order_by("start_time")
 
     @transaction.atomic
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         obj = serializer.save(company=company)
         audit_record(actor=self.request.user, action="hrms.shift.created", target_type="Shift", target_id=obj.id, company=company, after={"name": obj.name, "grace_period_mins": obj.grace_period_mins})
 
@@ -691,13 +773,17 @@ class ShiftDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "holidays_shifts")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "holidays_shifts", "attendance", "leave", "employees", "hr_dashboard", "self_service")
         return Shift.objects.filter(Q(company_id=company_id) | Q(company__isnull=True))
 
     @transaction.atomic
     def perform_update(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         obj = serializer.save()
         audit_record(actor=self.request.user, action="hrms.shift.updated", target_type="Shift", target_id=obj.id, company=company, after={"name": obj.name, "grace_period_mins": obj.grace_period_mins, "is_active": obj.is_active})
 
@@ -705,7 +791,7 @@ class ShiftDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         sid, sname = instance.id, instance.name
         instance.delete()
         audit_record(actor=self.request.user, action="hrms.shift.deleted", target_type="Shift", target_id=sid, company=company, before={"name": sname})
@@ -719,6 +805,12 @@ class ShiftAssignmentListCreateView(generics.ListCreateAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = EmployeeShiftAssignment.objects.filter(company_id=company_id).select_related("user", "shift")
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "holidays_shifts", "employees", "attendance", "self_service")
+            can_view_all = _has_page_edit(self.request.user, "holidays_shifts", "employees") or _has_page_view(self.request.user, "employees", "hr_dashboard")
+            if not can_view_all:
+                qs = qs.filter(user=self.request.user)
+                return qs
         uid = self.request.query_params.get("user")
         if uid:
             qs = qs.filter(user_id=uid)
@@ -728,7 +820,7 @@ class ShiftAssignmentListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         user_obj = serializer.validated_data["user"]
         eff_from = serializer.validated_data["effective_from"]
         prev = EmployeeShiftAssignment.objects.filter(company=company, user=user_obj, effective_to__isnull=True).order_by("-effective_from").first()
@@ -750,7 +842,7 @@ class BulkShiftAssignView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(request.user, "holidays_shifts")
         shift_id = request.data.get("shift")
         user_ids = request.data.get("user_ids") or []
         eff_from_raw = request.data.get("effective_from") or timezone.localdate().isoformat()
@@ -788,13 +880,17 @@ class HolidayListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "holidays_shifts")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "holidays_shifts", "attendance", "leave", "self_service", "hr_dashboard")
         return Holiday.objects.filter(Q(company_id=company_id) | Q(company__isnull=True)).order_by("date")
 
     @transaction.atomic
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         h_date = serializer.validated_data.get("date")
         if Holiday.objects.filter(company=company, date=h_date).exists():
             raise exceptions.ValidationError({"date": f"A holiday already exists on {h_date} for this company."})
@@ -812,13 +908,17 @@ class HolidayDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "holidays_shifts")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "holidays_shifts", "attendance", "leave", "self_service", "hr_dashboard")
         return Holiday.objects.filter(Q(company_id=company_id) | Q(company__isnull=True))
 
     @transaction.atomic
     def perform_update(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         h_date = serializer.validated_data.get("date", serializer.instance.date)
         if Holiday.objects.filter(company=company, date=h_date).exclude(id=serializer.instance.id).exists():
             raise exceptions.ValidationError({"date": f"A holiday already exists on {h_date} for this company."})
@@ -829,7 +929,7 @@ class HolidayDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "holidays_shifts")
         hid, hname = instance.id, instance.name
         instance.delete()
         audit_record(actor=self.request.user, action="hrms.holiday.deleted", target_type="Holiday", target_id=hid, company=company, before={"name": hname})
@@ -846,13 +946,15 @@ class LeaveTypeListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "leave", "holidays_shifts", "designations", "self_service", "hr_dashboard")
         return LeaveType.objects.filter(Q(company_id=company_id) | Q(company__isnull=True)).order_by("name")
 
     @transaction.atomic
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "leave", "holidays_shifts")
         obj = serializer.save(company=company)
         audit_record(actor=self.request.user, action="hrms.leave_type.created", target_type="LeaveType", target_id=obj.id, company=company, after={"name": obj.name, "code": obj.code, "is_paid": obj.is_paid, "days_allowed": str(obj.days_allowed)})
 
@@ -864,15 +966,28 @@ class LeaveTypeDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "leave", "holidays_shifts")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "leave", "holidays_shifts", "designations", "self_service", "hr_dashboard")
         return LeaveType.objects.filter(Q(company_id=company_id) | Q(company__isnull=True))
 
     @transaction.atomic
     def perform_update(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, MASTERS_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "leave", "holidays_shifts")
         obj = serializer.save()
         audit_record(actor=self.request.user, action="hrms.leave_type.updated", target_type="LeaveType", target_id=obj.id, company=company, after={"name": obj.name, "is_active": obj.is_active})
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        company_id = self.kwargs["company_id"]
+        company = _get_company_for_hrms(self.request, company_id)
+        _require_page_edit(self.request.user, "leave", "holidays_shifts")
+        lid, lname = instance.id, instance.name
+        instance.delete()
+        audit_record(actor=self.request.user, action="hrms.leave_type.deleted", target_type="LeaveType", target_id=lid, company=company, before={"name": lname})
 
 
 class LeaveBalanceListView(APIView):
@@ -882,8 +997,10 @@ class LeaveBalanceListView(APIView):
         _get_company_for_hrms(request, company_id)
         year = int(request.query_params.get("year") or timezone.localdate().year)
         target_uid = request.query_params.get("user") or request.user.id
-        is_hr = _has_any_role(request.user, company_id, HR_MANAGE_ROLES | LEAVE_APPROVE_ROLES | REPORT_VIEW_ROLES)
-        if not is_hr and int(target_uid) != request.user.id:
+        if not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(request.user, "leave", "self_service", "hr_dashboard")
+        can_view_others = request.user.is_superuser or _has_page_edit(request.user, "leave") or _has_page_view(request.user, "hr_reports_audit", "employees")
+        if not can_view_others and int(target_uid) != request.user.id:
             raise exceptions.PermissionDenied("You can only view your own leave balances.")
         target_user = get_object_or_404(User, id=target_uid)
         balances = get_leave_balances(company_id, target_user, year)
@@ -902,7 +1019,7 @@ class LeaveBalanceAdjustView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(request.user, "leave")
         user_obj = get_object_or_404(User, id=request.data.get("user"))
         lt = get_object_or_404(LeaveType, id=request.data.get("leave_type"))
         year = int(request.data.get("year") or timezone.localdate().year)
@@ -935,9 +1052,14 @@ class AttendanceListCreateView(generics.ListCreateAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = AttendanceRecord.objects.filter(company_id=company_id).select_related("user", "shift")
-
-        is_hr = _has_any_role(self.request.user, company_id, HR_MANAGE_ROLES | REPORT_VIEW_ROLES | LEAVE_APPROVE_ROLES)
-        if not is_hr:
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "attendance", "self_service", "hr_dashboard", "payroll", "hr_reports_audit")
+        can_view_team = (
+            self.request.user.is_superuser
+            or _has_page_edit(self.request.user, "attendance")
+            or _has_page_view(self.request.user, "hr_reports_audit", "payroll")
+        )
+        if not can_view_team:
             qs = qs.filter(user=self.request.user)
         elif self.request.query_params.get("user"):
             qs = qs.filter(user_id=self.request.query_params.get("user"))
@@ -957,7 +1079,7 @@ class AttendanceListCreateView(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES, "Only HR/Admin can mark manual attendance.")
+        _require_page_edit(request.user, "attendance", message="You need Attendance Edit permission to mark manual attendance.")
 
         target_user_id = request.data.get("user")
         target_user = get_object_or_404(User, id=target_user_id)
@@ -1032,13 +1154,25 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
-        return AttendanceRecord.objects.filter(company_id=company_id)
+        qs = AttendanceRecord.objects.filter(company_id=company_id)
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "attendance")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "attendance", "self_service", "hr_dashboard", "payroll", "hr_reports_audit")
+        can_view_team = (
+            self.request.user.is_superuser
+            or _has_page_edit(self.request.user, "attendance")
+            or _has_page_view(self.request.user, "hr_reports_audit", "payroll")
+        )
+        if not can_view_team:
+            qs = qs.filter(user=self.request.user)
+        return qs
 
     @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(request.user, "attendance")
         instance = self.get_object()
 
         month_str = instance.date.strftime("%Y-%m")
@@ -1095,7 +1229,7 @@ class AttendanceDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "attendance")
         month_str = instance.date.strftime("%Y-%m")
         if is_payroll_locked(company_id, month_str):
             raise exceptions.ValidationError({"detail": f"Attendance for {month_str} is locked."})
@@ -1110,7 +1244,7 @@ class AttendanceBulkMarkView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES)
+        _require_page_edit(request.user, "attendance")
 
         att_date_raw = request.data.get("date")
         if not att_date_raw:
@@ -1166,7 +1300,9 @@ class AttendanceCheckInView(APIView):
         _get_company_for_hrms(request, company_id)
         target_user_id = request.data.get("user_id") or request.user.id
         if int(target_user_id) != request.user.id:
-            _require_role(request.user, company_id, HR_MANAGE_ROLES)
+            _require_page_edit(request.user, "attendance")
+        elif not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(request.user, "attendance", "self_service")
         target_user = get_object_or_404(User, id=target_user_id)
         try:
             record = do_check_in(user=target_user, company_id=company_id, actor=request.user)
@@ -1182,7 +1318,9 @@ class AttendanceCheckOutView(APIView):
         _get_company_for_hrms(request, company_id)
         target_user_id = request.data.get("user_id") or request.user.id
         if int(target_user_id) != request.user.id:
-            _require_role(request.user, company_id, HR_MANAGE_ROLES)
+            _require_page_edit(request.user, "attendance")
+        elif not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(request.user, "attendance", "self_service")
         target_user = get_object_or_404(User, id=target_user_id)
         try:
             record = do_check_out(user=target_user, company_id=company_id, actor=request.user)
@@ -1199,8 +1337,10 @@ class AttendanceRegularizationListCreateView(generics.ListCreateAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = AttendanceRegularization.objects.filter(company_id=company_id).select_related("user", "actioned_by")
-        is_hr = _has_any_role(self.request.user, company_id, HR_MANAGE_ROLES | LEAVE_APPROVE_ROLES)
-        if not is_hr:
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "attendance", "self_service")
+        can_view_team = self.request.user.is_superuser or _has_page_edit(self.request.user, "attendance")
+        if not can_view_team:
             qs = qs.filter(user=self.request.user)
         elif self.request.query_params.get("user"):
             qs = qs.filter(user_id=self.request.query_params.get("user"))
@@ -1212,7 +1352,9 @@ class AttendanceRegularizationListCreateView(generics.ListCreateAPIView):
         company = _get_company_for_hrms(self.request, company_id)
         target_user_id = self.request.data.get("user") or self.request.user.id
         if int(target_user_id) != self.request.user.id:
-            _require_role(self.request.user, company_id, HR_MANAGE_ROLES)
+            _require_page_edit(self.request.user, "attendance")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "attendance", "self_service")
         target_user = get_object_or_404(User, id=target_user_id)
         reg_date = serializer.validated_data["date"]
         if reg_date > timezone.localdate():
@@ -1229,7 +1371,7 @@ class AttendanceRegularizationDecisionView(APIView):
     @transaction.atomic
     def post(self, request, company_id, reg_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, HR_MANAGE_ROLES | LEAVE_APPROVE_ROLES)
+        _require_page_edit(request.user, "attendance")
         reg = get_object_or_404(AttendanceRegularization, id=reg_id, company_id=company_id)
         if reg.status != "PENDING":
             raise exceptions.ValidationError({"detail": "Regularization request has already been decided."})
@@ -1294,9 +1436,14 @@ class LeaveRequestListCreateView(generics.ListCreateAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = LeaveRequest.objects.filter(company_id=company_id).select_related("user", "leave_type", "actioned_by")
-
-        is_hr = _has_any_role(self.request.user, company_id, HR_MANAGE_ROLES | LEAVE_APPROVE_ROLES | REPORT_VIEW_ROLES)
-        if not is_hr:
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "leave", "self_service", "hr_dashboard", "hr_reports_audit")
+        can_view_team = (
+            self.request.user.is_superuser
+            or _has_page_edit(self.request.user, "leave")
+            or _has_page_view(self.request.user, "hr_reports_audit")
+        )
+        if not can_view_team:
             qs = qs.filter(user=self.request.user)
         elif self.request.query_params.get("user"):
             qs = qs.filter(user_id=self.request.query_params.get("user"))
@@ -1313,7 +1460,9 @@ class LeaveRequestListCreateView(generics.ListCreateAPIView):
         company = _get_company_for_hrms(self.request, company_id)
         target_user_id = self.request.data.get("user") or self.request.user.id
         if int(target_user_id) != self.request.user.id:
-            _require_role(self.request.user, company_id, HR_MANAGE_ROLES)
+            _require_page_edit(self.request.user, "leave")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "leave", "self_service")
         target_user = get_object_or_404(User, id=target_user_id)
 
         from_d = serializer.validated_data["from_date"]
@@ -1370,7 +1519,7 @@ class LeaveRequestDecisionView(APIView):
 
     def post(self, request, company_id, request_id):
         _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, LEAVE_APPROVE_ROLES, "Only HR or Department Managers can approve/reject leaves.")
+        _require_page_edit(request.user, "leave", message="You need Leave Edit permission to approve or reject leave requests.")
         leave_req = get_object_or_404(LeaveRequest, id=request_id, company_id=company_id)
         decision = _safe_str(request.data.get("decision")).upper()
         rejection_reason = _safe_str(request.data.get("rejection_reason"))
@@ -1393,9 +1542,11 @@ class LeaveRequestCancelView(APIView):
     def post(self, request, company_id, request_id):
         _get_company_for_hrms(request, company_id)
         leave_req = get_object_or_404(LeaveRequest, id=request_id, company_id=company_id)
-        is_hr = _has_any_role(request.user, company_id, HR_MANAGE_ROLES | LEAVE_APPROVE_ROLES)
-        if leave_req.user_id != request.user.id and not is_hr:
+        can_manage_team = request.user.is_superuser or _has_page_edit(request.user, "leave")
+        if leave_req.user_id != request.user.id and not can_manage_team:
             raise exceptions.PermissionDenied("You can only cancel your own leave requests.")
+        if leave_req.user_id == request.user.id and not can_manage_team and not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(request.user, "leave", "self_service")
         try:
             cancel_leave_request(leave_request=leave_req, actor=request.user)
         except DjangoValidationError as exc:
@@ -1415,9 +1566,10 @@ class SalaryStructureListCreateView(generics.ListCreateAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = SalaryStructure.objects.filter(company_id=company_id).select_related("user")
-
-        is_hr = _has_any_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES | HR_MANAGE_ROLES | REPORT_VIEW_ROLES)
-        if not is_hr:
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "payroll", "self_service", "hr_reports_audit")
+        can_view_all = self.request.user.is_superuser or _has_page_view(self.request.user, "payroll", "hr_reports_audit")
+        if not can_view_all:
             qs = qs.filter(user=self.request.user)
         elif self.request.query_params.get("user"):
             qs = qs.filter(user_id=self.request.query_params.get("user"))
@@ -1428,7 +1580,7 @@ class SalaryStructureListCreateView(generics.ListCreateAPIView):
     def perform_create(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "payroll")
         obj = serializer.save(company=company)
         audit_record(actor=self.request.user, action="hrms.salary_structure.created", target_type="SalaryStructure", target_id=obj.id, company=company, after={"user": obj.user_id, "basic": str(obj.basic), "net_salary": str(obj.net_salary)})
 
@@ -1441,7 +1593,12 @@ class SalaryStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = SalaryStructure.objects.filter(company_id=company_id)
-        if not _has_any_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES | HR_MANAGE_ROLES):
+        if self.request.method not in ("GET", "HEAD", "OPTIONS"):
+            _require_page_edit(self.request.user, "payroll")
+        elif not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "payroll", "self_service", "hr_reports_audit")
+        can_view_all = self.request.user.is_superuser or _has_page_view(self.request.user, "payroll", "hr_reports_audit")
+        if not can_view_all:
             qs = qs.filter(user=self.request.user)
         return qs
 
@@ -1449,7 +1606,7 @@ class SalaryStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_update(self, serializer):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "payroll")
         obj = serializer.save()
         audit_record(actor=self.request.user, action="hrms.salary_structure.updated", target_type="SalaryStructure", target_id=obj.id, company=company, after={"user": obj.user_id, "basic": str(obj.basic), "net_salary": str(obj.net_salary)})
 
@@ -1457,7 +1614,7 @@ class SalaryStructureDetailView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         company_id = self.kwargs["company_id"]
         company = _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(self.request.user, "payroll")
         sid = instance.id
         instance.delete()
         audit_record(actor=self.request.user, action="hrms.salary_structure.deleted", target_type="SalaryStructure", target_id=sid, company=company)
@@ -1468,13 +1625,15 @@ class HrmsCompanySettingsView(APIView):
 
     def get(self, request, company_id):
         _get_company_for_hrms(request, company_id)
+        if not _is_unconfigured_legacy_user(request.user):
+            _require_page_view(request.user, "payroll", "hr_dashboard", "attendance", "leave", "holidays_shifts", "designations", "employees", "self_service")
         settings_obj = get_company_settings(company_id)
         return Response(HrmsCompanySettingsSerializer(settings_obj).data)
 
     @transaction.atomic
     def patch(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES | MASTERS_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll", "designations")
         settings_obj = get_company_settings(company_id)
         serializer = HrmsCompanySettingsSerializer(settings_obj, data=request.data, partial=True)
         serializer.is_valid(raise_exception=True)
@@ -1494,7 +1653,7 @@ class PayrollRunListView(generics.ListAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES | REPORT_VIEW_ROLES)
+        _require_page_view(self.request.user, "payroll", "hr_reports_audit")
         qs = PayrollRun.objects.filter(company_id=company_id)
         month = self.request.query_params.get("month")
         if month:
@@ -1507,7 +1666,7 @@ class PayrollPreviewView(APIView):
 
     def get(self, request, company_id):
         _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES | REPORT_VIEW_ROLES)
+        _require_page_view(request.user, "payroll", "hr_reports_audit")
         month = request.query_params.get("month") or timezone.localdate().strftime("%Y-%m")
         unmarked_param = request.query_params.get("unmarked_paid")
         unmarked_override = None
@@ -1532,9 +1691,10 @@ class PayrollRecordListView(generics.ListAPIView):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
         qs = PayrollRecord.objects.filter(company_id=company_id).select_related("user", "user__employee_profile")
-
-        is_hr = _has_any_role(self.request.user, company_id, PAYROLL_MANAGE_ROLES | REPORT_VIEW_ROLES)
-        if not is_hr:
+        if not _is_unconfigured_legacy_user(self.request.user):
+            _require_page_view(self.request.user, "payroll", "self_service", "hr_reports_audit")
+        can_view_all = self.request.user.is_superuser or _has_page_view(self.request.user, "payroll", "hr_reports_audit")
+        if not can_view_all:
             qs = qs.filter(user=self.request.user)
         elif self.request.query_params.get("user"):
             qs = qs.filter(user_id=self.request.query_params.get("user"))
@@ -1552,7 +1712,7 @@ class PayrollAdjustmentView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month") or timezone.localdate().strftime("%Y-%m")
         if is_payroll_locked(company_id, month):
             raise exceptions.ValidationError({"detail": f"Payroll for {month} is locked. Revert to Draft before editing adjustments."})
@@ -1577,7 +1737,7 @@ class PayrollProcessView(APIView):
 
     def post(self, request, company_id):
         _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month") or timezone.localdate().strftime("%Y-%m")
         unmarked_override = request.data.get("unmarked_paid")
         if unmarked_override is None:
@@ -1603,7 +1763,7 @@ class PayrollApproveView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month") or timezone.localdate().strftime("%Y-%m")
         run = PayrollRun.objects.filter(company=company, month=month).first()
         if not run or run.status not in ("PROCESSED", "APPROVED"):
@@ -1623,7 +1783,7 @@ class PayrollRevertView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month") or timezone.localdate().strftime("%Y-%m")
         target_status = _safe_str(request.data.get("target_status")) or "DRAFT"
         if target_status not in ("DRAFT", "PROCESSED"):
@@ -1647,7 +1807,7 @@ class PayrollMarkAllPaidView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month") or timezone.localdate().strftime("%Y-%m")
         run = PayrollRun.objects.filter(company=company, month=month).first()
         if not run or run.status not in ("PROCESSED", "APPROVED"):
@@ -1672,7 +1832,7 @@ class PayrollMarkPaidView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month") or timezone.localdate().strftime("%Y-%m")
         user_id = request.data.get("user_id")
         amount = request.data.get("amount")
@@ -1707,7 +1867,7 @@ class PayrollMarkUnpaidView(APIView):
     @transaction.atomic
     def post(self, request, company_id):
         company = _get_company_for_hrms(request, company_id)
-        _require_role(request.user, company_id, PAYROLL_MANAGE_ROLES)
+        _require_page_edit(request.user, "payroll")
         month = request.data.get("month")
         user_id = request.data.get("user_id")
 
@@ -1731,7 +1891,7 @@ class HrmsAuditLogListView(generics.ListAPIView):
     def get_queryset(self):
         company_id = self.kwargs["company_id"]
         _get_company_for_hrms(self.request, company_id)
-        _require_role(self.request.user, company_id, HR_MANAGE_ROLES | REPORT_VIEW_ROLES)
+        _require_page_view(self.request.user, "hr_reports_audit")
         return (
             AuditLog.objects.filter(company_id=company_id, action__startswith="hrms.")
             .select_related("actor", "company")

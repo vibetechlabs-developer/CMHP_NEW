@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import BmrDocumentTab from './BmrDocumentTab'
@@ -11,6 +12,9 @@ import { documentsService } from './documentsService'
 import './DocumentManagement.css'
 
 export default function DocumentManagement({ companyId }) {
+  const { canEdit } = usePageAccess()
+  const canUploadBmr = canEdit('quality_assurance') || canEdit('production')
+  const canUploadCoa = canEdit('quality_assurance') || canEdit('quality_control')
   const [activeSubTab, setActiveSubTab] = useState('bmr')
   const [summary, setSummary] = useState(null)
   const [loadingSummary, setLoadingSummary] = useState(false)
@@ -167,6 +171,7 @@ export default function DocumentManagement({ companyId }) {
         <BmrDocumentTab
           key={`bmr-${refreshKey}`}
           companyId={companyId}
+          canUpload={canUploadBmr}
           onUploadClick={() => setBmrUploadOpen(true)}
           onPreviewClick={(doc) => handlePreview('BMR', doc)}
           onVersionsClick={(doc) => handleVersions('BMR', doc)}
@@ -177,6 +182,7 @@ export default function DocumentManagement({ companyId }) {
         <CoaDocumentTab
           key={`coa-${refreshKey}`}
           companyId={companyId}
+          canUpload={canUploadCoa}
           onUploadClick={() => setCoaUploadOpen(true)}
           onPreviewClick={(doc) => handlePreview('COA', doc)}
           onVersionsClick={(doc) => handleVersions('COA', doc)}

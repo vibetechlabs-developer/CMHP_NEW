@@ -26,6 +26,7 @@ import MaterialSearchSelect from '../../store/MaterialSearchSelect'
 import IssueOutwardModal from '../../store/IssueOutwardModal'
 import { qualityStatusService } from '../qualityStatusService'
 import { finishedGoodsService } from '../finishedGoodsService'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import './StockTab.css'
 import './CommonInventory.css'
 
@@ -49,6 +50,8 @@ function newAllocationRequestId() {
 
 export default function StockTab({ storeId: propStoreId, stores: propStores, onSelectStore }) {
   const navigate = useNavigate()
+  const { canEdit } = usePageAccess()
+  const canEditIssue = canEdit('issue_return')
 
   // Store resolution
   const [storeId, setStoreId] = useState(propStoreId || null)
@@ -885,23 +888,25 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
                               📋 Register
                             </Link>
 
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              disabled={isDepleted}
-                              onClick={() =>
-                                handleOpenIssue(
-                                  row.material_id,
-                                  row.material_code,
-                                  row.material_name,
-                                  row.source_company_id,
-                                  `Outward issue for ${row.material_code}`
-                                )
-                              }
-                              title="Issue material from store to production"
-                            >
-                              📤 Issue
-                            </Button>
+                            {canEditIssue && (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                disabled={isDepleted}
+                                onClick={() =>
+                                  handleOpenIssue(
+                                    row.material_id,
+                                    row.material_code,
+                                    row.material_name,
+                                    row.source_company_id,
+                                    `Outward issue for ${row.material_code}`
+                                  )
+                                }
+                                title="Issue material from store to production"
+                              >
+                                📤 Issue
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>

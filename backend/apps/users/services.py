@@ -6,6 +6,7 @@ from apps.companies.models import CompanyMembership
 from apps.permissions.models import MembershipRole
 from apps.permissions.services import assign_role as _assign_role
 from apps.permissions.services import deactivate_role_assignment as _deactivate_role_assignment
+from apps.permissions.services import seed_user_page_access
 
 User = get_user_model()
 
@@ -22,6 +23,7 @@ USER_TRACKED_FIELDS = [
     "joining_date",
     "employment_status",
     "shift",
+    "role",
 ]
 
 
@@ -51,18 +53,19 @@ def create_user(
     joining_date=None,
     employment_status=User.EmploymentStatus.ACTIVE,
     shift="",
+    role="",
     **extra_kwargs,
 ):
-    """Create an ordinary user via Django's normal user-creation path
-    (`UserManager.create_user`, which hashes the password with
-    `set_password()` - never stored/logged in plaintext, and never
-    included in the audit `after` snapshot below). Leaves
-    is_staff/is_superuser at their model defaults (False) and creates no
-    membership or role assignment.
+    """Create a user via Django's normal user-creation path. When `role` is
+    provided, seeds UserPageAccess ticks from the role defaults; ADMIN also
+    grants is_superuser=True.
     """
     if not employee_id:
         count = User.objects.count() + 1
         employee_id = f"EMP-{count:03d}"
+
+    normalized_role = (role or "").strip().upper()
+    is_admin_role = normalized_role == "ADMIN"
 
     user = User.objects.create_user(
         username=username,
@@ -78,7 +81,13 @@ def create_user(
         joining_date=joining_date,
         employment_status=employment_status,
         shift=shift,
+        role=normalized_role,
+        is_superuser=is_admin_role,
+        is_staff=is_admin_role,
     )
+    if normalized_role:
+        seed_user_page_access(user, role_code=normalized_role, actor=actor, sync_store=True)
+
     record(
         actor=actor,
         action="user.created",
@@ -92,17 +101,29 @@ def create_user(
 @transaction.atomic
 def update_user(*, actor, user, data):
     """Apply only the changed fields from `data` (already restricted to
-    USER_TRACKED_FIELDS by the caller's serializer). A request that
-    resubmits identical values changes nothing and creates no audit entry.
+    USER_TRACKED_FIELDS by the caller's serializer). Changing `role` updates
+    the role label (and ADMIN superuser flag) WITHOUT changing page access ticks.
     """
     before = _user_snapshot(user)
     changed = {field: value for field, value in data.items() if getattr(user, field) != value}
     if not changed:
         return user
 
+    update_fields = [*changed.keys(), "updated_at"]
     for field, value in changed.items():
         setattr(user, field, value)
-    user.save(update_fields=[*changed.keys(), "updated_at"])
+
+    if "role" in changed:
+        new_role = (changed["role"] or "").strip().upper()
+        if new_role == "ADMIN" and not user.is_superuser:
+            user.is_superuser = True
+            user.is_staff = True
+            update_fields.extend(["is_superuser", "is_staff"])
+        elif new_role and new_role != "ADMIN" and user.is_superuser:
+            user.is_superuser = False
+            update_fields.append("is_superuser")
+
+    user.save(update_fields=list(dict.fromkeys(update_fields)))
 
     record(
         actor=actor,

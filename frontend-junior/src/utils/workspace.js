@@ -61,20 +61,17 @@ export const WORKSPACE_OPTIONS = {
 export function isSuperAdmin(user) {
   return Boolean(
     user?.is_superuser ||
+    user?.profile?.role === 'ADMIN' ||
     user?.profile?.role === 'SUPER_ADMIN'
   )
 }
 
 
-// Kept from frontend-junior's own original workspace.js - still used by
-// utils/companyScope.js (isManagerOrAdmin) and, through it, by several
-// still-mock screens (HR, Invoicing, Quality, Operations).
-// Not part of the real auth/permission path itself - those always check
-// the server, never this label (see authService.js's own docstring).
 export function isManagementRole(user) {
   const role = user?.profile?.role || user?.role
   return Boolean(
     isSuperAdmin(user) ||
+    role === 'GENERAL_MANAGER' ||
     role === 'MANAGEMENT'
   )
 }
@@ -86,6 +83,7 @@ export function isHrRole(user) {
     user?.profile?.role
 
   return [
+    'HR',
     'HR_ADMINISTRATOR',
     'HR_MANAGER',
   ].includes(role)
@@ -179,9 +177,19 @@ export function hasBothCompanyAccess(user) {
 
 
 export function hasCommonInventoryAccess(user) {
+  const pages = user?.page_access || {}
+  const hasAnyInvPage = [
+    'inventory_stock',
+    'materials_suppliers',
+    'purchasing',
+    'issue_return',
+    'batch_planning',
+    'control_samples',
+  ].some((k) => pages[k] === 'view' || pages[k] === 'edit')
 
   return Boolean(
     isSuperAdmin(user) ||
+    hasAnyInvPage ||
     user?.profile?.can_access_common_inventory
   )
 

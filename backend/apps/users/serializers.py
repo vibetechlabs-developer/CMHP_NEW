@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from apps.companies.models import CompanyMembership
 from apps.permissions.models import MembershipRole
+from apps.permissions.page_registry import ROLE_CODES, ROLE_LABELS
 
 User = get_user_model()
 
@@ -39,6 +40,8 @@ class UserSerializer(serializers.ModelSerializer):
     """
 
     memberships_url = serializers.SerializerMethodField()
+    role = serializers.SerializerMethodField()
+    role_label = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -61,6 +64,8 @@ class UserSerializer(serializers.ModelSerializer):
             "joining_date",
             "employment_status",
             "shift",
+            "role",
+            "role_label",
             "memberships_url",
         ]
         read_only_fields = fields
@@ -68,9 +73,19 @@ class UserSerializer(serializers.ModelSerializer):
     def get_memberships_url(self, obj):
         return f"/api/v1/users/{obj.id}/memberships/"
 
+    def get_role(self, obj):
+        if obj.is_superuser:
+            return "ADMIN"
+        return getattr(obj, "role", "") or ""
+
+    def get_role_label(self, obj):
+        code = self.get_role(obj)
+        return ROLE_LABELS.get(code, code or "Legacy / Custom")
+
 
 class UserCreateSerializer(serializers.ModelSerializer):
     initial_password = serializers.CharField(write_only=True, trim_whitespace=False)
+    role = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
         model = User
@@ -88,6 +103,7 @@ class UserCreateSerializer(serializers.ModelSerializer):
             "joining_date",
             "employment_status",
             "shift",
+            "role",
         ]
         extra_kwargs = {
             "email": {"required": False, "allow_blank": True},
@@ -101,7 +117,14 @@ class UserCreateSerializer(serializers.ModelSerializer):
             "shift": {"required": False, "allow_blank": True, "max_length": 50},
             "joining_date": {"required": False, "allow_null": True},
             "employment_status": {"required": False},
+            "role": {"required": False, "allow_blank": True},
         }
+
+    def validate_role(self, value):
+        cleaned = (value or "").strip().upper()
+        if cleaned and cleaned not in ROLE_CODES:
+            raise serializers.ValidationError(f"Role must be one of {list(ROLE_CODES)}.")
+        return cleaned
 
     def validate(self, attrs):
         _reject_prohibited_fields(self.initial_data, _PROHIBITED_ON_CREATE)
@@ -113,11 +136,9 @@ class UserCreateSerializer(serializers.ModelSerializer):
 
 
 class UserUpdateSerializer(serializers.ModelSerializer):
-    """PATCH-only: username/email/first_name/last_name. Uniqueness is
-    enforced by DRF's normal auto-generated UniqueValidator (which
-    excludes this instance's own row), same as any other ModelSerializer
-    update - no extra code needed for that.
-    """
+    """PATCH-only: identity/work fields + role. Updating role never changes page ticks."""
+
+    role = serializers.CharField(required=False, allow_blank=True)
 
     class Meta:
         model = User
@@ -134,6 +155,7 @@ class UserUpdateSerializer(serializers.ModelSerializer):
             "employment_status",
             "shift",
             "common_inventory_access",
+            "role",
         ]
         extra_kwargs = {
             "username": {"required": False},
@@ -148,7 +170,14 @@ class UserUpdateSerializer(serializers.ModelSerializer):
             "shift": {"required": False, "allow_blank": True, "max_length": 50},
             "joining_date": {"required": False, "allow_null": True},
             "employment_status": {"required": False},
+            "role": {"required": False, "allow_blank": True},
         }
+
+    def validate_role(self, value):
+        cleaned = (value or "").strip().upper()
+        if cleaned and cleaned not in ROLE_CODES:
+            raise serializers.ValidationError(f"Role must be one of {list(ROLE_CODES)}.")
+        return cleaned
 
     def validate(self, attrs):
         _reject_prohibited_fields(self.initial_data, _PROHIBITED_ON_UPDATE)

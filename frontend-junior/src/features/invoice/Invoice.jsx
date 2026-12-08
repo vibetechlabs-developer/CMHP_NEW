@@ -24,6 +24,7 @@ import {
   AlertIcon,
 } from '../../components/icons'
 import useAuth from '../../hooks/useAuth'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './Invoice.css'
 
 const STATUS_FILTERS = [
@@ -140,6 +141,8 @@ function statusTone(status) {
 
 export default function Invoice() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
+  const canEditInvoice = canEdit('invoices')
   const location = useLocation()
   const navigate = useNavigate()
   const dispatch = useDispatch()
@@ -923,7 +926,7 @@ export default function Invoice() {
             <Button variant="secondary" onClick={() => setShowHistory((visible) => !visible)} aria-expanded={showHistory}>
               {showHistory ? 'Hide Invoice History' : 'Invoice History'}
             </Button>
-            <Button onClick={openCreate}>+ Create Invoice</Button>
+            {canEditInvoice && <Button onClick={openCreate}>+ Create Invoice</Button>}
           </div>
         </div>
 
@@ -1023,7 +1026,7 @@ export default function Invoice() {
                       >
                         Print
                       </button>
-                      {inv.status !== 'PAID' && inv.status !== 'CANCELLED' && (
+                      {canEditInvoice && inv.status !== 'PAID' && inv.status !== 'CANCELLED' && (
                         <button
                           type="button"
                           className="inv-action-btn inv-btn-pay"
@@ -1062,9 +1065,9 @@ export default function Invoice() {
                 >
                   Clear Filters
                 </button>
-              ) : (
+              ) : canEditInvoice ? (
                 <Button onClick={openCreate}>+ Create Invoice</Button>
-              )}
+              ) : null}
             </div>
           )}
         </div>
@@ -1080,7 +1083,7 @@ export default function Invoice() {
           footer={
             <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
               <div>
-                {viewing.status !== 'CANCELLED' && (
+                {canEditInvoice && viewing.status !== 'CANCELLED' && (
                   <Button
                     variant="secondary"
                     onClick={() => setCancelModalOpen(true)}
@@ -1097,7 +1100,7 @@ export default function Invoice() {
                 <Button variant="secondary" onClick={handlePrint}>
                   Print Invoice
                 </Button>
-                {viewing.status !== 'PAID' && viewing.status !== 'CANCELLED' && (
+                {canEditInvoice && viewing.status !== 'PAID' && viewing.status !== 'CANCELLED' && (
                   <Button onClick={() => openRecordPayment(viewing)}>
                     Record Payment
                   </Button>

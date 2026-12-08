@@ -6,7 +6,7 @@ import {
 } from 'react-router-dom'
 
 import ProtectedRoute, {
-  RoleRoute,
+  PageRoute,
 } from './ProtectedRoute'
 
 import PublicRoute
@@ -206,9 +206,11 @@ export default function AppRoutes() {
           <Route
             path="/dashboard"
             element={
-              <Suspense fallback={<p role="status">Loading dashboard…</p>}>
-                <Dashboard />
-              </Suspense>
+              <PageRoute pageKey="dashboard">
+                <Suspense fallback={<p role="status">Loading dashboard…</p>}>
+                  <Dashboard />
+                </Suspense>
+              </PageRoute>
             }
           />
 
@@ -220,16 +222,9 @@ export default function AppRoutes() {
           <Route
             path="/companies"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'HR_ADMINISTRATOR',
-                  'HR_MANAGER',
-                ]}
-              >
+              <PageRoute pageKey="user_management">
                 <Companies />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -255,14 +250,18 @@ export default function AppRoutes() {
           <Route
             path="/products"
             element={
-              <ProductsPage />
+              <PageRoute pageKey="products">
+                <ProductsPage />
+              </PageRoute>
             }
           />
 
           <Route
             path="/products/:companyId/:productId/formulas"
             element={
-              <FormulaWorkspacePage />
+              <PageRoute pageKey="products">
+                <FormulaWorkspacePage />
+              </PageRoute>
             }
           />
 
@@ -276,14 +275,20 @@ export default function AppRoutes() {
 
           <Route
             path="/orders"
-            element={<Orders />}
+            element={
+              <PageRoute pageKey="orders">
+                <Orders />
+              </PageRoute>
+            }
           />
 
 
           <Route
             path="/quality"
             element={
-              <Quality />
+              <PageRoute pageKey="quality_assurance">
+                <Quality />
+              </PageRoute>
             }
           />
 
@@ -291,7 +296,9 @@ export default function AppRoutes() {
           <Route
             path="/material-qc"
             element={
-              <MaterialQC />
+              <PageRoute pageKey="quality_control">
+                <MaterialQC />
+              </PageRoute>
             }
           />
 
@@ -299,14 +306,18 @@ export default function AppRoutes() {
           <Route
             path="/qc"
             element={
-              <QcList />
+              <PageRoute pageKey="quality_control">
+                <QcList />
+              </PageRoute>
             }
           />
 
           <Route
             path="/qc/view/:orderId"
             element={
-              <QcViewPage />
+              <PageRoute pageKey="quality_control">
+                <QcViewPage />
+              </PageRoute>
             }
           />
 
@@ -318,54 +329,27 @@ export default function AppRoutes() {
           <Route
             path="/production"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="production">
                 <Production />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/production/bmr"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="production">
                 <BmrForm />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/production/bmr/:orderId"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="production">
                 <BmrForm />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -373,18 +357,9 @@ export default function AppRoutes() {
           <Route
             path="/records"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="records">
                 <RecordsPage />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -398,97 +373,54 @@ export default function AppRoutes() {
           <Route
             path="/dispatch"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="dispatch">
                 <DispatchPage />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/production/invoice/:orderId"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="invoices">
                 <ProductionInvoice />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/invoices/new"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="invoices">
                 <InvoiceViewPage isNew />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/invoices/view/:id"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="invoices">
                 <InvoiceViewPage />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/invoices/:id"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'DEPARTMENT_MANAGER',
-                  'STORES_MANAGER',
-                  'HR_MANAGER',
-                  'EMPLOYEE',
-                ]}
-              >
+              <PageRoute pageKey="invoices">
                 <InvoiceViewPage />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
           <Route
             path="/invoices"
             element={
-              <Invoice />
+              <PageRoute pageKey="invoices">
+                <Invoice />
+              </PageRoute>
             }
           />
 
@@ -499,7 +431,11 @@ export default function AppRoutes() {
 
           <Route
             path="/customer-management"
-            element={<CustomerManagement />}
+            element={
+              <PageRoute pageKey="customers">
+                <CustomerManagement />
+              </PageRoute>
+            }
           />
 
 
@@ -510,7 +446,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms"
             element={
-              <HrDashboard />
+              <PageRoute pageKey="hr_dashboard">
+                <HrDashboard />
+              </PageRoute>
             }
           />
 
@@ -525,16 +463,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/employees"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'HR_ADMINISTRATOR',
-                  'HR_MANAGER',
-                ]}
-              >
+              <PageRoute pageKey="employees">
                 <Employees />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -542,7 +473,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/attendance"
             element={
-              <Attendance />
+              <PageRoute pageKey="attendance">
+                <Attendance />
+              </PageRoute>
             }
           />
 
@@ -550,7 +483,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/leave"
             element={
-              <Leave />
+              <PageRoute pageKey="leave">
+                <Leave />
+              </PageRoute>
             }
           />
 
@@ -558,7 +493,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/holidays"
             element={
-              <Holidays />
+              <PageRoute pageKey="holidays_shifts">
+                <Holidays />
+              </PageRoute>
             }
           />
 
@@ -566,7 +503,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/shifts"
             element={
-              <Shifts />
+              <PageRoute pageKey="holidays_shifts">
+                <Shifts />
+              </PageRoute>
             }
           />
 
@@ -574,16 +513,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/designations"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'HR_ADMINISTRATOR',
-                  'HR_MANAGER',
-                ]}
-              >
+              <PageRoute pageKey="designations">
                 <Designations />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -596,15 +528,17 @@ export default function AppRoutes() {
 
 
           {/* =================================================
-              PAYROLL (Admin management or Employee own salary)
+              PAYROLL
               ================================================= */}
 
           <Route
             path="/hrms/payroll"
             element={
-              <Payroll
-                initialTab="structures"
-              />
+              <PageRoute pageKey="payroll">
+                <Payroll
+                  initialTab="structures"
+                />
+              </PageRoute>
             }
           />
 
@@ -616,11 +550,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/my-salary"
             element={
-              <RoleRoute
-                nonAdminOnly
-              >
+              <PageRoute pageKey="self_service">
                 <MySalary />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -632,17 +564,11 @@ export default function AppRoutes() {
           <Route
             path="/hrms/salary-history"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'HR_ADMINISTRATOR',
-                ]}
-              >
+              <PageRoute pageKey="payroll">
                 <Payroll
                   initialTab="history"
                 />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -660,16 +586,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/audit-log"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'HR_ADMINISTRATOR',
-                  'HR_MANAGER',
-                ]}
-              >
+              <PageRoute pageKey="hr_reports_audit">
                 <AuditLog />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 
@@ -681,16 +600,9 @@ export default function AppRoutes() {
           <Route
             path="/hrms/reports"
             element={
-              <RoleRoute
-                roles={[
-                  'SUPER_ADMIN',
-                  'MANAGEMENT',
-                  'HR_ADMINISTRATOR',
-                  'HR_MANAGER',
-                ]}
-              >
+              <PageRoute pageKey="hr_reports_audit">
                 <HrReports />
-              </RoleRoute>
+              </PageRoute>
             }
           />
 

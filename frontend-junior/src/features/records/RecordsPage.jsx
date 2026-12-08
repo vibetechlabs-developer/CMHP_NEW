@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import api from '../../api/axios'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/companySelectors'
 import { getRealScopedCompanyId } from '../../utils/companyScope'
 import { getErrorMessage } from '../../utils/errors'
@@ -13,6 +14,8 @@ import './RecordsPage.css'
 
 export default function RecordsPage({ mode = 'records' }) {
   const navigate = useNavigate()
+  const { canEdit } = usePageAccess()
+  const canEditRecords = canEdit('records')
   const compKey = useSelector(selectActiveCompanyKey)
   const activeCompId = useSelector(selectActiveCompanyId)
   const companyId = activeCompId || (compKey === 'tej' ? 3 : 2)
@@ -574,24 +577,28 @@ export default function RecordsPage({ mode = 'records' }) {
 
                             {/* 7. Actions */}
                             <td>
-                              <div className="records-actions-cell" style={{ justifyContent: 'center' }}>
-                                <button
-                                  type="button"
-                                  className="records-btn-return-prod"
-                                  onClick={() => handleOpenReturnToProd(order)}
-                                  title="Return this order back to Production for modifications"
-                                >
-                                  ↩ Return to Production
-                                </button>
-                                <button
-                                  type="button"
-                                  className="records-btn-back-coa"
-                                  onClick={() => handleOpenBackToCoa(order)}
-                                  title="Return this order's COA back to QC for revision"
-                                >
-                                  ⟲ Back to COA
-                                </button>
-                              </div>
+                              {canEditRecords ? (
+                                <div className="records-actions-cell" style={{ justifyContent: 'center' }}>
+                                  <button
+                                    type="button"
+                                    className="records-btn-return-prod"
+                                    onClick={() => handleOpenReturnToProd(order)}
+                                    title="Return this order back to Production for modifications"
+                                  >
+                                    ↩ Return to Production
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="records-btn-back-coa"
+                                    onClick={() => handleOpenBackToCoa(order)}
+                                    title="Return this order's COA back to QC for revision"
+                                  >
+                                    ⟲ Back to COA
+                                  </button>
+                                </div>
+                              ) : (
+                                <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                              )}
                             </td>
                           </>
                         ) : (
@@ -766,25 +773,29 @@ export default function RecordsPage({ mode = 'records' }) {
 
                             {/* 14. Actions (Return to Production | Back to COA) */}
                             <td>
-                              <div className="records-actions-cell">
-                                <button
-                                  type="button"
-                                  className="records-btn-return-prod"
-                                  onClick={() => handleOpenReturnToProd(order)}
-                                  title="Return order back to active Production (unlocks BMR & production attachments)"
-                                >
-                                  ↩ Return to Production
-                                </button>
+                              {canEditRecords ? (
+                                <div className="records-actions-cell">
+                                  <button
+                                    type="button"
+                                    className="records-btn-return-prod"
+                                    onClick={() => handleOpenReturnToProd(order)}
+                                    title="Return order back to active Production (unlocks BMR & production attachments)"
+                                  >
+                                    ↩ Return to Production
+                                  </button>
 
-                                <button
-                                  type="button"
-                                  className="records-btn-back-coa"
-                                  onClick={() => handleOpenBackToCoa(order)}
-                                  title="Return COA to QC for revisions"
-                                >
-                                  ↩ Back to COA
-                                </button>
-                              </div>
+                                  <button
+                                    type="button"
+                                    className="records-btn-back-coa"
+                                    onClick={() => handleOpenBackToCoa(order)}
+                                    title="Return COA to QC for revisions"
+                                  >
+                                    ↩ Back to COA
+                                  </button>
+                                </div>
+                              ) : (
+                                <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                              )}
                             </td>
                           </>
                         )}

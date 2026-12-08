@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -14,7 +15,7 @@ import { recordAudit } from '../../utils/audit'
 
 import { hrService } from './hrService'
 import { companyDisplayName, todayStr } from './hrUtils'
-import { allowedCompanyIds, canManageMasters } from './permissions'
+import { allowedCompanyIds } from './permissions'
 
 import '../companies/Companies.css'
 import './Hrms.css'
@@ -56,10 +57,12 @@ function formatTime12(time24) {
 
 export default function Shifts() {
   const { user } = useAuth()
+  const { canView, canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canManage = canManageMasters(user)
+  const canViewShifts = canView('holidays_shifts')
+  const canManage = canEdit('holidays_shifts')
 
   const [shifts, setShifts] = useState([])
   const [companies, setCompanies] = useState([])
@@ -408,8 +411,8 @@ export default function Shifts() {
     }
   }
 
-  // Non-manager view: My Assigned Shift
-  if (!canManage) {
+  // Self-service fallback view if holidays_shifts master is hidden
+  if (!canViewShifts) {
     const myEmployee =
       employees.find(
         (e) =>
@@ -537,14 +540,22 @@ export default function Shifts() {
         ]}
         title="Shift Masters"
         subtitle="Configure standard, overnight, and custom shift schedules, timings, break durations, and staff allocations."
-        primaryAction={{
-          label: '+ Add Shift',
-          onClick: openCreate,
-        }}
-        secondaryAction={{
-          label: '👥 Bulk Assign Shift',
-          onClick: openBulkModal,
-        }}
+        primaryAction={
+          canManage
+            ? {
+                label: '+ Add Shift',
+                onClick: openCreate,
+              }
+            : undefined
+        }
+        secondaryAction={
+          canManage
+            ? {
+                label: '👥 Bulk Assign Shift',
+                onClick: openBulkModal,
+              }
+            : undefined
+        }
       />
 
       {/* KPI METRIC CARDS */}
@@ -900,40 +911,44 @@ export default function Shifts() {
                       </td>
 
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        <div
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'flex-end',
-                            gap: 6,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="table-edit"
-                            onClick={() => openEdit(shift)}
+                        {canManage ? (
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'flex-end',
+                              gap: 6,
+                            }}
                           >
-                            Edit
-                          </button>
+                            <button
+                              type="button"
+                              className="table-edit"
+                              onClick={() => openEdit(shift)}
+                            >
+                              Edit
+                            </button>
 
-                          <button
-                            type="button"
-                            className={
-                              shift.is_active ? 'table-delete' : 'table-edit'
-                            }
-                            onClick={() => changeStatus(shift)}
-                          >
-                            {shift.is_active ? 'Deactivate' : 'Reactivate'}
-                          </button>
+                            <button
+                              type="button"
+                              className={
+                                shift.is_active ? 'table-delete' : 'table-edit'
+                              }
+                              onClick={() => changeStatus(shift)}
+                            >
+                              {shift.is_active ? 'Deactivate' : 'Reactivate'}
+                            </button>
 
-                          <button
-                            type="button"
-                            className="table-delete"
-                            onClick={() => remove(shift)}
-                          >
-                            Delete
-                          </button>
-                        </div>
+                            <button
+                              type="button"
+                              className="table-delete"
+                              onClick={() => remove(shift)}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 11.5, color: '#94a3b8' }}>View only</span>
+                        )}
                       </td>
                     </tr>
                   )

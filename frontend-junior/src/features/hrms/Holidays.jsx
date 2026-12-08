@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -14,7 +15,7 @@ import { recordAudit } from '../../utils/audit'
 
 import { hrService } from './hrService'
 import { companyDisplayName, todayStr } from './hrUtils'
-import { allowedCompanyIds, canManageMasters } from './permissions'
+import { allowedCompanyIds } from './permissions'
 
 import '../companies/Companies.css'
 import './Hrms.css'
@@ -42,10 +43,11 @@ const EMPTY_FORM = {
 
 export default function Holidays() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canManage = canManageMasters(user)
+  const canManage = canEdit('holidays_shifts')
 
   const [holidays, setHolidays] = useState([])
   const [companies, setCompanies] = useState([])

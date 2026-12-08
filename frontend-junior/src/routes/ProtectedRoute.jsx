@@ -5,92 +5,41 @@ import {
 } from 'react-router-dom'
 
 import useAuth from '../hooks/useAuth'
+import { usePageAccess } from '../hooks/usePageAccess'
 
 import {
   getCurrentWorkspace,
+  hasCommonInventoryAccess,
   requiresWorkspaceSelection,
   WORKSPACES,
 } from '../utils/workspace'
 
-
-const normalizeRole = (user) =>
-  String(
-    user?.profile?.role ||
-    user?.role ||
-    ''
-  )
-    .trim()
-    .toUpperCase()
-
-
-const isSuperAdmin = (user) =>
-  Boolean(
-    user?.is_superuser ||
-    normalizeRole(user) ===
-      'SUPER_ADMIN'
-  )
-
-
 /*
- * Route-level permission guard.
- * Sidebar visibility is only navigation control;
- * this component also protects direct URL access.
+ * Page-level permission guard.
+ * Reads live page access from PageAccessContext (single source of truth).
+ * Redirects unauthorized users cleanly to /dashboard (never shows Access Restricted).
  */
-export function RoleRoute({
-  roles = [],
-  adminOnly = false,
-  nonAdminOnly = false,
+export function PageRoute({
+  pageKey = null,
+  pageKeys = [],
   children,
 }) {
+  const { loaded, canAnyView } = usePageAccess()
+  const location = useLocation()
 
-  const {
-    user,
-  } = useAuth()
-
-  const location =
-    useLocation()
-
-  const role =
-    normalizeRole(user)
-
-  const admin =
-    isSuperAdmin(user)
-
-  if (adminOnly && !admin) {
-    return (
-      <Navigate
-        to="/dashboard"
-        state={{
-          from: location,
-        }}
-        replace
-      />
-    )
+  if (!loaded) {
+    return null
   }
 
-  if (nonAdminOnly && admin) {
-    return (
-      <Navigate
-        to="/dashboard"
-        state={{
-          from: location,
-        }}
-        replace
-      />
-    )
-  }
+  const keys = Array.isArray(pageKeys) && pageKeys.length > 0
+    ? pageKeys
+    : (pageKey ? [pageKey] : [])
 
-  if (
-    roles.length > 0 &&
-    !admin &&
-    !roles.includes(role)
-  ) {
+  if (keys.length > 0 && !canAnyView(...keys)) {
     return (
       <Navigate
         to="/dashboard"
-        state={{
-          from: location,
-        }}
+        state={{ from: location }}
         replace
       />
     )
@@ -99,43 +48,36 @@ export function RoleRoute({
   return children
 }
 
+// Keep RoleRoute export as thin backwards-compatible alias if imported anywhere
+export const RoleRoute = PageRoute
 
 export default function ProtectedRoute() {
-
   const {
     isAuthenticated,
     user,
   } = useAuth()
 
-  const location =
-    useLocation()
+  const { loaded, hasInventoryAccess } = usePageAccess()
+
+  const location = useLocation()
 
   if (!isAuthenticated) {
     return (
       <Navigate
         to="/login"
-        state={{
-          from: location,
-        }}
+        state={{ from: location }}
         replace
       />
     )
   }
 
-  if (
-    location.pathname ===
-    '/workspace-select'
-  ) {
+  if (location.pathname === '/workspace-select') {
     return <Outlet />
   }
 
-  const workspace =
-    getCurrentWorkspace(user)
+  const workspace = getCurrentWorkspace(user)
 
-  if (
-    requiresWorkspaceSelection(user) &&
-    !workspace
-  ) {
+  if (requiresWorkspaceSelection(user) && !workspace) {
     return (
       <Navigate
         to="/workspace-select"
@@ -144,56 +86,38 @@ export default function ProtectedRoute() {
     )
   }
 
-  if (
-    location.pathname ===
-    '/profile'
-  ) {
+  if (location.pathname === '/profile') {
     return <Outlet />
   }
 
-  /*
-   * Common Inventory workspace can only
-   * access Inventory routes.
-   */
-  if (
-    workspace ===
-    WORKSPACES.COMMON
-  ) {
+  const allowCommon = Boolean(hasInventoryAccess || hasCommonInventoryAccess(user))
 
-    if (
-      !location.pathname.startsWith(
-        '/inventory'
-      )
-    ) {
-      return (
-        <Navigate
-          to="/inventory"
-          replace
-        />
-      )
+  /*
+   * Common Inventory workspace isolation:
+   * - Can only access /inventory/* when user actually has inventory access.
+   * - If inventory access was revoked while in COMMON, fall back to /dashboard.
+   */
+  if (workspace === WORKSPACES.COMMON) {
+    if (loaded && !allowCommon) {
+      if (location.pathname.startsWith('/inventory')) {
+        return <Navigate to="/dashboard" replace />
+      }
+      return <Outlet />
+    }
+    if (!location.pathname.startsWith('/inventory')) {
+      return <Navigate to="/inventory" replace />
     }
   }
 
   /*
-   * Company workspaces cannot access
-   * Common Inventory routes.
+   * Company workspaces cannot access Common Inventory routes.
    */
   if (
     workspace === WORKSPACES.COMPANY_A ||
     workspace === WORKSPACES.COMPANY_B
   ) {
-
-    if (
-      location.pathname.startsWith(
-        '/inventory'
-      )
-    ) {
-      return (
-        <Navigate
-          to="/dashboard"
-          replace
-        />
-      )
+    if (location.pathname.startsWith('/inventory')) {
+      return <Navigate to="/dashboard" replace />
     }
   }
 

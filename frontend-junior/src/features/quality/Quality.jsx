@@ -11,6 +11,7 @@ import { formulaQaStatus } from './formulaQaStatus'
 import { isQaDemoRecord } from './qaDemoRecords'
 import { listCompletedProductionOrders } from '../operations/salesOrdersService'
 import useAuth from '../../hooks/useAuth'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import PageHeader from '../../components/PageHeader'
 import HeroBanner from '../../components/HeroBanner'
 import { getCurrentWorkspaceObject } from '../../utils/workspace'
@@ -93,6 +94,9 @@ function qaTone(status) {
 
 export default function Quality() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
+  const canEditQa = canEdit('quality_assurance')
+  const canEditQc = canEdit('quality_control')
   const [tab, setTab] = useState('formula_approvals')
   const [batches, setBatches] = useState([])
   const [orderQcRecords, setOrderQcRecords] = useState([])
@@ -1060,12 +1064,16 @@ export default function Quality() {
                     <td>{qc.inspector || '—'}</td>
                     <td>{qc.inspection_date || '—'}</td>
                     <td>
-                      <Button
-                        variant="secondary"
-                        onClick={() => openOrderQc(qc)}
-                      >
-                        {qc.status === 'PENDING' ? 'Inspect' : 'Review'}
-                      </Button>
+                      {canEditQc ? (
+                        <Button
+                          variant="secondary"
+                          onClick={() => openOrderQc(qc)}
+                        >
+                          {qc.status === 'PENDING' ? 'Inspect' : 'Review'}
+                        </Button>
+                      ) : (
+                        <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1149,12 +1157,16 @@ export default function Quality() {
                     <td>{qa.release_officer || '—'}</td>
                     <td>{qa.released_at ? new Date(qa.released_at).toLocaleDateString('en-IN') : '—'}</td>
                     <td>
-                      <Button
-                        variant={qa.status === 'PENDING' ? 'primary' : 'secondary'}
-                        onClick={() => openOrderQa(qa)}
-                      >
-                        {qa.status === 'PENDING' ? 'Take Approval' : 'Details'}
-                      </Button>
+                      {canEditQa ? (
+                        <Button
+                          variant={qa.status === 'PENDING' ? 'primary' : 'secondary'}
+                          onClick={() => openOrderQa(qa)}
+                        >
+                          {qa.status === 'PENDING' ? 'Take Approval' : 'Details'}
+                        </Button>
+                      ) : (
+                        <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1232,7 +1244,11 @@ export default function Quality() {
                       </StatusPill>
                     </td>
                     <td>
-                      {isProductionComplete(batch) ? (
+                      {!isProductionComplete(batch) ? (
+                        <span style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
+                          Waiting for production complete
+                        </span>
+                      ) : canEditQc ? (
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <Button
                             variant="primary"
@@ -1248,9 +1264,7 @@ export default function Quality() {
                           </Button>
                         </div>
                       ) : (
-                        <span style={{ fontSize: 12, color: '#b45309', fontWeight: 600 }}>
-                          Waiting for production complete
-                        </span>
+                        <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
                       )}
                     </td>
                   </tr>
@@ -1333,20 +1347,24 @@ export default function Quality() {
                         </StatusPill>
                       </td>
                       <td>
-                        <Button
-                          variant={batch.qa_status === 'PENDING' ? 'primary' : 'secondary'}
-                          disabled={!qcDecided}
-                          title={
-                            qcDecided
-                              ? batch.qc_status === 'REJECTED'
-                                ? 'QC rejected — QA still reviews'
-                                : undefined
-                              : 'Awaiting QC decision'
-                          }
-                          onClick={() => openDecision('qa', batch)}
-                        >
-                          {batch.qa_status === 'PENDING' ? 'QA Decide' : 'Review'}
-                        </Button>
+                        {canEditQa ? (
+                          <Button
+                            variant={batch.qa_status === 'PENDING' ? 'primary' : 'secondary'}
+                            disabled={!qcDecided}
+                            title={
+                              qcDecided
+                                ? batch.qc_status === 'REJECTED'
+                                  ? 'QC rejected — QA still reviews'
+                                  : undefined
+                                : 'Awaiting QC decision'
+                            }
+                            onClick={() => openDecision('qa', batch)}
+                          >
+                            {batch.qa_status === 'PENDING' ? 'QA Decide' : 'Review'}
+                          </Button>
+                        ) : (
+                          <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                        )}
                       </td>
                     </tr>
                   )
@@ -1406,46 +1424,50 @@ export default function Quality() {
                       <td>{lines.length || '—'}</td>
                       <td>{(req.submitted_at || req.updated_at || req.created_at || '').slice(0, 10) || '—'}</td>
                       <td>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          <Button
-                            variant="primary"
-                            disabled={pipelineSaving}
-                            onClick={async () => {
-                              setPipelineSaving(true)
-                              setError('')
-                              try {
-                                const sid = req._storeId || reqStoreMap[req.id]
-                                await approveMaterialRequisition(sid, req.id, req.version)
+                        {canEditQa ? (
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <Button
+                              variant="primary"
+                              disabled={pipelineSaving}
+                              onClick={async () => {
+                                setPipelineSaving(true)
+                                setError('')
                                 try {
-                                  await qaPipelineService.decide(QA_STAGES.REQUISITION, req.id, {
-                                    decision: 'APPROVE',
-                                    remarks: 'QA approved requisition',
-                                  })
-                                } catch {
-                                  /* pipeline row optional */
+                                  const sid = req._storeId || reqStoreMap[req.id]
+                                  await approveMaterialRequisition(sid, req.id, req.version)
+                                  try {
+                                    await qaPipelineService.decide(QA_STAGES.REQUISITION, req.id, {
+                                      decision: 'APPROVE',
+                                      remarks: 'QA approved requisition',
+                                    })
+                                  } catch {
+                                    /* pipeline row optional */
+                                  }
+                                  setSuccess(`Requisition ${req.reference || req.id} approved by QA.`)
+                                  await loadQaPipeline()
+                                } catch (err) {
+                                  setError(getErrorMessage(err))
+                                } finally {
+                                  setPipelineSaving(false)
                                 }
-                                setSuccess(`Requisition ${req.reference || req.id} approved by QA.`)
-                                await loadQaPipeline()
-                              } catch (err) {
-                                setError(getErrorMessage(err))
-                              } finally {
-                                setPipelineSaving(false)
-                              }
-                            }}
-                          >
-                            Approve
-                          </Button>
-                          <Button
-                            variant="danger"
-                            disabled={pipelineSaving}
-                            onClick={() => {
-                              setReqRejectReason('')
-                              setReqRejectModal(req)
-                            }}
-                          >
-                            Reject
-                          </Button>
-                        </div>
+                              }}
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              variant="danger"
+                              disabled={pipelineSaving}
+                              onClick={() => {
+                                setReqRejectReason('')
+                                setReqRejectModal(req)
+                              }}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        ) : (
+                          <span style={{ color: '#94a3b8', fontSize: 12 }}>View only</span>
+                        )}
                       </td>
                     </tr>
                   )
@@ -1522,7 +1544,7 @@ export default function Quality() {
                             Waiting for official COA document
                           </span>
                         </div>
-                      ) : item.status === 'PENDING' ? (
+                      ) : item.status === 'PENDING' && canEditQa ? (
                         <div style={{ display: 'flex', gap: 6 }}>
                           <Button
                             variant="primary"
@@ -1571,6 +1593,8 @@ export default function Quality() {
                             Reject
                           </Button>
                         </div>
+                      ) : item.status === 'PENDING' ? (
+                        <span style={{ fontSize: 12, color: '#94a3b8' }}>View only</span>
                       ) : (
                         <span style={{ fontSize: 12, color: '#64748b' }}>Decided</span>
                       )}
@@ -1633,7 +1657,7 @@ export default function Quality() {
                     </td>
                     <td>{(item.created_at || item.updated_at || '').slice(0, 16).replace('T', ' ') || '—'}</td>
                     <td>
-                      {item.status === 'PENDING' ? (
+                      {item.status === 'PENDING' && canEditQa ? (
                         <div style={{ display: 'flex', gap: 6 }}>
                           <Button
                             variant="primary"
@@ -1684,7 +1708,7 @@ export default function Quality() {
                         </div>
                       ) : (
                         <span style={{ fontSize: 12, color: '#64748b' }}>
-                          {item.qa_remarks || 'Decided'}
+                          {item.status === 'PENDING' ? 'View only' : (item.qa_remarks || 'Decided')}
                         </span>
                       )}
                     </td>
@@ -2524,7 +2548,8 @@ export default function Quality() {
               <Button variant="secondary" onClick={() => setReviewFormulaModal(null)}>
                 Close
               </Button>
-              {reviewFormulaModal.status === 'PENDING' &&
+              {canEditQa &&
+                reviewFormulaModal.status === 'PENDING' &&
                 !reviewFormulaModal.loading && !reviewFormulaModal.loadError &&
                 reviewFormulaModal.materials?.length > 0 && (
                   <>

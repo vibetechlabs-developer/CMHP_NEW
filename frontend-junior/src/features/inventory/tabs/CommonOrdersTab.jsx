@@ -10,6 +10,7 @@ import Modal from '../components/Modal'
 import { useConfirmDialog } from '../components/ConfirmDialog'
 import { getErrorMessage } from '../../../utils/errors'
 import useAuth from '../../../hooks/useAuth'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import useWorkspace from '../../../hooks/useWorkspace'
 import { getMyStores, listMyCompanies } from '../../store/storeService'
 import {
@@ -62,6 +63,10 @@ const STATUS_COLORS = {
 
 export default function CommonOrdersTab({ storeId: propStoreId }) {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
+  const canEditPurchasing = canEdit('purchasing')
+  const canEditIssue = canEdit('issue_return')
+  const canEditRequisition = canEdit('purchasing') || canEdit('batch_planning')
   const { activeWorkspace } = useWorkspace()
   const { confirm, prompt, ConfirmNode } = useConfirmDialog()
 
@@ -784,15 +789,17 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
             <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
               Supplier Purchase Orders
             </h3>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setEditingPo(null)
-                setIsCreatePoOpen(true)
-              }}
-            >
-              + Create Purchase Order
-            </Button>
+            {canEditPurchasing && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setEditingPo(null)
+                  setIsCreatePoOpen(true)
+                }}
+              >
+                + Create Purchase Order
+              </Button>
+            )}
           </div>
 
           {/* One Compact Filter Row */}
@@ -1053,7 +1060,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                               >
                                 Details
                               </Button>
-                              {st === 'DRAFT' && (
+                              {canEditPurchasing && st === 'DRAFT' && (
                                 <>
                                   <Button
                                     size="sm"
@@ -1085,7 +1092,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                                   </Button>
                                 </>
                               )}
-                              {st === 'ISSUED' && (
+                              {canEditPurchasing && st === 'ISSUED' && (
                                 <Button
                                   size="sm"
                                   variant="primary"
@@ -1159,16 +1166,18 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
             <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
               Inward Goods Receipts
             </h3>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setInwardPrefillPo(null)
-                setEditingDraftReceipt(null)
-                setInwardOpen(true)
-              }}
-            >
-              + Create Inward Receipt
-            </Button>
+            {canEditPurchasing && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setInwardPrefillPo(null)
+                  setEditingDraftReceipt(null)
+                  setInwardOpen(true)
+                }}
+              >
+                + Create Inward Receipt
+              </Button>
+            )}
           </div>
 
           <div
@@ -1377,7 +1386,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                               >
                                 Details
                               </Button>
-                              {st === 'DRAFT' && (
+                              {canEditPurchasing && st === 'DRAFT' && (
                                 <>
                                   <Button
                                     size="sm"
@@ -1622,7 +1631,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                             >
                               Details
                             </Button>
-                            {st === 'DRAFT' && (
+                            {canEditRequisition && st === 'DRAFT' && (
                               <Button
                                 size="sm"
                                 variant="primary"
@@ -1647,7 +1656,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                                 <a href="/quality" style={{ color: '#0284c7' }}>Open QA</a>
                               </span>
                             )}
-                            {st === 'APPROVED' && (
+                            {canEditIssue && st === 'APPROVED' && (
                               <Button
                                 size="sm"
                                 variant="primary"
@@ -1657,7 +1666,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                                 📤 Issue Materials
                               </Button>
                             )}
-                            {st === 'REJECTED' && (
+                            {canEditRequisition && st === 'REJECTED' && (
                               <Button
                                 size="sm"
                                 variant="secondary"
@@ -2182,7 +2191,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
                               )}
                             </td>
                             <td style={{ textAlign: 'right' }}>
-                              {selectedReq.status === 'APPROVED' && (
+                              {canEditIssue && selectedReq.status === 'APPROVED' && (
                                 <Button
                                   size="sm"
                                   variant="secondary"
@@ -2205,7 +2214,7 @@ export default function CommonOrdersTab({ storeId: propStoreId }) {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
-              {selectedReq.status === 'APPROVED' && (
+              {canEditIssue && selectedReq.status === 'APPROVED' && (
                 <Button
                   variant="primary"
                   style={{ background: '#0284c7', borderColor: '#0284c7' }}

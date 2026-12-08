@@ -12,6 +12,7 @@ import {
 import { resolveOrderDosageForm } from './productionService'
 import { getCompanyBranding } from '../../utils/companyBranding.js'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './ProductionInvoice.css'
 
 // Format YYYY-MM-DD or ISO date string to DD.MM.YYYY
@@ -113,7 +114,9 @@ export function generateInvoiceNumber(existingInvoices, date = new Date()) {
   return `G/${fy}/${String(nextSerial).padStart(3, '0')}`
 }
 
-export default function ProductionInvoice({ initialOrderId = null, readOnly = false, onBack = null } = {}) {
+export default function ProductionInvoice({ initialOrderId = null, readOnly: propReadOnly = false, onBack = null } = {}) {
+  const { canEdit } = usePageAccess()
+  const readOnly = Boolean(propReadOnly || !canEdit('invoices'))
   const { orderId: paramOrderId } = useParams()
   const orderId = initialOrderId || paramOrderId
   const navigate = useNavigate()

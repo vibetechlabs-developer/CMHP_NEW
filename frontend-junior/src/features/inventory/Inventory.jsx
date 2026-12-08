@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth'
+import { usePageAccess } from '../../hooks/usePageAccess'
 
 import OverviewTab from './tabs/OverviewTab'
 import ProductsPage from './tabs/ProductsPage'
@@ -84,6 +85,7 @@ const INVENTORY_HERO_CONFIG = {
 export default function Inventory() {
 
     const { user } = useAuth()
+    const { loaded, canView, hasInventoryAccess } = usePageAccess()
     const location = useLocation()
 
     const role = user?.profile?.role
@@ -127,13 +129,27 @@ export default function Inventory() {
 
 
     /* =====================================================
-       COMMON INVENTORY ACCESS
+       COMMON INVENTORY ACCESS & SECTION-LEVEL GUARD
        ===================================================== */
 
-    const canAccess =
+    const canAccess = Boolean(
+        hasInventoryAccess ||
         user?.is_superuser === true ||
-        role === 'SUPER_ADMIN' ||
         user?.profile?.can_access_common_inventory === true
+    )
+
+    const SECTION_PAGE_KEY = {
+        overview: 'inventory_stock',
+        products: 'products',
+        materials: 'materials_suppliers',
+        suppliers: 'materials_suppliers',
+        orders: 'purchasing',
+        stock: 'inventory_stock',
+        'issue-return': 'issue_return',
+        'batch-planning': 'batch_planning',
+        'control-samples': 'control_samples',
+    }
+    const sectionPageKey = SECTION_PAGE_KEY[activeSection] || 'inventory_stock'
 
 
     /* =====================================================
@@ -207,23 +223,25 @@ export default function Inventory() {
         return <Navigate to="/inventory/materials" replace />
     }
 
-    if (!canAccess) {
+    if (loaded && !canAccess) {
+        return <Navigate to="/dashboard" replace />
+    }
 
-        return (
-            <div className="inv">
+    if (loaded && sectionPageKey && !canView(sectionPageKey)) {
+        // If user has other inventory pages, land on first permitted inventory route; otherwise /dashboard
+        const fallbackInv = [
+            ['inventory_stock', '/inventory/stock'],
+            ['materials_suppliers', '/inventory/materials'],
+            ['purchasing', '/inventory/orders'],
+            ['issue_return', '/inventory/issue-return'],
+            ['batch_planning', '/inventory/batch-planning'],
+            ['control_samples', '/inventory/control-samples'],
+        ].find(([k]) => canView(k))
 
-                <div className="inv-panel inv-empty">
-
-                    You don't currently have access to the
-                    Common Store &amp; Inventory module.
-                    Ask an admin to enable it for your
-                    account.
-
-                </div>
-
-            </div>
-        )
-
+        if (activeSection === 'overview' && fallbackInv) {
+            return <Navigate to={fallbackInv[1]} replace />
+        }
+        return <Navigate to="/dashboard" replace />
     }
 
 

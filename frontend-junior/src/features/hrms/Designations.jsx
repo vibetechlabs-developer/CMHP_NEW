@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -14,7 +15,7 @@ import { recordAudit } from '../../utils/audit'
 
 import { hrService } from './hrService'
 import { companyDisplayName } from './hrUtils'
-import { allowedCompanyIds, canManageMasters } from './permissions'
+import { allowedCompanyIds } from './permissions'
 
 import '../companies/Companies.css'
 import './Hrms.css'
@@ -40,10 +41,11 @@ const parseLevelRank = (val) => {
 
 export default function Designations() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canManage = canManageMasters(user)
+  const canManage = canEdit('designations')
 
   // Only users who can see every company may create/edit shared
   // ("Both companies") designations.
@@ -481,28 +483,6 @@ export default function Designations() {
     }
   }
 
-  if (!canManage) {
-    return (
-      <div className="hr-page">
-        <PageHeader
-          breadcrumbs={[
-            { label: 'HRMS', to: '/hrms' },
-            { label: 'Designations' },
-          ]}
-          title="Designation Masters"
-          subtitle="Maintain organizational job titles, hierarchy levels, company allocations, and department mapping."
-        />
-        <div className="hr-card" style={{ textAlign: 'center', padding: '48px 24px' }}>
-          <div style={{ fontSize: 36, marginBottom: 12 }}>🔒</div>
-          <h2 style={{ margin: '0 0 8px', color: '#173b59' }}>Access Restricted</h2>
-          <p style={{ color: '#6d859a', maxWidth: 480, margin: '0 auto' }}>
-            Your current role does not have authorization to modify or view designation masters. Please contact your system administrator.
-          </p>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="hr-page">
       <PageHeader
@@ -512,10 +492,14 @@ export default function Designations() {
         ]}
         title="Designation Masters"
         subtitle="Maintain organizational job titles, hierarchy levels, company scopes, and departmental role mapping across units."
-        primaryAction={{
-          label: '+ Add Designation',
-          onClick: openCreate,
-        }}
+        primaryAction={
+          canManage
+            ? {
+                label: '+ Add Designation',
+                onClick: openCreate,
+              }
+            : undefined
+        }
       />
 
       {/* KPI METRIC CARDS */}
@@ -885,7 +869,7 @@ export default function Designations() {
                       </td>
 
                       <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                        {isEditable(designation) ? (
+                        {canManage && isEditable(designation) ? (
                           <div
                             style={{
                               display: 'inline-flex',
@@ -924,7 +908,7 @@ export default function Designations() {
                           </div>
                         ) : (
                           <span style={{ fontSize: 11.5, color: '#94a3b8', fontStyle: 'italic' }}>
-                            Shared &middot; View only
+                            {canManage ? 'Shared · View only' : 'View only'}
                           </span>
                         )}
                       </td>

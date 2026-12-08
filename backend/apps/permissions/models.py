@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
@@ -297,5 +298,54 @@ class StoreRoleAssignment(models.Model):
         # apps.permissions.services.assign_store_role() (or plain
         # .save()), never bulk_create(), to create StoreRoleAssignment
         # rows.
+        self.clean()
+        super().save(*args, **kwargs)
+
+
+class UserPageAccess(models.Model):
+    """Per-user, page-level view/edit access entry."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="page_access_entries",
+    )
+    page_key = models.CharField(max_length=64)
+    can_view = models.BooleanField(default=False)
+    can_edit = models.BooleanField(default=False)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="updated_page_access_entries",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "page_key"],
+                name="unique_user_page_access",
+            ),
+        ]
+        ordering = ["user_id", "page_key"]
+
+    def __str__(self):
+        level = "edit" if self.can_edit else ("view" if self.can_view else "none")
+        return f"{self.user_id}:{self.page_key}={level}"
+
+    def clean(self):
+        from apps.permissions.page_registry import PAGE_MAP
+
+        self.page_key = (self.page_key or "").strip()
+        if self.page_key not in PAGE_MAP:
+            raise ValidationError({"page_key": f"Unknown page key: {self.page_key}"})
+        if self.can_edit:
+            self.can_view = True
+
+    def save(self, *args, **kwargs):
+        if self.can_edit:
+            self.can_view = True
         self.clean()
         super().save(*args, **kwargs)

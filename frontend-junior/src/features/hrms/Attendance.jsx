@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Modal from '../inventory/components/Modal'
@@ -16,7 +17,7 @@ import {
   formatTime24,
   todayStr,
 } from './hrUtils'
-import { allowedCompanyIds, canManageAttendance } from './permissions'
+import { allowedCompanyIds } from './permissions'
 import { logAudit } from '../../utils/audit'
 import { formatDateTimeIN } from '../../utils/formatters'
 
@@ -44,10 +45,11 @@ const timeOf = (iso) => formatTime(iso) || '—'
 
 export default function Attendance() {
   const { user } = useAuth()
+  const { canEdit } = usePageAccess()
   const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canManageTeam = canManageAttendance(user)
+  const canManageTeam = canEdit('attendance')
 
   // Sub-tabs: 'roster' (Daily Roster & Self Punch), 'calendar' (Monthly Calendar & Summary), 'regularization' (Requests)
   const [activeTab, setActiveTab] = useState('roster')

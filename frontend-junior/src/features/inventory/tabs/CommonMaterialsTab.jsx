@@ -6,6 +6,7 @@ import Alert from '../../../components/Alert'
 import Spinner from '../../../components/Spinner'
 import Modal from '../components/Modal'
 import useAuth from '../../../hooks/useAuth'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import { getErrorMessage } from '../../../utils/errors'
 import MaterialImportModal from '../../store/MaterialImportModal'
 import {
@@ -45,7 +46,8 @@ function writeMessage(err) {
 
 export default function CommonMaterialsTab({ storeId, storeName } = {}) {
   const { user } = useAuth()
-  const canManage = user?.capabilities?.can_manage_material_catalog === true
+  const { canEdit } = usePageAccess()
+  const canManage = Boolean(canEdit('materials_suppliers') || user?.capabilities?.can_manage_material_catalog === true)
 
   // Search/type/status/page live in the URL so leaving for a material's
   // register and coming back (browser Back) lands on the same filtered,
