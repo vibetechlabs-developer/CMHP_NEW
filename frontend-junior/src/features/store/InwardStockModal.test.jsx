@@ -59,6 +59,7 @@ describe('draft create/edit/post', () => {
     await waitFor(() => expect(screen.getByLabelText(/Received quantity/)).toBeTruthy())
 
     fireEvent.change(screen.getByLabelText(/Received quantity/), { target: { value: '25' } })
+    fireEvent.change(screen.getByLabelText(/A.R. number/), { target: { value: 'AR/LOT-A' } })
     await act(async () => {
       screen.getByText('Save Draft').click()
     })
@@ -67,9 +68,32 @@ describe('draft create/edit/post', () => {
     const [storeId, payload] = createGoodsReceipt.mock.calls[0]
     expect(storeId).toBe(3)
     expect(payload.source_purchase_order_id).toBe(7)
-    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '25', lot_reference: '', container_type_id: null, container_quantity: null }])
+    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '25', lot_reference: '', ar_no: 'AR/LOT-A', container_type_id: null, container_quantity: null }])
     expect(onCreated).toHaveBeenCalledWith({ id: 1, reference: 'GR-0001', status: 'DRAFT', version: 1 })
     expect(screen.getByText(/Draft GR-0001 saved/)).toBeTruthy()
+  })
+
+  it('keeps A.R. numbers separate for multiple inward lots', async () => {
+    const po = {
+      ...SINGLE_LINE_PO,
+      delivery_progress: [
+        SINGLE_LINE_PO.delivery_progress[0],
+        { ...SINGLE_LINE_PO.delivery_progress[0], source_po_line_id: 12, line_number: 2 },
+      ],
+    }
+    listEligiblePurchaseOrders.mockResolvedValue({ results: [po] })
+    createGoodsReceipt.mockResolvedValue({ id: 1, reference: 'GR-0001', status: 'DRAFT', version: 1 })
+    render(<InwardStockModal storeId={3} materialCode="SYNTH-9" onClose={vi.fn()} />)
+
+    fireEvent.change(await screen.findByLabelText('A.R. number for line 1'), { target: { value: 'AR/LOT-A' } })
+    fireEvent.change(screen.getByLabelText('A.R. number for line 2'), { target: { value: 'AR/LOT-B' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }))
+
+    await waitFor(() => expect(createGoodsReceipt).toHaveBeenCalled())
+    expect(createGoodsReceipt.mock.calls[0][1].lines).toEqual([
+      expect.objectContaining({ source_po_line_id: 11, ar_no: 'AR/LOT-A' }),
+      expect.objectContaining({ source_po_line_id: 12, ar_no: 'AR/LOT-B' }),
+    ])
   })
 
   it('updates the SAME draft (never a second receipt) on a second Save Draft click', async () => {
@@ -91,7 +115,7 @@ describe('draft create/edit/post', () => {
     expect(storeId).toBe(3)
     expect(receiptId).toBe(1)
     expect(payload.expected_version).toBe(1)
-    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '30', lot_reference: '', container_type_id: null, container_quantity: null }])
+    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '30', lot_reference: '', ar_no: '', container_type_id: null, container_quantity: null }])
   })
 
   it('does not show Post Receipt until a draft exists, and disables it for a caller without receiving.post', async () => {

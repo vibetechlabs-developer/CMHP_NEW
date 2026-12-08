@@ -52,6 +52,7 @@ def create_receipt_in_movements(*, goods_receipt, lines, actor, posted_at):
     caller, and only calls this once, at the actual DRAFT -> POSTED
     transition (never on an idempotent repost retry).
     """
+    ar_numbers = {line.pk: line.ar_no for line in lines}
     movements = [
         StockMovement(
             movement_type=StockMovement.MovementType.RECEIPT_IN,
@@ -85,6 +86,7 @@ def create_receipt_in_movements(*, goods_receipt, lines, actor, posted_at):
             LotQualityStatus(
                 stock_movement=movement,
                 status=LotQualityStatus.Status.UNDER_TEST,
+                ar_no=ar_numbers[movement.source_receipt_line_id],
                 remarks="Awaiting incoming QC approval. Not issue-eligible until released.",
                 decided_by=actor,
                 decided_at=posted_at,
@@ -1329,21 +1331,24 @@ def set_lot_quality_status(*, actor, stock_movement_id, status, ar_no="", chemis
         Material.Kind.RAW_MATERIAL: "RM",
         Material.Kind.PACKAGING_MATERIAL: "PM",
     }.get(movement.material.kind)
-    report_number = (ar_no or "").strip()
-    if code:
-        report_number = existing_number or ""
-        if not report_number and status in (LotQualityStatus.Status.APPROVED, LotQualityStatus.Status.REJECTED):
-            sequence, created = AnalyticalReportSequence.objects.select_for_update().get_or_create(code=code)
-            prefix = f"AR|{code}|"
-            if created:
-                existing_suffixes = (
-                    value.removeprefix(prefix)
-                    for value in LotQualityStatus.objects.filter(ar_no__startswith=prefix).values_list("ar_no", flat=True)
-                )
-                sequence.last_number = max((int(value) for value in existing_suffixes if value.isascii() and value.isdecimal()), default=0)
+    report_number = (ar_no or "").strip() or existing_number or ""
+    if code and not report_number and status in (LotQualityStatus.Status.APPROVED, LotQualityStatus.Status.REJECTED):
+        sequence, created = AnalyticalReportSequence.objects.select_for_update().get_or_create(code=code)
+        prefix = f"AR|{code}|"
+        if created:
+            existing_suffixes = (
+                value.removeprefix(prefix)
+                for value in LotQualityStatus.objects.filter(ar_no__startswith=prefix).values_list("ar_no", flat=True)
+            )
+            sequence.last_number = max(
+                (int(value) for value in existing_suffixes if value.isascii() and value.isdecimal()), default=0
+            )
+        sequence.last_number += 1
+        report_number = f"{prefix}{sequence.last_number:04d}"
+        while LotQualityStatus.objects.filter(ar_no=report_number).exists():
             sequence.last_number += 1
-            sequence.save(update_fields=["last_number"])
             report_number = f"{prefix}{sequence.last_number:04d}"
+        sequence.save(update_fields=["last_number"])
     now = timezone.now()
     obj, _created = LotQualityStatus.objects.update_or_create(
         stock_movement=movement,
@@ -1363,9 +1368,33 @@ def set_lot_quality_status(*, actor, stock_movement_id, status, ar_no="", chemis
         target_id=movement.id,
         company=movement.source_company,
         store=movement.store,
+        before={"ar_no": existing_number} if existing_number is not None else None,
         after={"status": obj.status, "ar_no": obj.ar_no},
     )
     return obj
+
+
+@transaction.atomic
+def update_lot_ar_number(*, actor, stock_movement_id, ar_no):
+    movement = get_object_or_404(StockMovement.objects.select_for_update(), pk=stock_movement_id)
+    quality = get_object_or_404(LotQualityStatus, stock_movement=movement)
+    if quality.ar_no == ar_no:
+        return quality
+
+    previous_number = quality.ar_no
+    quality.ar_no = ar_no
+    quality.save(update_fields=["ar_no"])
+    record(
+        actor=actor,
+        action="lot_quality_status.ar_number_updated",
+        target_type="stock_movement",
+        target_id=movement.id,
+        company=movement.source_company,
+        store=movement.store,
+        before={"ar_no": previous_number},
+        after={"ar_no": quality.ar_no},
+    )
+    return quality
 
 
 def approve_receipt_lots(*, actor, goods_receipt_id, remarks="Incoming QC approved."):

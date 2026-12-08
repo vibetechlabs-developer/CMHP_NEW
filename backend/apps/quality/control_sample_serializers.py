@@ -1,7 +1,7 @@
-from django.utils import timezone
 from rest_framework import serializers
 
 from apps.quality.models import ControlSample
+from apps.sales_orders.confirmation import business_today
 
 
 class ControlSampleSerializer(serializers.ModelSerializer):
@@ -18,7 +18,7 @@ class ControlSampleSerializer(serializers.ModelSerializer):
             return sample.register_status
         if sample.status == ControlSample.Status.DISPOSED:
             return ControlSample.Status.DISPOSED
-        if sample.exp_date and sample.exp_date < timezone.localdate():
+        if sample.exp_date and sample.exp_date < business_today():
             return ControlSample.Status.DUE_DISPOSAL
         return ControlSample.Status.ACTIVE
 

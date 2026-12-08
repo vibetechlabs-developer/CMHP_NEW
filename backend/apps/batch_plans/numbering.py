@@ -5,42 +5,10 @@ issue, and it changes neither the plan's own `DRAFT` status nor the source
 order's confirmation state. It is exactly one thing: recording that this
 plan now has a permanent official identifier.
 
-CONFIRMED CLIENT NUMBERING RULES:
-- Format `CODE-YYYY-NNNN`, e.g. `GER-2026-0001`.
-- `CODE` is the SOURCE ORDER'S CUSTOMER's own code (`SalesOrder.customer.
-  code`) - explicitly NOT automatically the operating `Company.code`.
-  Task 12B-1 left this as an open question for the client-register
-  mapping in general; this task answers it, but ONLY for numbering
-  purposes, per this task's own explicit instruction - it does not
-  retroactively resolve A13 (customer company-scoping) anywhere else.
-- The year is the year the number is ALLOCATED (server time, business
-  time zone) - never the order date, never the plan's own planned
-  manufacturing date/month, never browser time.
-- The sequence restarts at 001 for each `(operating company, client code)`
-  pair, every new allocation year.
-- Displayed with a minimum of 3 digits; after 999 the sequence continues
-  1000, 1001, ... - it never wraps and never truncates. This is a
-  documented TECHNICAL WORKING CHOICE about overflow behaviour, not a
-  client-confirmed statement about realistic batch volume.
-
-WORKING NAMESPACE, NOT A CONFIRMED CLIENT POLICY: `(operating_company,
-client_code_snapshot, full_allocation_year)`. Consequences, all
-deliberate and all documented here rather than silently accepted:
-- The SAME normalised client code, within ONE operating company, shares
-  one sequence - two different customers who happened to be coded
-  identically within that company (should that ever occur) would share a
-  numbering sequence too; `Customer.code` is only unique per
-  `(company, code)` (Task 10A), so this is already the strongest identity
-  guarantee available without a client-confirmed cross-company customer
-  directory.
-- TWO DIFFERENT OPERATING COMPANIES whose customers happen to share a
-  code produce the IDENTICAL displayed `number` string for their
-  respective Nth allocation of that code in a year. This is expected, not
-  a bug: nothing here claims the `number` string is globally unique, and
-  nothing merges customer records or creates a shared client directory
-  across companies to prevent it - see `docs/erp-handoff-open-decisions.
-  md`, Task 12D, for this recorded as an explicitly unresolved client
-  decision.
+New numbers use the first two characters of the customer code in lowercase,
+the last two digits of the business allocation year, and a sequence padded
+to at least three digits. The counter is scoped by operating company, full
+customer code, and full allocation year. Existing allocations are immutable.
 """
 
 import re
@@ -86,13 +54,8 @@ def business_now():
 
 
 def format_batch_number(client_code, allocation_year, sequence_value):
-    """`CODE-YYYY-NNNN`. The sequence is at least 4 digits and never wraps
-    or truncates - e.g. `format_batch_number("GER", 2026, 1) ==
-    "GER-2026-0001"`, and `format_batch_number("GER", 2026, 10000) ==
-    "GER-2026-10000"`. The year is the full allocation year, so 2027 and
-    2028 are written in full and each year starts again at 0001.
-    """
-    return f"{client_code}-{allocation_year}-{sequence_value:04d}"
+    prefix = client_code[:2].lower()
+    return f"{prefix}{allocation_year % 100:02d}{sequence_value:03d}"
 
 
 def _validate_client_code(code):

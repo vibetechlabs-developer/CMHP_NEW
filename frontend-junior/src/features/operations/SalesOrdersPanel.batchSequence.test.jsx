@@ -47,11 +47,12 @@ describe('SalesOrdersPanel sequential batch numbering', () => {
     cleanup()
   })
 
-  it('assigns unique, sequential batch numbers for multiple orders of the same company (e.g. Flexicare / GER)', async () => {
+  it('displays unique, sequential batch numbers for multiple orders of the same company (e.g. Flexicare / GER)', async () => {
     // 3 orders for German Homeopathic (code: GER)
     const mockOrders = [
       {
         id: 9,
+        batch_number: 'ge26003',
         reference: 'SO-20261115-001',
         customer_name: 'German Homeopathic',
         customer_code: 'GER',
@@ -61,6 +62,7 @@ describe('SalesOrdersPanel sequential batch numbering', () => {
       },
       {
         id: 8,
+        batch_number: 'ge26002',
         reference: 'SO-20261114-001',
         customer_name: 'German Homeopathic',
         customer_code: 'GER',
@@ -70,6 +72,7 @@ describe('SalesOrdersPanel sequential batch numbering', () => {
       },
       {
         id: 2,
+        batch_number: 'ge26001',
         reference: 'SO-20261111-001',
         customer_name: 'German Homeopathic',
         customer_code: 'GER',
@@ -87,19 +90,20 @@ describe('SalesOrdersPanel sequential batch numbering', () => {
     render(<SalesOrdersPanel />)
 
     // Wait for rows to render
-    expect(await screen.findByText('GER-2026-0001')).toBeTruthy()
-    expect(screen.getByText('GER-2026-0002')).toBeTruthy()
-    expect(screen.getByText('GER-2026-0003')).toBeTruthy()
+    expect(await screen.findByText('ge26001')).toBeTruthy()
+    expect(screen.getByText('ge26002')).toBeTruthy()
+    expect(screen.getByText('ge26003')).toBeTruthy()
 
     // Ensure all 3 batch pills are present and none are duplicated
-    const batchPills = screen.getAllByText(/^GER-2026-000[1-3]$/)
+    const batchPills = screen.getAllByText(/^ge2600[1-3]$/)
     expect(batchPills).toHaveLength(3)
   })
 
-  it('maintains independent numbering sequences for different customer codes', async () => {
+  it('displays independent numbering sequences for different customer codes', async () => {
     const mockOrders = [
       {
         id: 1,
+        batch_number: 'ge26001',
         reference: 'SO-20261110-001',
         customer_name: 'German Homeopathic',
         customer_code: 'GER',
@@ -112,12 +116,14 @@ describe('SalesOrdersPanel sequential batch numbering', () => {
         reference: 'SO-20261111-001',
         customer_name: 'Synthetic Labs',
         customer_code: 'SYN',
+        batch_number: 'sy26001',
         order_date: '2026-11-11',
         status: 'DRAFT',
         lines: [{ product_name: 'Paracetamol', product_code: 'SYN/01', quantity: 50 }],
       },
       {
         id: 3,
+        batch_number: 'ge26002',
         reference: 'SO-20261112-001',
         customer_name: 'German Homeopathic',
         customer_code: 'GER',
@@ -135,8 +141,8 @@ describe('SalesOrdersPanel sequential batch numbering', () => {
     render(<SalesOrdersPanel />)
 
     // GER gets sequence 0001 and 0002; SYN gets sequence 0001
-    expect(await screen.findByText('GER-2026-0001')).toBeTruthy()
-    expect(screen.getByText('GER-2026-0002')).toBeTruthy()
-    expect(screen.getByText('SYN-2026-0001')).toBeTruthy()
+    expect(await screen.findByText('ge26001')).toBeTruthy()
+    expect(screen.getByText('ge26002')).toBeTruthy()
+    expect(screen.getByText('sy26001')).toBeTruthy()
   })
 })

@@ -245,14 +245,10 @@ class BatchNumberAllocation(models.Model):
     preservation rule, matching how `FormulaRevision` approval is likewise
     one-way).
 
-    `number` is the display string (`CODEYY-NNN`, Task 12D's own
-    client-confirmed format) - it is intentionally NOT globally unique:
-    `client_code_snapshot`/`allocation_year`/`sequence_value` together are
-    (enforced below, scoped per `operating_company`), and two different
-    operating companies whose customers happen to share a code can and
-    will produce the identical `number` string for their respective Nth
-    allocation in a year - see `apps.batch_plans.numbering`'s module
-    docstring. `allocation_timezone` records exactly which zone
+    `number` is the stored display string. New allocations use the first
+    two customer-code characters, two year digits, and a padded sequence.
+    The full customer code, year, and sequence identify an allocation
+    within its operating company. `allocation_timezone` records which zone
     `numbered_at`'s year was computed in (`settings.BUSINESS_TIME_ZONE` at
     allocation time), so the decision stays explainable even if that
     setting is later changed.

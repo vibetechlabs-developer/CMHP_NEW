@@ -687,6 +687,41 @@ class MaterialApiTests(CatalogTestCase):
         self.assertIsNone(body["category_id"])
         self.assertEqual(body["base_unit_id"], self.unit.id)
 
+    def test_raw_material_type_is_saved_and_filters_the_catalog(self):
+        payload = {"code": "CHEM1", "name": "Chemical", "kind": "RAW_MATERIAL", "base_unit_id": self.unit.id}
+        response = post_json(
+            self.client_, MATERIALS_URL, {**payload, "raw_material_type": "CHEMICALS"}, self.superuser_token,
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["raw_material_type"], "CHEMICALS")
+        chemical_id = response.json()["id"]
+        herb = make_material("HERB1", self.unit, raw_material_type="HERBS_DRUGS")
+        make_material("UNCLASSIFIED", self.unit)
+        make_material("PACK1", self.unit, kind="PACKAGING_MATERIAL")
+
+        for raw_type, material_id in (("CHEMICALS", chemical_id), ("HERBS_DRUGS", herb.id)):
+            result = get_json(self.client_, f"{MATERIALS_URL}?raw_material_type={raw_type}", self.superuser_token)
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual([row["id"] for row in result.json()["results"]], [material_id])
+
+        result = get_json(self.client_, f"{MATERIALS_URL}?raw_material_type=UNKNOWN", self.superuser_token)
+        self.assertEqual(result.status_code, 400)
+
+    def test_raw_material_type_can_be_edited_and_only_applies_to_raw_materials(self):
+        material = make_material("RAW1", self.unit)
+        url = material_url(material.id)
+        response = patch_json(self.client_, url, {"raw_material_type": "HERBS_DRUGS"}, self.superuser_token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["raw_material_type"], "HERBS_DRUGS")
+
+        response = patch_json(self.client_, url, {"kind": "PACKAGING_MATERIAL"}, self.superuser_token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["raw_material_type"], "")
+
+        response = patch_json(self.client_, url, {"raw_material_type": "CHEMICALS"}, self.superuser_token)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("raw_material_type", response.json())
+
     def test_create_with_category(self):
         response = post_json(
             self.client_,

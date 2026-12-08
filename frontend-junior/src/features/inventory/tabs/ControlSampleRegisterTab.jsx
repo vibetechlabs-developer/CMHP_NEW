@@ -26,8 +26,8 @@ const SAMPLE_FIELDS = [
 
 const STATUSES = {
   ACTIVE: { label: 'In storage', tone: 'success' },
-  DUE_DISPOSAL: { label: 'Due for review', tone: 'warning' },
-  DISPOSED: { label: 'Disposed', tone: 'neutral' },
+  DUE_DISPOSAL: { label: 'Expired', tone: 'warning' },
+  DISPOSED: { label: 'Discarded', tone: 'neutral' },
 }
 
 function SampleStatus({ status }) {
@@ -56,7 +56,7 @@ export default function ControlSampleRegisterTab() {
   const [formError, setFormError] = useState('')
   const [saving, setSaving] = useState(false)
   const [remarks, setRemarks] = useState('')
-  const [sampleChange, setSampleChange] = useState(null)
+  const [editingSample, setEditingSample] = useState(null)
   const quantityInput = useRef(null)
 
   useEffect(() => {
@@ -83,7 +83,7 @@ export default function ControlSampleRegisterTab() {
       const filters = { companyId: activeCompanyId, search: search.trim(), page }
       const data = pending
         ? await controlSamplesService.listPendingBatches(filters)
-        : await controlSamplesService.listSamplePage({ ...filters, status: statusFilter })
+        : await controlSamplesService.listSamplePage({ ...filters, status: statusFilter, sampleType: 'RETENTION' })
       if (request === requestId.current) setResult(data)
     } catch (err) {
       if (request === requestId.current) setError(getErrorMessage(err))
@@ -136,6 +136,10 @@ export default function ControlSampleRegisterTab() {
     event.preventDefault()
     if (saving || !activeCompanyId) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
+    if (!fields.expDate) {
+      setFormError('Enter the product expiry date.')
+      return
+    }
     if (fields.mfgDate && fields.expDate && fields.expDate < fields.mfgDate) {
       setFormError('Product expiry date must be on or after the manufacturing date.')
       return
@@ -144,7 +148,7 @@ export default function ControlSampleRegisterTab() {
     setSaving(true)
     setFormError('')
     try {
-      await controlSamplesService.logSample({ ...fields, companyId: activeCompanyId, batchPlanId: selectedBatch?.id })
+      await controlSamplesService.logSample({ ...fields, companyId: activeCompanyId, sampleType: 'RETENTION', batchPlanId: selectedBatch?.id })
       setLogOpen(false)
       setNotice(`Retention sample recorded for batch ${fields.batchNo}.`)
       if (selectedBatch) {
@@ -163,12 +167,12 @@ export default function ControlSampleRegisterTab() {
 
   const recordDisposal = async (event) => {
     event.preventDefault()
-    if (saving || !remarks.trim()) return
+    if (saving || !activeCompanyId || disposalTarget?.status !== 'DUE_DISPOSAL' || !remarks.trim()) return
     setSaving(true)
     setFormError('')
     try {
       await controlSamplesService.disposeSample(disposalTarget.id, { companyId: activeCompanyId, remarks: remarks.trim() })
-      setNotice(`Disposal recorded for batch ${disposalTarget.batchNo}.`)
+      setNotice(`Retention sample discarded for batch ${disposalTarget.batchNo}.`)
       setDisposalTarget(null)
       if (page > 1 && statusFilter !== 'ALL' && samples.length === 1) setPage(page - 1)
       else await fetchSamples()
@@ -179,29 +183,17 @@ export default function ControlSampleRegisterTab() {
     }
   }
 
-  const openSampleChange = (type, sample) => {
-    setFormError('')
-    setSampleChange({ type, sample })
-  }
-
-  const saveSampleChange = async (event) => {
+  const saveSampleChanges = async (event) => {
     event.preventDefault()
     if (saving || !activeCompanyId) return
-    const { type, sample } = sampleChange
     setSaving(true)
     setFormError('')
     try {
-      if (type === 'delete') {
-        await controlSamplesService.deleteSample(sample.id, activeCompanyId)
-        setNotice(`Sample deleted for batch ${sample.batchNo}.`)
-      } else {
-        const fields = Object.fromEntries(new FormData(event.currentTarget))
-        await controlSamplesService.updateSample(sample.id, { ...fields, companyId: activeCompanyId })
-        setNotice(`Sample updated for batch ${sample.batchNo}.`)
-      }
-      setSampleChange(null)
-      if (type === 'delete' && page > 1 && samples.length === 1) setPage(page - 1)
-      else await fetchSamples()
+      const fields = Object.fromEntries(new FormData(event.currentTarget))
+      await controlSamplesService.updateSample(editingSample.id, { ...fields, companyId: activeCompanyId })
+      setNotice(`Sample updated for batch ${editingSample.batchNo}.`)
+      setEditingSample(null)
+      await fetchSamples()
     } catch (err) {
       setFormError(getErrorMessage(err))
     } finally {
@@ -220,7 +212,7 @@ export default function ControlSampleRegisterTab() {
       <div className="ci-header">
         <div className="ci-header-titles">
           <h1>Control Samples</h1>
-          <p>Choose a completed batch, enter what you retained, then find it under Saved samples.</p>
+          <p>Record retention samples from completed batches. Discard them after their product expiry date.</p>
         </div>
         <div className="control-samples-actions">
           <Button size="sm" variant="secondary" onClick={fetchSamples} disabled={loading || !activeCompanyId}>Refresh</Button>
@@ -241,6 +233,9 @@ export default function ControlSampleRegisterTab() {
           <select className="ci-select" disabled={saving} value={activeCompanyId || ''} onChange={(event) => {
             setLogOpen(false)
             setNotice('')
+            setEditingSample(null)
+            setDisposalTarget(null)
+            setDetails(null)
             setPage(1)
             setCompanyId(Number(event.target.value))
           }}>
@@ -275,9 +270,13 @@ export default function ControlSampleRegisterTab() {
             <input type="hidden" name="batchNo" value={selectedBatch.batchNo} />
             <input type="hidden" name="productName" value={selectedBatch.productName} />
             <div className="control-samples-field-grid">
-              {SAMPLE_FIELDS.filter(({ name }) => ['sampleQty', 'unit', 'storageLocation'].includes(name)).map((field) =>
+              {SAMPLE_FIELDS.filter(({ name }) => ['sampleQty', 'unit', 'storageLocation', 'expDate'].includes(name)).map((field) =>
                 renderField(
-                  field.name === 'sampleQty' ? { ...field, ref: quantityInput } : field,
+                  {
+                    ...field,
+                    required: true,
+                    ref: field.name === 'sampleQty' ? quantityInput : undefined,
+                  },
                   selectedBatch.batchNo === handoff?.batchNo ? { sampleQty: handoff.sampleQty, unit: handoff.unit } : {},
                 )
               )}
@@ -285,7 +284,7 @@ export default function ControlSampleRegisterTab() {
             <details>
               <summary>Optional batch details and notes</summary>
               <div className="control-samples-field-grid">
-                {SAMPLE_FIELDS.filter(({ name }) => ['mfgDate', 'expDate', 'arNo', 'testedBy'].includes(name)).map((field) => renderField(field))}
+                {SAMPLE_FIELDS.filter(({ name }) => ['mfgDate', 'arNo', 'testedBy'].includes(name)).map((field) => renderField(field))}
                 <label>Notes<textarea className="ci-input" name="notes" rows={2} maxLength={2000} /></label>
               </div>
             </details>
@@ -331,11 +330,15 @@ export default function ControlSampleRegisterTab() {
                     <td><SampleStatus status={sample.status} /></td>
                     <td><div className="control-samples-actions">
                       <Button size="sm" variant="secondary" onClick={() => setDetails(sample)}>View</Button>
-                      {sample.status !== 'DISPOSED' && <>
-                        <Button size="sm" variant="secondary" onClick={() => openSampleChange('edit', sample)}>Edit</Button>
-                        <Button size="sm" variant="secondary" onClick={() => openDisposal(sample)}>Record disposal</Button>
-                        <Button size="sm" variant="danger" onClick={() => openSampleChange('delete', sample)}>Delete</Button>
-                      </>}
+                      {sample.status !== 'DISPOSED' && (
+                        <Button size="sm" variant="secondary" onClick={() => {
+                          setFormError('')
+                          setEditingSample(sample)
+                        }}>Edit</Button>
+                      )}
+                      {sample.status === 'DUE_DISPOSAL' && (
+                        <Button size="sm" variant="danger" onClick={() => openDisposal(sample)}>Discard</Button>
+                      )}
                     </div></td>
                   </tr>
                 ))}
@@ -358,7 +361,7 @@ export default function ControlSampleRegisterTab() {
           <form className="control-samples-form" onSubmit={saveSample}>
             {formError && <Alert type="error">{formError}</Alert>}
             <div className="control-samples-field-grid">
-              {SAMPLE_FIELDS.map((field) => renderField(field))}
+              {SAMPLE_FIELDS.map((field) => renderField(field.name === 'expDate' ? { ...field, required: true } : field))}
             </div>
             <label>Notes<textarea className="ci-input" name="notes" rows={3} maxLength={2000} /></label>
             <div className="control-samples-actions">
@@ -369,39 +372,31 @@ export default function ControlSampleRegisterTab() {
         </Modal>
       )}
 
-      {sampleChange && (
+      {editingSample && (
         <Modal
-          title={sampleChange.type === 'delete' ? 'Delete sample record' : 'Edit sample record'}
-          subheader={`Batch ${sampleChange.sample.batchNo} · ${sampleChange.sample.productName}`}
-          size={sampleChange.type === 'edit' ? 'lg' : 'md'}
-          onClose={saving ? undefined : () => setSampleChange(null)}
+          title="Edit sample record"
+          subheader={`Batch ${editingSample.batchNo} · ${editingSample.productName}`}
+          size="lg"
+          onClose={saving ? undefined : () => setEditingSample(null)}
         >
-          <form className="control-samples-form" onSubmit={saveSampleChange}>
+          <form className="control-samples-form" onSubmit={saveSampleChanges}>
             {formError && <Alert type="error">{formError}</Alert>}
-            {sampleChange.type === 'delete' ? (
-              <p>Delete the saved record for <strong>{sampleChange.sample.batchNo}</strong> ({sampleChange.sample.sampleQty} {sampleChange.sample.unit})? A linked batch will return to Batches to record.</p>
-            ) : (
-              <>
-                <div className="control-samples-field-grid">
-                  {SAMPLE_FIELDS.filter(({ name }) => !['batchNo', 'productName', 'productCode'].includes(name)).map((field) =>
-                    renderField(field, sampleChange.sample)
-                  )}
-                </div>
-                <label>Notes<textarea className="ci-input" name="notes" rows={3} maxLength={2000} defaultValue={sampleChange.sample.notes} /></label>
-              </>
-            )}
+            <div className="control-samples-field-grid">
+              {SAMPLE_FIELDS.filter(({ name }) => !['batchNo', 'productName', 'productCode'].includes(name)).map((field) =>
+                renderField(field, editingSample)
+              )}
+            </div>
+            <label>Notes<textarea className="ci-input" name="notes" rows={3} maxLength={2000} defaultValue={editingSample.notes} /></label>
             <div className="control-samples-actions">
-              <Button variant="secondary" disabled={saving} onClick={() => setSampleChange(null)}>Cancel</Button>
-              <Button type="submit" loading={saving} variant={sampleChange.type === 'delete' ? 'danger' : 'primary'}>
-                {sampleChange.type === 'delete' ? 'Delete sample' : 'Save changes'}
-              </Button>
+              <Button variant="secondary" disabled={saving} onClick={() => setEditingSample(null)}>Cancel</Button>
+              <Button type="submit" loading={saving}>Save changes</Button>
             </div>
           </form>
         </Modal>
       )}
 
       {disposalTarget && (
-        <Modal title={`Record disposal · ${disposalTarget.batchNo}`} onClose={saving ? undefined : () => setDisposalTarget(null)}>
+        <Modal title={`Discard sample · ${disposalTarget.batchNo}`} onClose={saving ? undefined : () => setDisposalTarget(null)}>
           <form className="control-samples-form" onSubmit={recordDisposal}>
             <p>Record disposal of <strong>{disposalTarget.sampleQty} {disposalTarget.unit}</strong> of {disposalTarget.productName} after physical disposal and the required sign-off.</p>
             {formError && <Alert type="error">{formError}</Alert>}
@@ -410,7 +405,7 @@ export default function ControlSampleRegisterTab() {
             </label>
             <div className="control-samples-actions">
               <Button variant="secondary" type="button" disabled={saving} onClick={() => setDisposalTarget(null)}>Cancel</Button>
-              <Button type="submit" loading={saving} disabled={!remarks.trim()}>Confirm disposal</Button>
+              <Button type="submit" loading={saving} disabled={!remarks.trim()}>Confirm discard</Button>
             </div>
           </form>
         </Modal>

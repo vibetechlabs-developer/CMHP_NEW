@@ -256,6 +256,7 @@ class GoodsReceiptLine(models.Model):
     unit = models.ForeignKey(UnitOfMeasure, on_delete=models.PROTECT, related_name="goods_receipt_lines")
     received_quantity = models.DecimalField(max_digits=14, decimal_places=3)
     lot_reference = models.CharField(max_length=100, blank=True)
+    ar_no = models.CharField(max_length=100, blank=True, default="")
     container_type = models.ForeignKey(ContainerType, on_delete=models.PROTECT, null=True, blank=True, related_name="goods_receipt_lines")
     container_quantity = models.PositiveIntegerField(null=True, blank=True)
     material_code_snapshot = models.CharField(max_length=32, blank=True)
@@ -290,6 +291,7 @@ class GoodsReceiptLine(models.Model):
 
     def clean(self):
         self.lot_reference = (self.lot_reference or "").strip()
+        self.ar_no = (self.ar_no or "").strip()
         self.currency_code = (self.currency_code or "").strip().upper()
         errors = {}
         if self.received_quantity is not None and self.received_quantity <= 0:

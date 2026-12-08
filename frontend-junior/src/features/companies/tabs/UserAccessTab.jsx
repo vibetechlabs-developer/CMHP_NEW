@@ -38,7 +38,7 @@ const EMPTY_FORM = {
   phone: '',
   employee_id: '',
   joining_date: '',
-  role_id: '',
+  role_ids: [],
   employment_status: 'active',
   department: '',
   designation: '',
@@ -429,15 +429,20 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
   }, [modal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const targetComp = form.company_id || companyId
-    if (!targetComp) {
-      setCreateRoles([])
-      return
-    }
-    listCompanyRoles(targetComp)
-      .then((roles) => setCreateRoles(roles.filter((r) => r.is_active)))
-      .catch(() => setCreateRoles([]))
-  }, [form.company_id, companyId])
+    const targetCompany = form.company_id || companyId
+    setCreateRoles([])
+    if (modal?.mode !== 'create' || !targetCompany) return
+
+    let cancelled = false
+    listCompanyRoles(targetCompany)
+      .then((roles) => {
+        if (!cancelled) setCreateRoles(roles.filter((role) => role.is_active))
+      })
+      .catch(() => {
+        if (!cancelled) setCreateRoles([])
+      })
+    return () => { cancelled = true }
+  }, [form.company_id, companyId, modal?.mode])
 
   const openCreate = () => {
     const autoEmpId = generateNextEmployeeId(users)
@@ -539,26 +544,24 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
           last_name: form.last_name.trim(),
           initial_password: form.password,
           ...profilePayload(),
+          ...(activeCompId ? { company_id: activeCompId, role_ids: form.role_ids } : {}),
         })
-        let access = ''
-        if (activeCompId) {
-          const membership = await assignUserMembership(created.id, activeCompId)
-          access = ' Active company assigned.'
-          if (form.role_id) {
-            await assignUserRole(created.id, membership.id, Number(form.role_id))
-            access = ' Active company and role assigned.'
-          }
-          if (form.both_companies_access) {
-            const others = createCompanies.filter((c) => c.id !== activeCompId)
-            for (const other of others) {
-              try {
-                await assignUserMembership(created.id, other.id)
-                access = ' Both companies access assigned.'
-              } catch {
-                // Ignore if duplicate
-              }
+        let access = activeCompId ? ' Company assigned.' : ''
+        if (form.role_ids.length) {
+          access += ` Roles assigned (${form.role_ids.length}).`
+        }
+        if (activeCompId && form.both_companies_access) {
+          const others = createCompanies.filter((company) => company.id !== activeCompId)
+          let additionalAccessAssigned = false
+          for (const other of others) {
+            try {
+              await assignUserMembership(created.id, other.id)
+              additionalAccessAssigned = true
+            } catch {
+              // Keep the user and primary company access if an additional assignment fails.
             }
           }
+          if (additionalAccessAssigned) access += ' Additional company access assigned.'
         }
         setNotice(`User ${form.username.trim()} created.${access}`)
         closeModal()
@@ -847,14 +850,40 @@ export default function UserAccessTab({ companyId: propCompanyId = null }) {
               <span className="uf-title">Access & Work Profile</span>
               <div className="inv-form-grid">
                 <div className="field">
-                  <label className="field-label" htmlFor="uf-role">Role</label>
+                  <span className="field-label" id="uf-role-label">Roles</span>
                   {modal.mode === 'create' ? (
-                    <select id="uf-role" className="field-input" value={form.role_id} onChange={(e) => setForm({ ...form, role_id: e.target.value })}>
-                      <option value="">Select a role</option>
-                      {createRoles.map((r) => (
-                        <option key={r.id} value={r.id}>{r.name}</option>
-                      ))}
-                    </select>
+                    <>
+                      <details className="uf-role-picker">
+                        <summary className="field-input" aria-labelledby="uf-role-label uf-role-summary">
+                          <span id="uf-role-summary">
+                            {form.role_ids.length ? `${form.role_ids.length} selected` : 'Select roles'}
+                          </span>
+                        </summary>
+                        <div className="uf-role-options" role="group" aria-labelledby="uf-role-label">
+                          {createRoles.length === 0 && <span className="uf-help">No roles available.</span>}
+                          {createRoles.map((role) => (
+                            <label key={role.id} className="uf-check">
+                              <input
+                                type="checkbox"
+                                checked={form.role_ids.includes(role.id)}
+                                onChange={(event) => {
+                                  const checked = event.target.checked
+                                  setForm((current) => ({
+                                    ...current,
+                                    role_ids: checked
+                                      ? [...current.role_ids, role.id]
+                                      : current.role_ids.filter((id) => id !== role.id),
+                                  }))
+                                }}
+                              />
+                              {role.name}
+                            </label>
+                          ))}
+                        </div>
+                      </details>
+                      {fieldError('company_id')}
+                      {fieldError('role_ids')}
+                    </>
                   ) : (
                     <span className="uf-help">Set per company below under Company access and roles.</span>
                   )}

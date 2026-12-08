@@ -24,6 +24,7 @@ import {
   setMaterialReorderLevel,
   updateMaterial,
 } from '../../store/storeService'
+import { RAW_MATERIAL_TYPES } from '../rawMaterialTypes'
 import './CommonInventory.css'
 
 const DEFAULT_PAGE_SIZE = 10
@@ -53,6 +54,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
   const [searchParams, setSearchParams] = useSearchParams()
   const search = searchParams.get('search') || ''
   const kind = searchParams.get('kind') || ''
+  const rawMaterialType = searchParams.get('rawMaterialType') || ''
   const status = searchParams.get('status') || ''
 
   const supplier = searchParams.get('supplier') || ''
@@ -61,7 +63,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
   const hasAlcohol = searchParams.get('hasAlcohol') || ''
   const pageSize = Math.max(1, Number(searchParams.get('pageSize') || String(DEFAULT_PAGE_SIZE)) || DEFAULT_PAGE_SIZE)
   const page = Math.max(1, Number(searchParams.get('page') || '1') || 1)
-  const hasActiveFilters = Boolean(search || kind || status || supplier || receiptFrom || receiptTo || hasAlcohol)
+  const hasActiveFilters = Boolean(search || kind || rawMaterialType || status || supplier || receiptFrom || receiptTo || hasAlcohol)
 
   const setFilter = (patch) => {
     setSearchParams((prev) => {
@@ -77,7 +79,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
   const clearFilters = () => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
-      ;['search', 'kind', 'status', 'supplier', 'receiptFrom', 'receiptTo', 'hasAlcohol', 'page'].forEach((key) => next.delete(key))
+      ;['search', 'kind', 'rawMaterialType', 'status', 'supplier', 'receiptFrom', 'receiptTo', 'hasAlcohol', 'page'].forEach((key) => next.delete(key))
       return next
     }, { replace: true })
   }
@@ -142,7 +144,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
     const requestId = ++requestRef.current
     setLoading(true)
     setError('')
-    listMaterials({ search, kind, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize })
+    listMaterials({ search, kind, rawMaterialType, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize })
       .then((result) => {
         if (requestRef.current !== requestId) return
         setData(result)
@@ -154,7 +156,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
       .finally(() => {
         if (requestRef.current === requestId) setLoading(false)
       })
-  }, [search, kind, status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize, reloadKey])
+  }, [search, kind, rawMaterialType, status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize, reloadKey])
 
   const reload = (message) => {
     if (message) setNotice(message)
@@ -179,7 +181,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
       let totalCount = 0
       for (; exportedPage <= EXPORT_MAX_PAGES; exportedPage += 1) {
         const result = await listMaterials({
-          search, kind, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol,
+          search, kind, rawMaterialType, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol,
           page: exportedPage, pageSize: EXPORT_PAGE_SIZE,
         })
         totalCount = result.count
@@ -187,7 +189,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
         if (allRows.length >= result.count) break
       }
       const truncated = allRows.length < totalCount
-      const headers = ['Material Code', 'Material Name', 'Type', 'Base Unit', 'Default Container', 'Status']
+      const headers = ['Material Code', 'Material Name', 'Type', 'Raw Material Type', 'Base Unit', 'Default Container', 'Status']
       const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
       const lines = [
         hasActiveFilters ? 'Coverage: all materials matching the current filters.' : 'Coverage: all materials in the shared catalog.',
@@ -195,7 +197,7 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
         '',
         headers.map(csvEscape).join(','),
         ...allRows.map((m) => [
-          m.code, m.name, KIND_LABEL[m.kind] || m.kind, m.base_unit_code, m.default_container_type_code || '', m.is_active ? 'Active' : 'Inactive',
+          m.code, m.name, KIND_LABEL[m.kind] || m.kind, RAW_MATERIAL_TYPES[m.raw_material_type] || '', m.base_unit_code, m.default_container_type_code || '', m.is_active ? 'Active' : 'Inactive',
         ].map(csvEscape).join(',')),
       ].filter(Boolean)
       const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -377,11 +379,32 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
           </div>
           <div className="mm-filter-field">
             <label className="mm-filter-label">Type</label>
-            <select className="company-input mm-input-full" aria-label="Material type" value={kind} onChange={(e) => setFilter({ kind: e.target.value, page: null })}>
+            <select className="company-input mm-input-full" aria-label="Material type" value={kind} onChange={(e) => {
+              const nextKind = e.target.value
+              setFilter({ kind: nextKind, rawMaterialType: nextKind === 'RAW_MATERIAL' ? rawMaterialType : '', page: null })
+            }}>
               <option value="">All types</option>
               <option value="RAW_MATERIAL">Raw material</option>
               <option value="PACKAGING_MATERIAL">Packaging</option>
               <option value="MOTHER_TINCTURE">Mother Tincture</option>
+            </select>
+          </div>
+
+          <div className="mm-filter-field">
+            <label className="mm-filter-label" htmlFor="filter-raw-material-type">Raw material type</label>
+            <select
+              id="filter-raw-material-type"
+              className="company-input mm-input-full"
+              value={rawMaterialType}
+              onChange={(event) => {
+                const type = event.target.value
+                setFilter({ rawMaterialType: type, kind: type ? 'RAW_MATERIAL' : kind, page: null })
+              }}
+            >
+              <option value="">All raw material types</option>
+              {Object.entries(RAW_MATERIAL_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
             </select>
           </div>
 
@@ -508,7 +531,12 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
                         {material.name}
                       </Link>
                     </td>
-                    <td>{KIND_LABEL[material.kind] || material.kind}</td>
+                    <td>
+                      {KIND_LABEL[material.kind] || material.kind}
+                      {material.raw_material_type && (
+                        <div><small>{RAW_MATERIAL_TYPES[material.raw_material_type]}</small></div>
+                      )}
+                    </td>
                     <td>{material.base_unit_code}</td>
                     <td>
                       {Number(material.alcohol_percentage) > 0 ? (
@@ -662,6 +690,7 @@ function MaterialFormModal({ material, onClose, onSaved }) {
   const [name, setName] = useState(material?.name || '')
   const [description, setDescription] = useState(material?.description || '')
   const [kind, setKind] = useState(material?.kind || 'RAW_MATERIAL')
+  const [rawMaterialType, setRawMaterialType] = useState(material?.raw_material_type || '')
   const [unitId, setUnitId] = useState(material?.base_unit_id ? String(material.base_unit_id) : '')
   const [units, setUnits] = useState([])
   const [unitsError, setUnitsError] = useState('')
@@ -722,6 +751,9 @@ function MaterialFormModal({ material, onClose, onSaved }) {
     if (!code.trim()) problems.code = 'Enter a material code.'
     if (!name.trim()) problems.name = 'Enter a material name.'
     if (!unitId) problems.base_unit_id = 'Choose the base unit.'
+    if (!isEdit && kind === 'RAW_MATERIAL' && !rawMaterialType) {
+      problems.raw_material_type = 'Choose Chemicals or Herbs/Drugs.'
+    }
     if (alcoholPercentage.trim() !== '') {
       const alcNum = Number(alcoholPercentage)
       if (Number.isNaN(alcNum) || alcNum < 0 || alcNum > 100) {
@@ -741,6 +773,7 @@ function MaterialFormModal({ material, onClose, onSaved }) {
           name: name.trim(),
           description: description.trim(),
           kind,
+          raw_material_type: kind === 'RAW_MATERIAL' ? rawMaterialType : '',
           base_unit_id: Number(unitId),
           alcohol_percentage: alcVal,
         }
@@ -757,6 +790,7 @@ function MaterialFormModal({ material, onClose, onSaved }) {
           name: name.trim(),
           description: description.trim(),
           kind,
+          raw_material_type: kind === 'RAW_MATERIAL' ? rawMaterialType : '',
           base_unit_id: Number(unitId),
           alcohol_percentage: alcVal,
         }
@@ -827,6 +861,25 @@ function MaterialFormModal({ material, onClose, onSaved }) {
             </select>
           </div>
         </div>
+
+        {kind === 'RAW_MATERIAL' && (
+          <div className="company-field">
+            <label className="inv-modal-field-label" htmlFor="raw-material-type">Raw material type</label>
+            <select
+              id="raw-material-type"
+              className="company-input"
+              value={rawMaterialType}
+              onChange={(event) => setRawMaterialType(event.target.value)}
+              required={!isEdit}
+            >
+              <option value="">Select raw material type</option>
+              {Object.entries(RAW_MATERIAL_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+            {fieldErrors.raw_material_type && <p className="field-error">{fieldErrors.raw_material_type}</p>}
+          </div>
+        )}
 
         {/* Optional Category dropdown — hidden for Mother Tincture (it is its own type) */}
         {filteredCategories.length > 0 && (

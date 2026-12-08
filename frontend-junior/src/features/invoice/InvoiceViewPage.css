@@ -1033,3 +1033,10 @@
     min-height: 40px;
   }
 }
+
+.inv-invoice-customer-picker {
+  display: grid;
+  gap: 6px;
+  max-width: 360px;
+  margin: 12px 16px;
+}

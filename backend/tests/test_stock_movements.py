@@ -240,6 +240,56 @@ class StockMovementTestCase(TestCase):
 
 
 class PostingIntegrationTests(StockMovementTestCase):
+    def test_inward_ar_numbers_are_editable_and_independent_per_material_lot(self):
+        receipt_url = goods_receipts_url(self.store.id)
+        lines = [
+            {"material_id": self.material.id, "received_quantity": "5", "lot_reference": lot, "ar_no": ar_no}
+            for lot, ar_no in (("LOT-A", "AR-A"), ("LOT-B", "AR-B"))
+        ]
+        created = post_json(
+            self.client_, receipt_url,
+            {"company_id": self.company.id, "arrived_at": timezone.now().isoformat(), "lines": lines},
+            self.receiver_token,
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual([line["ar_no"] for line in created.json()["lines"]], ["AR-A", "AR-B"])
+        receipt_id = created.json()["id"]
+        lines[0]["ar_no"] = "AR-A-DRAFT"
+        updated = self.client_.patch(
+            f"{receipt_url}{receipt_id}/", {"expected_version": 1, "lines": lines},
+            content_type="application/json", **bearer(self.receiver_token),
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        posted = post_json(
+            self.client_, goods_receipt_post_url(self.store.id, receipt_id),
+            {"expected_version": updated.json()["version"]}, self.receiver_token,
+        )
+        self.assertEqual(posted.status_code, 200, posted.content)
+
+        first, second = StockMovement.objects.filter(source_goods_receipt_id=receipt_id).order_by("lot_reference")
+        self.assertEqual(first.quality_status.ar_no, "AR-A-DRAFT")
+        self.assertEqual(second.quality_status.ar_no, "AR-B")
+        self.assertEqual(first.quality_status.status, LotQualityStatus.Status.UNDER_TEST)
+
+        quality_url = f"{stock_movements_url(self.store.id)}{first.id}/quality-status/"
+        corrected = self.client_.patch(
+            quality_url, {"ar_no": "AR-A-CORRECTED"}, content_type="application/json", **bearer(self.token),
+        )
+        self.assertEqual(corrected.status_code, 200, corrected.content)
+        first.quality_status.refresh_from_db()
+        self.assertEqual(first.quality_status.status, LotQualityStatus.Status.UNDER_TEST)
+        self.assertEqual(first.quality_status.ar_no, "AR-A-CORRECTED")
+
+        approved = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
+        self.assertEqual(approved.status_code, 200, approved.content)
+        self.assertEqual(approved.json()["ar_no"], "AR-A-CORRECTED")
+
+        edited = post_json(self.client_, quality_url, {"status": "APPROVED", "ar_no": "AR-A-FINAL"}, self.token)
+        self.assertEqual(edited.status_code, 200, edited.content)
+        self.assertEqual(edited.json()["ar_no"], "AR-A-FINAL")
+        second.quality_status.refresh_from_db()
+        self.assertEqual(second.quality_status.ar_no, "AR-B")
+
     def test_posting_creates_correct_movement(self):
         po = self._issued_po(quantity=Decimal("100"))
         receipt = self._create_and_post_receipt(po, quantity=Decimal("60"), actor=self.receiver)

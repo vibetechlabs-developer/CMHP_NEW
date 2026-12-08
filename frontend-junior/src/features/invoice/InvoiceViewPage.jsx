@@ -21,6 +21,9 @@ import {
 import api from '../../api/axios'
 import { getErrorMessage } from '../../utils/errors'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import AsyncSearchSelect from '../operations/AsyncSearchSelect'
+import { listCustomers } from '../operations/customersService'
+import { cleanGstin, customerGstin, deriveStateCode, fillInvoiceCustomerGstin } from './invoiceGstin'
 import './InvoiceViewPage.css'
 
 
@@ -80,69 +83,6 @@ export function filterNumericInput(val, allowNegative = false) {
   if (allowNegative && val === '-') return '-'
   const regex = allowNegative ? /^-?\d*\.?\d{0,4}$/ : /^\d*\.?\d{0,4}$/
   return regex.test(val) ? val : null
-}
-
-// Official GST state mapping: Telangana is 36, Gujarat is 24, Maharashtra is 27, etc.
-export const GST_STATE_MAP = {
-  'JAMMU AND KASHMIR': '01',
-  'HIMACHAL PRADESH': '02',
-  'PUNJAB': '03',
-  'CHANDIGARH': '04',
-  'UTTARAKHAND': '05',
-  'HARYANA': '06',
-  'DELHI': '07',
-  'RAJASTHAN': '08',
-  'UTTAR PRADESH': '09',
-  'BIHAR': '10',
-  'SIKKIM': '11',
-  'ARUNACHAL PRADESH': '12',
-  'NAGALAND': '13',
-  'MANIPUR': '14',
-  'MIZORAM': '15',
-  'TRIPURA': '16',
-  'MEGHALAYA': '17',
-  'ASSAM': '18',
-  'WEST BENGAL': '19',
-  'JHARKHAND': '20',
-  'ODISHA': '21',
-  'CHHATTISGARH': '22',
-  'MADHYA PRADESH': '23',
-  'GUJARAT': '24',
-  'DAMAN AND DIU': '25',
-  'DADRA AND NAGAR HAVELI': '26',
-  'MAHARASHTRA': '27',
-  'ANDHRA PRADESH': '37',
-  'KARNATAKA': '29',
-  'GOA': '30',
-  'LAKSHADWEEP': '31',
-  'KERALA': '32',
-  'TAMIL NADU': '33',
-  'PUDUCHERRY': '34',
-  'ANDAMAN AND NICOBAR ISLANDS': '35',
-  'TELANGANA': '36',
-  'LADAKH': '38',
-}
-
-export function deriveStateCode(gstin, state) {
-  if (gstin && typeof gstin === 'string') {
-    const cleaned = gstin.trim()
-    const prefix = cleaned.substring(0, 2)
-    if (/^\d{2}$/.test(prefix)) {
-      return prefix
-    }
-  }
-  if (state && typeof state === 'string') {
-    const cleaned = state.trim().toUpperCase()
-    if (GST_STATE_MAP[cleaned]) {
-      return GST_STATE_MAP[cleaned]
-    }
-    for (const [name, code] of Object.entries(GST_STATE_MAP)) {
-      if (cleaned.includes(name) || name.includes(cleaned)) {
-        return code
-      }
-    }
-  }
-  return ''
 }
 
 /* ==========================================================================
@@ -1086,12 +1026,21 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
   // Target customer
   const customer = useMemo(() => {
     if (isNew && !createdId) return null
-    const custId = currentInvoice?.customer || order?.customer
+    const custId = order?.customer_id || order?.customer || currentInvoice?.customer
     const custName = currentInvoice?.customer_name || order?.customer_name
     return (reduxCustomers || []).find(
-      (c) => (custId && String(c.id) === String(custId)) || (custName && c.name === custName)
+      (c) => custId ? String(c.id) === String(custId) : custName && c.name === custName
     )
   }, [currentInvoice, order, reduxCustomers, isNew, createdId])
+
+  const linkedGstin = customerGstin(order, customer)
+  const linkedCustomerName = order?.customer_name || customer?.name || currentInvoice?.customer_name
+  const [selectedCustomer, setSelectedCustomer] = useState(null)
+  const searchCustomers = useCallback(async (search) => {
+    if (!compId) return []
+    const result = await listCustomers(compId, { search, pageSize: 25, isActive: true })
+    return result.results || []
+  }, [compId])
 
   // UI state
   const isTej = isTejBiocare(currentInvoice) || isTejBiocare(order) || isTejBiocare(compKey) || isTejBiocare()
@@ -1223,12 +1172,12 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
         ? 'Same as Billed Address'
         : (billingAddress || 'Same as Billed Address')
 
-    const consigneeGstin = customer?.gstin || ''
+    const consigneeGstin = linkedGstin
     const consigneeState = (customer?.state || '').toUpperCase()
     const consigneeCode = deriveStateCode(consigneeGstin, consigneeState)
 
     const buyerName = customer?.shipping_name || consigneeName
-    const buyerGstin = customer?.shipping_gstin || consigneeGstin
+    const buyerGstin = cleanGstin(customer?.shipping_gstin) || consigneeGstin
     const buyerState = (customer?.shipping_state || consigneeState).toUpperCase()
     const buyerCode = deriveStateCode(buyerGstin, buyerState)
 
@@ -1425,7 +1374,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
       cert_statement: 'Ceritified that the particulars given above are true and correct',
       authorised_signatory: 'Authorised signatory',
     }
-  }, [currentInvoice, order, customer, reduxInvoices, reduxBatches, reduxProducts, isNew, createdId])
+  }, [currentInvoice, order, customer, linkedGstin, reduxInvoices, reduxBatches, reduxProducts, isNew, createdId, branding])
 
   // Sheet State: auto-heal any legacy or incorrect state
   const [sheet, setSheet] = useState(() => {
@@ -1449,7 +1398,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
     const supplierCode = '24'
 
     // Heal consignee code derived from customer gstin/state
-    const custGstin = saved.consignee_gstin || initial.consignee_gstin
+    const custGstin = cleanGstin(saved.consignee_gstin) || initial.consignee_gstin
     const custState = saved.consignee_state || initial.consignee_state
     const derivedCustCode = deriveStateCode(custGstin, custState) || saved.consignee_code || '24'
 
@@ -1464,18 +1413,49 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
         ? `${saved.company_factory_line1} ${saved.company_factory_line2 || ''}`.trim()
         : initial.company_factory_address)
 
-    return {
+    return fillInvoiceCustomerGstin({
       ...initial,
       ...saved,
+      company_gstin: cleanGstin(saved.company_gstin) || initial.company_gstin,
+      consignee_gstin: saved.consignee_gstin || '',
+      buyer_gstin: saved.buyer_gstin || '',
       company_factory_address: factoryAddr,
       supplier_state: supplierState,
       supplier_code: supplierCode,
       consignee_code: derivedCustCode,
-      buyer_code: derivedCustCode,
+      buyer_code: deriveStateCode(saved.buyer_gstin, saved.buyer_state) || saved.buyer_code || derivedCustCode,
       consignee_address: consigneeAddr,
       buyer_address: buyerAddr,
-    }
+    }, linkedGstin, linkedCustomerName)
   })
+
+  useEffect(() => {
+    if (!historySnapshot && linkedGstin) {
+      setSheet((current) => fillInvoiceCustomerGstin(current, linkedGstin, linkedCustomerName))
+    }
+  }, [historySnapshot, linkedGstin, linkedCustomerName])
+
+  const selectInvoiceCustomer = (option) => {
+    setSelectedCustomer(option)
+    if (!option) return
+
+    const gstin = customerGstin(null, option)
+    const state = option.state || ''
+    const stateCode = deriveStateCode(gstin, state)
+    setSheet((current) => ({
+      ...current,
+      consignee_name: option.name,
+      consignee_address: option.shipping_address || option.billing_address || '',
+      consignee_gstin: gstin,
+      consignee_state: state,
+      consignee_code: stateCode,
+      buyer_name: option.name,
+      buyer_address: option.billing_address || option.shipping_address || '',
+      buyer_gstin: gstin,
+      buyer_state: state,
+      buyer_code: stateCode,
+    }))
+  }
 
   // Field change handlers with state code auto-derivation
   const handleFieldChange = useCallback((field, value) => {
@@ -1768,7 +1748,9 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
           invoice_no: targetNumber,
           company: compId ? Number(compId) : (compKey === 'tej' ? 2 : 1),
           companyId: compKey || 'cmhp',
-          customer: matchedCustomer?.id || newId,
+          customer: selectedCustomer?.name?.trim().toLowerCase() === custName.toLowerCase()
+            ? selectedCustomer.id
+            : matchedCustomer?.id || newId,
           customer_name: custName,
           order: null,
           order_number: '—',
@@ -1882,6 +1864,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
       compId,
       compKey,
       reduxCustomers,
+      selectedCustomer,
       dueDate,
       navigate,
     ]
@@ -2139,6 +2122,23 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
           </button>
         </div>
       </div>
+
+      {!historySnapshot && isNew && !createdId && compId && (
+        <div className="inv-invoice-customer-picker no-print">
+          <label htmlFor="invoice-customer">Customer company</label>
+          <AsyncSearchSelect
+            key={compId}
+            id="invoice-customer"
+            value={selectedCustomer?.id || ''}
+            selected={selectedCustomer}
+            onChange={selectInvoiceCustomer}
+            fetchOptions={searchCustomers}
+            getOptionLabel={(option) => option.name}
+            getOptionMeta={(option) => [option.code, customerGstin(null, option)].filter(Boolean).join(' · ')}
+            placeholder="Search Customer Master"
+          />
+        </div>
+      )}
 
       {/* WARNING BANNER IF ITEMS EXCEED 20 */}
       {isOverLimit && (

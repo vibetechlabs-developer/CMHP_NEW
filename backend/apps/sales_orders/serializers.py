@@ -111,6 +111,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
     customer_id = serializers.IntegerField(read_only=True)
     customer_code = serializers.CharField(source="customer.code", read_only=True)
     customer_name = serializers.CharField(source="customer.name", read_only=True)
+    customer_gst_number = serializers.CharField(source="customer.gst_number", read_only=True)
     customer_is_active = serializers.BooleanField(source="customer.is_active", read_only=True)
     created_by_id = serializers.IntegerField(read_only=True)
     lines = SalesOrderLineSerializer(many=True, read_only=True)
@@ -128,6 +129,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
             "customer_id",
             "customer_code",
             "customer_name",
+            "customer_gst_number",
             "customer_is_active",
             "batch_number",
             "order_date",
@@ -176,15 +178,7 @@ class SalesOrderSerializer(serializers.ModelSerializer):
 
     def get_batch_number(self, obj):
         batch_numbers = self.context.get("batch_numbers") or {}
-        if obj.id in batch_numbers:
-            return batch_numbers[obj.id]
-        code = (
-            getattr(getattr(obj, "customer", None), "code", None)
-            or getattr(getattr(obj, "company", None), "code", None)
-            or "XX"
-        )
-        year = obj.order_date.year if obj.order_date else 2026
-        return f"{str(code).strip().upper()}-{year}-{obj.id:04d}"
+        return batch_numbers.get(obj.id)
 
 
 class SalesOrderListSerializer(SalesOrderSerializer):

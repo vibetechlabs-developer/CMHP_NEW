@@ -28,7 +28,7 @@ import useSelectedCompany from '../../hooks/useSelectedCompany'
 import { normalizeProductTypeKey } from '../production/bmrTemplates/index.js'
 import './DocumentManagement.css'
 import { getMyStores, listStockMovements } from '../store/storeService'
-import { setLotQualityStatus } from '../store/materialIssueService'
+import { setLotQualityStatus, updateLotArNumber } from '../store/materialIssueService'
 import '../inventory/tabs/CommonInventory.css'
 import './Quality.css'
 import { qcSlipService } from './qcSlipService'
@@ -83,7 +83,7 @@ function movementToRecord(movement, storeId, overlay = {}) {
     batch_unit: movement.unit_code_snapshot || '',
     mfg_date: overlayRow.mfg_date || '',
     expiry_date: overlayRow.expiry_date || '',
-    ar_no: movement.quality_ar_no || overlayRow.ar_no || '',
+    ar_no: movement.quality_ar_no ?? overlayRow.ar_no ?? '',
     test_date: overlayRow.test_date || '',
     supplier: movement.supplier_name || '',
     received_date: (movement.source_goods_receipt_arrived_at || movement.posted_at || '').slice(0, 10),
@@ -504,13 +504,26 @@ export default function MaterialQC() {
   }
 
   /* Save without decision */
-  const saveDraft = () => {
-    if (!selectedRecord) return
-    const newRecords = records.map((r) => r.id === selectedRecord.id ? selectedRecord : r)
-    persistRecords(newRecords)
-    setSelectedRecord(null)
-    setSuccess('QC data saved as draft.')
-    setTimeout(() => setSuccess(''), 3000)
+  const saveDraft = async () => {
+    if (!selectedRecord || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      let updated = selectedRecord
+      const original = records.find((record) => record.id === selectedRecord.id)
+      if (selectedRecord.storeId && selectedRecord.movementId && original?.ar_no !== selectedRecord.ar_no) {
+        const saved = await updateLotArNumber(selectedRecord.storeId, selectedRecord.movementId, selectedRecord.ar_no)
+        updated = { ...selectedRecord, ar_no: saved.ar_no }
+      }
+      persistRecords(records.map((record) => record.id === updated.id ? updated : record))
+      setSelectedRecord(null)
+      setSuccess('QC data saved as draft.')
+      setTimeout(() => setSuccess(''), 3000)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setBusy(false)
+    }
   }
 
   /* Add new QC record */
@@ -980,7 +993,7 @@ export default function MaterialQC() {
                       <StatusPill tone={statusTone(rec.status)}>
                         {rec.status === 'APPROVED' ? 'Released to Store' : rec.status === 'REJECTED' ? 'Rejected' : 'Pending QC'}
                       </StatusPill>
-                      {rec.status !== 'PENDING' && rec.ar_no && (
+                      {rec.ar_no && (
                         <div className="material-qc-ar-number">{rec.ar_no}</div>
                       )}
                     </td>
@@ -1035,10 +1048,10 @@ export default function MaterialQC() {
                   onChange={(e) => setSelectedRecord((p) => ({ ...p, test_date: e.target.value }))} />
               </div>
               <div>
-                <label className="inv-modal-field-label">AR No.</label>
-                <input className="company-input" value={selectedRecord.ar_no || ''}
-                  readOnly={['RAW_MATERIAL', 'PACKAGING_MATERIAL'].includes(selectedRecord.material_kind)}
-                  placeholder={['RAW_MATERIAL', 'PACKAGING_MATERIAL'].includes(selectedRecord.material_kind) ? 'Assigned when QC decision is saved' : undefined}
+                <label className="inv-modal-field-label" htmlFor="material-qc-ar-number">AR No.</label>
+                <input id="material-qc-ar-number" className="company-input" value={selectedRecord.ar_no || ''}
+                  maxLength={100}
+                  placeholder="Enter A.R. number for this batch"
                   onChange={(e) => setSelectedRecord((p) => ({ ...p, ar_no: e.target.value }))} />
               </div>
             </div>

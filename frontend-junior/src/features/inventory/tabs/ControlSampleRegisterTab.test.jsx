@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import ControlSampleRegisterTab from './ControlSampleRegisterTab'
@@ -11,14 +11,14 @@ vi.mock('../../../hooks/useSelectedCompany', () => ({
 vi.mock('../controlSamplesService', () => ({
   controlSamplesService: {
     listPendingBatches: vi.fn(), listSamplePage: vi.fn(), logSample: vi.fn(),
-    disposeSample: vi.fn(), updateSample: vi.fn(), deleteSample: vi.fn(),
+    disposeSample: vi.fn(), updateSample: vi.fn(),
   },
 }))
 
 afterEach(cleanup)
 
-it('logs the actual sample data and records disposal with the entered remarks', async () => {
-  const sample = { id: 9, batchNo: 'AH2602', productName: 'Sample product', sampleQty: 3, unit: 'strips', status: 'ACTIVE' }
+it('logs the actual sample data and discards an expired retention sample with the entered remarks', async () => {
+  const sample = { id: 9, batchNo: 'AH2602', productName: 'Sample product', sampleQty: 3, unit: 'strips', status: 'DUE_DISPOSAL' }
   const page = (results) => ({ results, count: results.length, hasNext: false })
   controlSamplesService.listPendingBatches.mockResolvedValue(page([
     { id: 17, batchNo: sample.batchNo, productName: sample.productName, productCode: 'P-1', packSize: '1 strip' },
@@ -35,33 +35,36 @@ it('logs the actual sample data and records disposal with the entered remarks', 
   expect(document.activeElement).toBe(screen.getByLabelText(/^Retained quantity/))
   for (const [label, value] of [
     ['Retained quantity', '3'], ['Unit', sample.unit], ['Storage location', 'Rack A, shelf 2'],
+    ['Product expiry date', '2026-12-01'],
   ]) {
     fireEvent.change(screen.getByLabelText(new RegExp('^' + label)), { target: { value } })
   }
   fireEvent.click(screen.getByRole('button', { name: 'Save sample' }))
   expect(await screen.findByText('3 strips')).toBeTruthy()
   expect(controlSamplesService.logSample).toHaveBeenCalledWith(expect.objectContaining({
-    companyId: 2, batchPlanId: 17, sampleQty: '3', unit: 'strips', expDate: '', storageLocation: 'Rack A, shelf 2',
+    companyId: 2, batchPlanId: 17, sampleQty: '3', unit: 'strips', expDate: '2026-12-01', sampleType: 'RETENTION', storageLocation: 'Rack A, shelf 2',
   }))
 
-  fireEvent.click(screen.getByRole('button', { name: 'Record disposal' }))
-  const confirm = screen.getByRole('button', { name: 'Confirm disposal' })
+  expect(controlSamplesService.listSamplePage).toHaveBeenCalledWith(
+    expect.objectContaining({ companyId: 2, sampleType: 'RETENTION' }),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  const confirm = screen.getByRole('button', { name: 'Confirm discard' })
   expect(confirm.disabled).toBe(true)
   fireEvent.change(screen.getByLabelText(/Disposal remarks/), { target: { value: 'Documented in disposal register.' } })
   fireEvent.click(confirm)
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Record disposal' })).toBeNull())
+  expect(await screen.findByText('Discarded')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
   expect(controlSamplesService.disposeSample).toHaveBeenCalledWith(9, { companyId: 2, remarks: 'Documented in disposal register.' })
 })
 
-it('shows the batch when editing and requires confirmation before deletion', async () => {
+it('allows editing active retention samples and hides the discard action', async () => {
   const sample = { id: 9, batchNo: 'HML26-001', productName: 'CURE RENOL', sampleQty: 10, unit: 'bottles', storageLocation: 'Rack A', status: 'ACTIVE' }
   controlSamplesService.listPendingBatches.mockResolvedValue({ results: [], count: 0, hasNext: false })
   controlSamplesService.listSamplePage
     .mockResolvedValueOnce({ results: [sample], count: 1, hasNext: false })
     .mockResolvedValueOnce({ results: [{ ...sample, sampleQty: 11 }], count: 1, hasNext: false })
-    .mockResolvedValueOnce({ results: [], count: 0, hasNext: false })
   controlSamplesService.updateSample.mockResolvedValue(undefined)
-  controlSamplesService.deleteSample.mockResolvedValue(undefined)
 
   render(<MemoryRouter><ControlSampleRegisterTab /></MemoryRouter>)
   fireEvent.click(screen.getByRole('button', { name: 'Saved samples' }))
@@ -72,9 +75,6 @@ it('shows the batch when editing and requires confirmation before deletion', asy
   expect(await screen.findByText('11 bottles')).toBeTruthy()
   expect(controlSamplesService.updateSample).toHaveBeenCalledWith(9, expect.objectContaining({ sampleQty: '11', companyId: 2 }))
 
-  fireEvent.click(screen.getByRole('button', { name: 'Delete', exact: true }))
-  expect(controlSamplesService.deleteSample).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Delete sample' }))
-  expect(await screen.findByText('No retention samples recorded')).toBeTruthy()
-  expect(controlSamplesService.deleteSample).toHaveBeenCalledWith(9, 2)
+  expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
 })

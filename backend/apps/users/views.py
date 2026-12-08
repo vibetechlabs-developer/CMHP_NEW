@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -47,10 +47,7 @@ def _duplicate_user_error():
 
 @method_decorator(never_cache, name="dispatch")
 class UserListCreateView(generics.ListCreateAPIView):
-    """GET: paginated, searchable, filterable list. POST: create an
-    ordinary user (no elevated flags, no membership/role side effects -
-    see apps.users.services.create_user).
-    """
+    """List users or create an ordinary user with optional company access."""
 
     permission_classes = [IsActiveSuperuser]
     pagination_class = BoundedPageNumberPagination
@@ -101,8 +98,28 @@ class UserListCreateView(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        company_id = data.pop("company_id", None)
+        role_ids = set(data.pop("role_ids", []))
         try:
-            user = create_user(actor=request.user, **serializer.validated_data)
+            with transaction.atomic():
+                company = None
+                roles = []
+                if company_id is not None:
+                    company = Company.objects.select_for_update().filter(pk=company_id, is_active=True).first()
+                    if company is None:
+                        raise exceptions.ValidationError({"company_id": "Select an active company."})
+                    roles = list(CompanyRole.objects.select_for_update().filter(
+                        company=company, pk__in=role_ids, is_active=True,
+                    ).order_by("pk"))
+                    if len(roles) != len(role_ids):
+                        raise exceptions.ValidationError({"role_ids": "Select active roles from the chosen company."})
+
+                user = create_user(actor=request.user, **data)
+                if company is not None:
+                    membership, _ = assign_company_membership(actor=request.user, user=user, company=company)
+                    for role in roles:
+                        assign_membership_role(actor=request.user, membership=membership, role=role)
         except IntegrityError:
             raise _duplicate_user_error()
         return Response(UserSerializer(user).data, status=201)

@@ -12,6 +12,7 @@ from apps.batch_plans.models import BatchPlan
 from apps.bmr.models import BMRDocument, ProductionOrderStatus
 from apps.products.models import Product
 from apps.quality.models import ControlSample
+from apps.sales_orders.confirmation import business_today
 from apps.sales_orders.models import SalesOrder
 
 
@@ -75,6 +76,11 @@ def create_control_sample(
     notes="",
     deduct_fg=False,
 ):
+    if sample_type == ControlSample.SampleType.RETENTION and exp_date is None:
+        raise DjangoValidationError({"exp_date": "Enter the product expiry date for this retention sample."})
+    if mfg_date and exp_date and exp_date < mfg_date:
+        raise DjangoValidationError({"exp_date": "Product expiry date must be on or after the manufacturing date."})
+
     product = None
     if product_id:
         product = get_object_or_404(Product, pk=product_id, company=company)
@@ -157,6 +163,12 @@ def update_control_sample(*, actor, company, sample_id, data):
     if sample.status == ControlSample.Status.DISPOSED:
         raise DjangoValidationError({"detail": "A disposed control sample cannot be edited."})
 
+    if (
+        sample.sample_type == ControlSample.SampleType.RETENTION
+        and data.get("sample_type", sample.sample_type) != sample.sample_type
+    ):
+        raise DjangoValidationError({"sample_type": "A retention sample cannot be changed to another sample type."})
+
     before = {field: str(getattr(sample, field, "") or "") for field in data}
     for field in (
         "storage_location", "ar_no", "tested_by", "notes", "pack_size", "unit",
@@ -190,6 +202,8 @@ def delete_control_sample(*, actor, company, sample_id):
     sample = get_object_or_404(ControlSample.objects.select_for_update(), pk=sample_id, company=company)
     if sample.status == ControlSample.Status.DISPOSED:
         raise DjangoValidationError({"detail": "A disposed control sample cannot be deleted."})
+    if sample.sample_type == ControlSample.SampleType.RETENTION:
+        raise DjangoValidationError({"detail": "Retention samples must be discarded after expiry."})
     record(
         actor=actor,
         action="control_sample.deleted",
@@ -213,6 +227,11 @@ def dispose_control_sample(*, actor, company, sample_id, remarks=""):
     sample = get_object_or_404(ControlSample.objects.select_for_update(), pk=sample_id, company=company)
     if sample.status == ControlSample.Status.DISPOSED:
         return sample
+    if sample.sample_type == ControlSample.SampleType.RETENTION and (
+        not sample.exp_date or sample.exp_date >= business_today()
+    ):
+        raise DjangoValidationError({"detail": "A retention sample can only be discarded after its product expiry date."})
+
     before = {"status": sample.status}
     sample.status = ControlSample.Status.DISPOSED
     sample.disposed_by = actor

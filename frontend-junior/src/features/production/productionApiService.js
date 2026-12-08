@@ -63,6 +63,7 @@ export function normalizeOrder(apiOrder, statusMap = {}) {
     customer: customerId,
     customer_id: customerId,
     customer_name: customerName,
+    customer_gst_number: apiOrder.customer_gst_number ?? apiOrder.customer?.gst_number,
 
     // --- product (from first line) ---
     product_id: firstLine?.product_id,

@@ -12,6 +12,7 @@ import { selectDosageForms, addInvoice, saveOrderInvoice, editOrder } from '../.
 import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/companySelectors'
 import api from '../../api/axios'
 import { generateInvoiceNumber } from '../invoice/invoiceService'
+import { customerGstin, deriveStateCode } from '../invoice/invoiceGstin'
 import './Production.css'
 import { getCompanyBranding } from '../../utils/companyBranding.js'
 
@@ -216,7 +217,10 @@ export default function Production() {
     if (!existingInv) {
       const newId = Date.now()
       const invoiceNumber = generateInvoiceNumber(reduxInvoices)
-      const cust = reduxCustomers.find((c) => String(c.id) === String(order.customer) || c.name === order.customer_name)
+      const customerId = order.customer_id || order.customer
+      const cust = reduxCustomers.find((c) => customerId ? String(c.id) === String(customerId) : c.name === order.customer_name)
+      const gstin = customerGstin(order, cust)
+      const stateCode = deriveStateCode(gstin, cust?.state) || cust?.state_code || '24'
 
       let completedItems = []
       if (Array.isArray(order?.lines) && order.lines.length > 0) {
@@ -299,20 +303,20 @@ export default function Production() {
         reverse_charge: 'N',
         date_of_supply: new Date().toLocaleDateString('en-GB').replace(/\//g, '.'),
         state: (cust?.state || 'GUJARAT').toUpperCase(),
-        state_code: cust?.state_code || '24',
+        state_code: stateCode,
         place_of_supply: cust?.city || 'Ahmedabad',
         freight_type: 'To Pay',
         freight_amount: '',
         consignee_name: cust?.name || order.customer_name || '—',
         consignee_address: cust?.address || '—',
-        consignee_gstin: cust?.gstin || '—',
+        consignee_gstin: gstin,
         consignee_state: (cust?.state || 'GUJARAT').toUpperCase(),
-        consignee_code: cust?.state_code || '24',
+        consignee_code: stateCode,
         buyer_name: cust?.name || order.customer_name || '—',
         buyer_address: cust?.address || '—',
-        buyer_gstin: cust?.gstin || '—',
+        buyer_gstin: gstin,
         buyer_state: (cust?.state || 'GUJARAT').toUpperCase(),
-        buyer_code: cust?.state_code || '24',
+        buyer_code: stateCode,
         lines: formattedLines,
         postage_packing: '',
         rounding_off_override: null,

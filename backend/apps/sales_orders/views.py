@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 
 from apps.bmr.models import ProductionOrderStatus
 from apps.batch_plans.models import BatchNumberAllocation
+from apps.batch_plans.numbering import format_batch_number
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
 from apps.common.validation import parse_int_filter
@@ -61,13 +62,7 @@ def official_order_batch_numbers(company, order_ids):
 
 
 def order_batch_numbers(company, order_ids, *, official_numbers=None):
-    """Batch number for each order: `{customer code}-{order year}-{sequence}`.
-
-    The sequence is how many orders that same customer (the ordering
-    company) already has in that calendar year, in arrival order, starting
-    at 0001. A new year starts again at 0001. Counted across the whole
-    company, not just the current page.
-    """
+    """Return official allocations or a preview ranked by customer and order year."""
     wanted = {oid for oid in order_ids if oid}
     if not wanted:
         return {}
@@ -76,55 +71,33 @@ def order_batch_numbers(company, order_ids, *, official_numbers=None):
         official_numbers = official_order_batch_numbers(company, wanted)
     allocations = {order_id: numbers[0] for order_id, numbers in official_numbers.items()}
 
-    page_orders = list(
+    order_groups = list(
         SalesOrder.objects.filter(company=company, pk__in=wanted)
-        .select_related("customer")
-        .only("id", "customer_id", "order_date", "created_at")
+        .values_list("customer_id", "order_date__year")
     )
-    if not page_orders:
-        return allocations
-
-    customer_ids = {o.customer_id for o in page_orders if o.customer_id}
-    years = {
-        (o.order_date.year if o.order_date else (o.created_at.year if o.created_at else 2026))
-        for o in page_orders
-    }
-
-    company_code = getattr(company, "code", "") or "XX"
-    groups = {}
-    codes = {}
-
-    sibling_query = SalesOrder.objects.filter(company=company)
-    if customer_ids:
-        sibling_query = sibling_query.filter(customer_id__in=customer_ids)
-    if years:
-        sibling_query = sibling_query.filter(order_date__year__in=years)
-
     siblings = (
-        sibling_query.order_by("order_date", "created_at", "id")
-        .values_list("id", "customer_id", "order_date", "created_at", "customer__code")
+        SalesOrder.objects.filter(
+            company=company,
+            customer_id__in={customer_id for customer_id, _ in order_groups},
+            order_date__year__in={year for _, year in order_groups},
+        )
+        .order_by("order_date", "created_at", "id")
+        .values_list("id", "customer_id", "order_date__year", "customer__code")
     )
-    for oid, customer_id, order_date, created_at, code in siblings:
-        yr = order_date.year if order_date else (created_at.year if created_at else 2026)
-        groups.setdefault((customer_id or 0, yr), []).append(oid)
-        codes[oid] = ((code or company_code or "").strip().upper(), yr)
-
+    sequences = {}
     numbers = dict(allocations)
-    for (customer_id, year), ids in groups.items():
-        for index, oid in enumerate(ids, start=1):
-            if oid not in wanted or oid in numbers:
-                continue
-            code, order_yr = codes.get(oid, (company_code.strip().upper() or "XX", year))
-            numbers[oid] = f"{code or 'XX'}-{order_yr}-{index:04d}"
-
-    # Fallback to order id sequence if any order is unassigned
-    for order in page_orders:
-        if order.id in wanted and order.id not in numbers:
-            c_code = (order.customer.code if order.customer else company_code) or "XX"
-            yr = order.order_date.year if order.order_date else 2026
-            numbers[order.id] = f"{c_code.strip().upper()}-{yr}-{order.id:04d}"
+    for order_id, customer_id, year, code in siblings:
+        group = (customer_id, year)
+        sequence = sequences[group] = sequences.get(group, 0) + 1
+        if order_id in wanted and order_id not in numbers:
+            numbers[order_id] = format_batch_number(code or company.code, year, sequence)
 
     return numbers
+
+
+def _serialize_order(company, order):
+    numbers = order_batch_numbers(company, [order.id])
+    return SalesOrderSerializer(order, context={"batch_numbers": numbers}).data
 
 
 def order_section_flags(order_ids):
@@ -225,6 +198,9 @@ class SalesOrderListCreateView(generics.ListCreateAPIView):
             return response
         order_ids = [row.get("id") for row in results if row.get("id")]
         allocated = official_order_batch_numbers(company, order_ids)
+        numbers = order_batch_numbers(company, order_ids, official_numbers=allocated)
+        for row in results:
+            row["batch_number"] = numbers.get(row["id"])
         if request.query_params.get("production_completed") == "true":
             completed = {
                 status["order_id"]: status
@@ -244,10 +220,8 @@ class SalesOrderListCreateView(generics.ListCreateAPIView):
                 )
             return response
 
-        numbers = order_batch_numbers(company, order_ids, official_numbers=allocated)
         section_flags = order_section_flags(order_ids)
         for row in results:
-            row["batch_number"] = numbers.get(row.get("id"))
             row["official_batch_numbers"] = allocated.get(row["id"], [])
             flags = section_flags.get(row.get("id"), {})
             row["has_batch_plan"] = flags.get("has_batch_plan", False)
@@ -356,7 +330,7 @@ class SalesOrderListCreateView(generics.ListCreateAPIView):
         except DjangoValidationError as exc:
             raise translate_django_validation_error(exc) from exc
         sales_order = _sales_order_queryset().get(pk=sales_order.pk)
-        return Response(SalesOrderSerializer(sales_order).data, status=201)
+        return Response(_serialize_order(company, sales_order), status=201)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -370,11 +344,7 @@ class SalesOrderDetailView(APIView):
     def get(self, request, company_id, sales_order_id):
         company = _get_company_for_action(request, company_id, SALES_ORDERS_VIEW)
         sales_order = get_object_or_404(_sales_order_queryset(), pk=sales_order_id, company=company)
-        numbers = order_batch_numbers(company, [sales_order.id])
-        data = SalesOrderSerializer(sales_order, context={"batch_numbers": numbers}).data
-        if numbers.get(sales_order.id):
-            data["batch_number"] = numbers[sales_order.id]
-        return Response(data)
+        return Response(_serialize_order(company, sales_order))
 
     def delete(self, request, company_id, sales_order_id):
         """DRAFT orders with no batch plans only. `expected_version` is a required
@@ -413,7 +383,7 @@ class SalesOrderDetailView(APIView):
             except DjangoValidationError as exc:
                 raise translate_django_validation_error(exc) from exc
             sales_order = _sales_order_queryset().get(pk=sales_order.pk)
-            return Response(SalesOrderSerializer(sales_order).data)
+            return Response(_serialize_order(company, sales_order))
         serializer = SalesOrderUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)
@@ -425,7 +395,7 @@ class SalesOrderDetailView(APIView):
         except DjangoValidationError as exc:
             raise translate_django_validation_error(exc) from exc
         sales_order = _sales_order_queryset().get(pk=sales_order.pk)
-        return Response(SalesOrderSerializer(sales_order).data)
+        return Response(_serialize_order(company, sales_order))
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -464,8 +434,7 @@ class SalesOrderWorkflowStageView(APIView):
             raise translate_django_validation_error(exc) from exc
 
         sales_order = _sales_order_queryset().get(pk=sales_order.pk)
-        numbers = order_batch_numbers(company, [sales_order.id])
-        return Response(SalesOrderSerializer(sales_order, context={"batch_numbers": numbers}).data)
+        return Response(_serialize_order(company, sales_order))
 
 @method_decorator(never_cache, name="dispatch")
 class SalesOrderConfirmationPreviewView(APIView):
@@ -517,7 +486,7 @@ class SalesOrderConfirmView(APIView):
             sales_order_id=sales_order_id,
             expected_version=serializer.validated_data["expected_version"],
         )
-        return Response(SalesOrderSerializer(_sales_order_queryset().get(pk=order.pk)).data)
+        return Response(_serialize_order(company, _sales_order_queryset().get(pk=order.pk)))
 
 
 def _policy_representation(company, policy):

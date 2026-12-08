@@ -104,10 +104,6 @@ export const controlSamplesService = {
     return mapSample(response.data)
   },
 
-  async deleteSample(id, companyId) {
-    await api.delete(`${base(companyId)}/${id}/`)
-  },
-
   disposeSample: async (id, { companyId, disposedBy, remarks } = {}) => {
     if (!companyId) throw new Error('companyId is required to dispose a control sample.')
     const response = await api.post(`${base(companyId)}/${id}/dispose/`, {

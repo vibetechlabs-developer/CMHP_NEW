@@ -516,6 +516,10 @@ class MaterialReturnDispositionSerializer(serializers.Serializer):
     reason = serializers.CharField(required=False, allow_blank=True, max_length=500, default="")
 
 
+class LotArNumberSerializer(serializers.Serializer):
+    ar_no = serializers.CharField(allow_blank=True, max_length=100)
+
+
 class LotQualityStatusSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=["APPROVED", "UNDER_TEST", "ON_HOLD", "REJECTED"])
     ar_no = serializers.CharField(required=False, allow_blank=True, max_length=100, default="")

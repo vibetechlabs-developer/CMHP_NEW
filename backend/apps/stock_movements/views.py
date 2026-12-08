@@ -23,6 +23,7 @@ from apps.stock_movements.serializers import (
     CutoverStockDraftCreateSerializer,
     CutoverStockDraftSerializer,
     IssuedBalanceSerializer,
+    LotArNumberSerializer,
     LotQualityStatusSerializer,
     MaterialIssueCancelSerializer,
     MaterialIssueCreateSerializer,
@@ -67,6 +68,7 @@ from apps.stock_movements.services import (
     record_unused_or_defective_return,
     set_lot_quality_status,
     stock_movements_queryset,
+    update_lot_ar_number,
     update_material_issue,
 )
 from apps.stores.services import active_stores_for_user
@@ -916,14 +918,26 @@ class LotQualityStatusView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, store_id, movement_id):
+    def _get_movement(self, request, store_id, movement_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
         from apps.stock_movements.models import StockMovement
 
-        movement = get_object_or_404(StockMovement, pk=movement_id, store=store)
-        companies = companies_with_receipt_view_access(request.user)
-        if movement.source_company not in companies:
-            raise exceptions.NotFound("Stock movement not found.")
+        return get_object_or_404(
+            StockMovement, pk=movement_id, store=store,
+            source_company__in=companies_with_receipt_view_access(request.user),
+        )
+
+    def patch(self, request, store_id, movement_id):
+        movement = self._get_movement(request, store_id, movement_id)
+        serializer = LotArNumberSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        quality = update_lot_ar_number(
+            actor=request.user, stock_movement_id=movement.id, ar_no=serializer.validated_data["ar_no"],
+        )
+        return Response({"ar_no": quality.ar_no})
+
+    def post(self, request, store_id, movement_id):
+        movement = self._get_movement(request, store_id, movement_id)
         serializer = LotQualityStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data

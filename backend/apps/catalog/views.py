@@ -335,6 +335,12 @@ class MaterialListCreateView(generics.ListCreateAPIView):
             else:
                 queryset = queryset.filter(kind__in=kinds)
 
+        raw_material_type = self.request.query_params.get("raw_material_type", "").strip()
+        if raw_material_type:
+            if raw_material_type not in Material.RawMaterialType.values:
+                raise exceptions.ValidationError({"raw_material_type": "Choose Chemicals or Herbs/Drugs."})
+            queryset = queryset.filter(kind=Material.Kind.RAW_MATERIAL, raw_material_type=raw_material_type)
+
         category_param = self.request.query_params.get("category")
         if category_param is not None:
             queryset = queryset.filter(category_id=parse_int_filter(category_param, field="category"))

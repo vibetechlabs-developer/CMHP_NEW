@@ -7,7 +7,7 @@
 // from the purchase order. Real dynamic units and authorized prices come
 // from the PO line snapshot. Save Draft and Post are two separate, explicit
 // actions (Post only appears once a draft exists and caller holds receiving.post).
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
@@ -29,6 +29,20 @@ function toLocalDateTimeInput(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+function receiptLineStates(lines = []) {
+  return Object.fromEntries(lines.filter((line) => line.source_po_line_id).map((line) => [
+    line.source_po_line_id,
+    {
+      selected: true,
+      received_quantity: String(line.received_quantity || ''),
+      lot_reference: line.lot_reference || '',
+      ar_no: line.ar_no || '',
+      container_type_id: line.container_type_id ? String(line.container_type_id) : '',
+      container_quantity: line.container_quantity ? String(line.container_quantity) : '',
+    },
+  ]))
+}
+
 export default function InwardStockModal({
   storeId, materialId, materialCode, materialName, materialBaseUnitCode, prefillPo, prefillPoId, initialDraft, editReceiptId, onClose, onCreated, onPosted,
   allowDirectMode = true,
@@ -48,6 +62,7 @@ export default function InwardStockModal({
   const [notes, setNotes] = useState('')
   const [receivedQuantity, setReceivedQuantity] = useState('')
   const [lotReference, setLotReference] = useState('')
+  const [directArNo, setDirectArNo] = useState('')
   const [containerTypeId, setContainerTypeId] = useState('')
   const [containerQuantity, setContainerQuantity] = useState('')
   const [containerTypes, setContainerTypes] = useState([])
@@ -67,35 +82,40 @@ export default function InwardStockModal({
   const postingRef = useRef(false)
   const idempotencyKeyRef = useRef(`${Date.now()}-${Math.random().toString(36).slice(2)}`)
 
-  // Load existing receipt if editing
+  const loadDraft = useCallback((receipt) => {
+    setDraft(receipt)
+    if (receipt.arrived_at) setArrivedAt(toLocalDateTimeInput(receipt.arrived_at))
+    setSupplierInvoiceReference(receipt.supplier_invoice_reference || '')
+    setDeliveryNoteReference(receipt.delivery_note_reference || '')
+    setNotes(receipt.notes || '')
+    const line = receipt.lines?.[0]
+    if (!line) return
+
+    setReceivedQuantity(String(line.received_quantity || ''))
+    setLotReference(line.lot_reference || '')
+    setContainerTypeId(line.container_type_id ? String(line.container_type_id) : '')
+    setContainerQuantity(line.container_quantity ? String(line.container_quantity) : '')
+    if (receipt.source_purchase_order_id || line.source_po_line_id) {
+      setMode('po')
+      setPoLines(receiptLineStates(receipt.lines))
+      setSelectedLineId(line.source_po_line_id)
+    } else {
+      setMode('direct')
+      setDirectArNo(line.ar_no || '')
+      setManualCompanyId(receipt.company_id ? String(receipt.company_id) : '')
+      setManualSupplierName(receipt.supplier_name || '')
+      setManualPrice(line.unit_price ? String(line.unit_price) : '')
+    }
+  }, [])
+
   useEffect(() => {
     if (!editReceiptId || !storeId) return
+    let cancelled = false
     getGoodsReceipt(storeId, editReceiptId)
-      .then((rcpt) => {
-        setDraft(rcpt)
-        if (rcpt.arrived_at) setArrivedAt(toLocalDateTimeInput(rcpt.arrived_at))
-        if (rcpt.supplier_invoice_reference) setSupplierInvoiceReference(rcpt.supplier_invoice_reference)
-        if (rcpt.delivery_note_reference) setDeliveryNoteReference(rcpt.delivery_note_reference)
-        if (rcpt.notes) setNotes(rcpt.notes)
-        if (rcpt.is_manual_entry) {
-          setMode('direct')
-          if (rcpt.manual_company_id) setManualCompanyId(String(rcpt.manual_company_id))
-          if (rcpt.manual_supplier_name) setManualSupplierName(rcpt.manual_supplier_name)
-          if (rcpt.manual_price) setManualPrice(String(rcpt.manual_price))
-          if (rcpt.manual_quantity) setReceivedQuantity(String(rcpt.manual_quantity))
-          if (rcpt.manual_container_type_id) setContainerTypeId(String(rcpt.manual_container_type_id))
-          if (rcpt.manual_container_quantity) setContainerQuantity(String(rcpt.manual_container_quantity))
-        } else if (rcpt.lines && rcpt.lines.length > 0) {
-          setMode('po')
-          const firstLine = rcpt.lines[0]
-          setReceivedQuantity(String(firstLine.received_quantity || ''))
-          setLotReference(firstLine.lot_reference || '')
-          if (firstLine.container_type_id) setContainerTypeId(String(firstLine.container_type_id))
-          if (firstLine.container_quantity) setContainerQuantity(String(firstLine.container_quantity))
-        }
-      })
-      .catch((err) => setError(getErrorMessage(err)))
-  }, [storeId, editReceiptId])
+      .then((receipt) => { if (!cancelled) loadDraft(receipt) })
+      .catch((err) => { if (!cancelled) setError(getErrorMessage(err)) })
+    return () => { cancelled = true }
+  }, [storeId, editReceiptId, loadDraft])
 
   useEffect(() => {
     getStorePermissionCodes(storeId).then(setCodes).catch(() => setCodes([]))
@@ -297,35 +317,8 @@ export default function InwardStockModal({
   }, [storeId, mode, poSearch, poPage, showAllPos, materialCode, targetPoId])
 
   useEffect(() => {
-    if (initialDraft) {
-      setDraft(initialDraft)
-      if (initialDraft.arrived_at) setArrivedAt(toLocalDateTimeInput(initialDraft.arrived_at))
-      if (initialDraft.supplier_invoice_reference) setSupplierInvoiceReference(initialDraft.supplier_invoice_reference)
-      if (initialDraft.delivery_note_reference) setDeliveryNoteReference(initialDraft.delivery_note_reference)
-      if (initialDraft.notes) setNotes(initialDraft.notes)
-      if (Array.isArray(initialDraft.lines) && initialDraft.lines.length > 0) {
-        const populated = {}
-        initialDraft.lines.forEach((l) => {
-          if (l.source_po_line_id) {
-            populated[l.source_po_line_id] = {
-              selected: true,
-              received_quantity: String(l.received_quantity || ''),
-              lot_reference: l.lot_reference || '',
-              container_type_id: l.container_type_id ? String(l.container_type_id) : '',
-              container_quantity: l.container_quantity ? String(l.container_quantity) : '',
-            }
-          }
-        })
-        setPoLines(populated)
-        const line = initialDraft.lines[0]
-        if (line.received_quantity) setReceivedQuantity(String(line.received_quantity))
-        if (line.lot_reference) setLotReference(line.lot_reference || '')
-        if (line.container_type_id) setContainerTypeId(String(line.container_type_id))
-        if (line.container_quantity) setContainerQuantity(String(line.container_quantity))
-        if (line.source_po_line_id) setSelectedLineId(line.source_po_line_id)
-      }
-    }
-  }, [initialDraft])
+    if (initialDraft) loadDraft(initialDraft)
+  }, [initialDraft, loadDraft])
 
   const visiblePos = selectedPo && !pos.results.some((po) => po.id === selectedPo.id)
     ? [selectedPo, ...pos.results]
@@ -358,6 +351,7 @@ export default function InwardStockModal({
               source_po_line_id: line.source_po_line_id,
               received_quantity: String(lState.received_quantity),
               lot_reference: (lState.lot_reference || lotReference || '').trim(),
+              ar_no: (lState.ar_no || '').trim(),
               container_type_id: containerTypeId ? Number(containerTypeId) : null,
               container_quantity: containerQuantity ? Number(containerQuantity) : null,
             })
@@ -376,6 +370,7 @@ export default function InwardStockModal({
           source_po_line_id: line.source_po_line_id,
           received_quantity: String(qty),
           lot_reference: ((lState?.lot_reference) || lotReference || '').trim(),
+          ar_no: (lState?.ar_no || '').trim(),
           container_type_id: containerTypeId ? Number(containerTypeId) : null,
           container_quantity: containerQuantity ? Number(containerQuantity) : null,
         },
@@ -385,9 +380,10 @@ export default function InwardStockModal({
     if (!receivedQuantity || Number(receivedQuantity) <= 0) return []
     return [
       {
-        material_id: materialId,
+        material_id: materialId || draft?.lines?.[0]?.material_id,
         received_quantity: receivedQuantity,
         lot_reference: lotReference.trim(),
+        ar_no: directArNo.trim(),
         container_type_id: containerTypeId ? Number(containerTypeId) : null,
         container_quantity: containerQuantity ? Number(containerQuantity) : null,
         unit_price: manualPrice ? Number(manualPrice) : null,
@@ -760,6 +756,31 @@ export default function InwardStockModal({
             </div>
           </div>
 
+          <div className="inv-modal-form-row">
+            <div className="company-field">
+              <label className="inv-modal-field-label" htmlFor="direct-lot">Supplier lot / batch (optional)</label>
+              <input
+                id="direct-lot"
+                className="company-input"
+                maxLength={100}
+                value={lotReference}
+                onChange={(e) => { setLotReference(e.target.value); markDirty() }}
+                disabled={draft?.status === 'POSTED'}
+              />
+            </div>
+            <div className="company-field">
+              <label className="inv-modal-field-label" htmlFor="direct-ar-number">A.R. number (optional)</label>
+              <input
+                id="direct-ar-number"
+                className="company-input"
+                maxLength={100}
+                value={directArNo}
+                onChange={(e) => { setDirectArNo(e.target.value); markDirty() }}
+                disabled={draft?.status === 'POSTED'}
+              />
+            </div>
+          </div>
+
           {/* Row 3: Containers & Price */}
           <div className="inv-modal-form-row">
             <div className="company-field">
@@ -1069,6 +1090,7 @@ export default function InwardStockModal({
                                 <th style={{ width: 130, padding: '8px 10px', textAlign: 'right' }}>Remaining Qty</th>
                                 <th style={{ width: 160, padding: '8px 10px' }}>Receive Qty *</th>
                                 <th style={{ width: 200, padding: '8px 10px' }}>Supplier Lot / Batch</th>
+                                <th style={{ width: 160, padding: '8px 10px' }}>A.R. No.</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1169,6 +1191,18 @@ export default function InwardStockModal({
                                         value={lineState.lot_reference || ''}
                                         disabled={!isSelected || isFullyReceived || draft?.status === 'POSTED'}
                                         onChange={(e) => handleUpdateLine(lineId, 'lot_reference', e.target.value)}
+                                      />
+                                    </td>
+                                    <td style={{ padding: '8px 10px' }}>
+                                      <input
+                                        type="text"
+                                        className="company-input"
+                                        aria-label={`A.R. number for line ${line.line_number}`}
+                                        placeholder="A.R. number"
+                                        maxLength={100}
+                                        value={lineState.ar_no || ''}
+                                        disabled={!isSelected || isFullyReceived || draft?.status === 'POSTED'}
+                                        onChange={(e) => handleUpdateLine(lineId, 'ar_no', e.target.value)}
                                       />
                                     </td>
                                   </tr>
@@ -1374,6 +1408,18 @@ export default function InwardStockModal({
                             }}
                             disabled={draft?.status === 'POSTED'}
                             style={{ width: '100%', height: 38 }}
+                          />
+                        </div>
+
+                        <div>
+                          <label className="field-label" htmlFor="recv-ar-number">A.R. number (optional)</label>
+                          <input
+                            id="recv-ar-number"
+                            className="company-input"
+                            maxLength={100}
+                            value={poLines[activeLine?.source_po_line_id]?.ar_no || ''}
+                            onChange={(e) => handleUpdateLine(activeLine.source_po_line_id, 'ar_no', e.target.value)}
+                            disabled={!activeLine || draft?.status === 'POSTED'}
                           />
                         </div>
 

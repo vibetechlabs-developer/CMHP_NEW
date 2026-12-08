@@ -14,7 +14,8 @@ import {
 import { commitDocumentNumber } from '../../utils/documentNumbers'
 import { recordAudit } from '../../utils/audit'
 import { numberToWordsINR } from '../../utils/formatters'
-import { deriveStateCode } from './InvoiceViewPage'
+import { getCompanyBranding } from '../../utils/companyBranding'
+import { cleanGstin, customerGstin, deriveStateCode } from './invoiceGstin'
 
 export function computeSheetGrandTotal(sheet) {
   if (!sheet) return 0
@@ -85,10 +86,10 @@ function hydrateInvoice(inv, state) {
     (orderId && (String(o.id) === String(orderId) || String(o.number) === String(orderId))) ||
     (inv.order_number && (String(o.number) === String(inv.order_number) || String(o.id) === String(inv.order_number)))
   )
-  const custId = inv.customer || order?.customer
+  const custId = order?.customer_id || order?.customer || inv.customer
   const custName = inv.customer_name || order?.customer_name
   const customer = (state.customers || []).find((c) =>
-    (custId && String(c.id) === String(custId)) || (custName && c.name === custName)
+    custId ? String(c.id) === String(custId) : custName && c.name === custName
   )
   const company = (state.companies || []).find((c) => Number(c.id) === Number(inv.company))
   const qc = order ? (state.qcRecords || []).find((q) => Number(q.order_id) === Number(order.id)) : null
@@ -101,10 +102,11 @@ function hydrateInvoice(inv, state) {
     (inv.id && state.orderInvoices?.[String(inv.id)]) ||
     inv.sheetData
 
+  const branding = getCompanyBranding(inv.company || inv.companyId || order || compKey)
   // Company details
   const companyProfile = {
     name: company?.name || (Number(inv.company) === 1 ? 'CMHP Pharma' : 'Tej Biocare'),
-    gstin: company?.gst_number || company?.gstin || (Number(inv.company) === 1 ? '24AAACC1234P1Z5' : '24BBBCC5678Q1Z2'),
+    gstin: cleanGstin(savedSheet?.company_gstin) || cleanGstin(company?.gst_number) || cleanGstin(company?.gstin) || branding.gstin,
     pan: company?.pan || (Number(inv.company) === 1 ? 'AAACC1234P' : 'BBBCC5678Q'),
     state: company?.state || 'Gujarat',
     state_code: company?.state_code || '24',
@@ -117,17 +119,15 @@ function hydrateInvoice(inv, state) {
 
   // Customer details: strictly linked to order/customer
   const customerName = order?.customer_name || savedSheet?.consignee_name || customer?.name || inv.customer_name || '—'
+  const gstin = cleanGstin(savedSheet?.consignee_gstin) || customerGstin(order, customer)
   const customerProfile = {
     name: customerName,
     code: customer?.code || '—',
-    gstin: customer?.gstin || savedSheet?.consignee_gstin || '—',
+    gstin,
     state: customer?.state || savedSheet?.consignee_state || 'Gujarat',
     state_code:
+      deriveStateCode(gstin, customer?.state || savedSheet?.consignee_state) ||
       customer?.state_code ||
-      deriveStateCode(
-        customer?.gstin || savedSheet?.consignee_gstin,
-        customer?.state || savedSheet?.consignee_state
-      ) ||
       savedSheet?.consignee_code ||
       '24',
     billing_address: customer?.address || customer?.billing_address || savedSheet?.consignee_address || '—',

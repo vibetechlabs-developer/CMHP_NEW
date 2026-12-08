@@ -156,6 +156,10 @@ class Material(models.Model):
         PACKAGING_MATERIAL = "PACKAGING_MATERIAL", "Packaging material"
         MOTHER_TINCTURE = "MOTHER_TINCTURE", "Mother Tincture"
 
+    class RawMaterialType(models.TextChoices):
+        CHEMICALS = "CHEMICALS", "Chemicals"
+        HERBS_DRUGS = "HERBS_DRUGS", "Herbs/Drugs"
+
     code = models.CharField(max_length=32, unique=True)
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True)
@@ -172,6 +176,7 @@ class Material(models.Model):
     # grade-as-identity; this field would have been grade-as-description,
     # which is what MaterialSpecification already is.
     kind = models.CharField(max_length=20, choices=Kind.choices)
+    raw_material_type = models.CharField(max_length=20, choices=RawMaterialType.choices, blank=True, default="")
     category = models.ForeignKey(
         MaterialCategory,
         on_delete=models.PROTECT,
@@ -221,6 +226,11 @@ class Material(models.Model):
             errors["name"] = "Name is required."
         if self.kind not in self.Kind.values:
             errors["kind"] = f"Kind must be one of {list(self.Kind.values)}."
+        if self.raw_material_type:
+            if self.kind != self.Kind.RAW_MATERIAL:
+                errors["raw_material_type"] = "Only raw materials can have a raw material type."
+            elif self.raw_material_type not in self.RawMaterialType.values:
+                errors["raw_material_type"] = "Choose Chemicals or Herbs/Drugs."
         if not self.base_unit_id:
             errors["base_unit"] = "Base unit is required."
         if self.alcohol_percentage is not None and (self.alcohol_percentage < 0 or self.alcohol_percentage > 100):

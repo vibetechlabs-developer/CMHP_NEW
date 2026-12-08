@@ -2,7 +2,7 @@
 // newest pieces: filtered/all-pages CSV export, the store-scoped reorder
 // level section (load + save), and permission-gated actions. Synthetic
 // data only - no real HTTP request leaves this test.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -104,6 +104,20 @@ describe('export CSV', () => {
   })
 })
 
+it('filters the catalog by raw material type and clears it when switching to packaging', async () => {
+  renderTab()
+  const subtype = screen.getByLabelText('Raw material type')
+  fireEvent.change(subtype, { target: { value: 'HERBS_DRUGS' } })
+  await waitFor(() => expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({
+    kind: 'RAW_MATERIAL', rawMaterialType: 'HERBS_DRUGS', page: 1,
+  })))
+
+  fireEvent.change(screen.getByLabelText('Material type'), { target: { value: 'PACKAGING_MATERIAL' } })
+  await waitFor(() => expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({
+    kind: 'PACKAGING_MATERIAL', rawMaterialType: '',
+  })))
+})
+
 describe('material type and category', () => {
   it('allows selecting Mother Tincture as Material Type and sends MOTHER_TINCTURE kind on create', async () => {
     listMaterialCategories.mockResolvedValue([])
@@ -134,7 +148,7 @@ describe('material type and category', () => {
     expect(createMaterial.mock.calls[0][0]).toEqual(expect.objectContaining({ kind: 'MOTHER_TINCTURE' }))
   })
 
-  it('lists existing categories in the Add Material form when categories exist', async () => {
+  it('requires a raw material type and submits it alongside the selected category', async () => {
     listMaterialCategories.mockResolvedValue([
       { id: 1, code: 'HERBS', name: 'Herbs' },
     ])
@@ -162,9 +176,13 @@ describe('material type and category', () => {
     await act(async () => {
       fireEvent.click(screen.getByText('Create material'))
     })
+    expect(createMaterial).not.toHaveBeenCalled()
+    expect(screen.getByText('Choose Chemicals or Herbs/Drugs.')).toBeTruthy()
 
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Raw material type'), { target: { value: 'CHEMICALS' } })
+    fireEvent.click(screen.getByText('Create material'))
     await waitFor(() => expect(createMaterial).toHaveBeenCalled())
-    expect(createMaterial.mock.calls[0][0]).toEqual(expect.objectContaining({ category_id: 1 }))
+    expect(createMaterial.mock.calls[0][0]).toEqual(expect.objectContaining({ category_id: 1, raw_material_type: 'CHEMICALS' }))
   })
 })
 

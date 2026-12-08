@@ -238,26 +238,37 @@ class AllocationBehaviorTests(AllocationTestCase):
         res = self.allocate()
         self.assertEqual(res.status_code, 200, res.content)
         body = res.json()
-        self.assertTrue(body["official_batch_number"].startswith("GER"))
-        self.assertFalse(body["official_batch_number"].startswith(self.company.code))
+        self.assertTrue(body["official_batch_number"].startswith("ge"))
+        self.assertFalse(body["official_batch_number"].startswith(self.company.code[:2].lower()))
         self.assertNotEqual(self.customer.code, self.company.code)
 
     def test_sequential_numbers_same_namespace(self):
         year = bn.business_now().year
         first = self.allocate().json()
-        self.assertEqual(first["official_batch_number"], f"GER-{year}-0001")
+        self.assertEqual(first["official_batch_number"], f"ge{year % 100:02d}001")
         second_plan = self.make_plan()
         second = self.allocate(plan=second_plan).json()
-        self.assertEqual(second["official_batch_number"], f"GER-{year}-0002")
+        self.assertEqual(second["official_batch_number"], f"ge{year % 100:02d}002")
 
     def test_new_business_year_restarts_sequence_at_one(self):
+        Customer.objects.filter(pk=self.customer.id).update(code="HML")
         with patch.object(bn, "business_now", return_value=datetime.datetime(2026, 12, 31, 12, 0, tzinfo=ZoneInfo("Asia/Kolkata"))):
             first = self.allocate().json()
-        self.assertEqual(first["official_batch_number"], "GER-2026-0001")
+        self.assertEqual(first["official_batch_number"], "hm26001")
         second_plan = self.make_plan()
         with patch.object(bn, "business_now", return_value=datetime.datetime(2027, 1, 1, 0, 30, tzinfo=ZoneInfo("Asia/Kolkata"))):
             second = self.allocate(plan=second_plan).json()
-        self.assertEqual(second["official_batch_number"], "GER-2027-0001")
+        self.assertEqual(second["official_batch_number"], "hm27001")
+
+    def test_legacy_number_stays_valid_and_sequence_continues(self):
+        instant = datetime.datetime(2026, 6, 1, tzinfo=ZoneInfo("Asia/Kolkata"))
+        with patch.object(bn, "business_now", return_value=instant):
+            with patch.object(bn, "format_batch_number", return_value="GER-2026-0001"):
+                first = self.allocate().json()
+            repeated = self.allocate(version=first["version"]).json()
+            second = self.allocate(plan=self.make_plan()).json()
+        self.assertEqual(repeated["official_batch_number"], "GER-2026-0001")
+        self.assertEqual(second["official_batch_number"], "ge26002")
 
     def test_allocation_year_ignores_planned_manufacturing_date(self):
         update_batch_plan(
@@ -267,7 +278,7 @@ class AllocationBehaviorTests(AllocationTestCase):
         with patch.object(bn, "business_now", return_value=datetime.datetime(2026, 3, 1, tzinfo=ZoneInfo("Asia/Kolkata"))):
             res = self.allocate(version=2)
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertTrue(res.json()["official_batch_number"].startswith("GER-2026-"))
+        self.assertTrue(res.json()["official_batch_number"].startswith("ge26"))
 
     def test_business_timezone_year_boundary(self):
         """31-Dec 22:00 UTC is already 1-Jan 03:30 IST (UTC+5:30) - the
@@ -277,7 +288,7 @@ class AllocationBehaviorTests(AllocationTestCase):
         with patch.object(bn.timezone, "now", return_value=utc_instant):
             res = self.allocate()
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertTrue(res.json()["official_batch_number"].startswith("GER-2027-"))
+        self.assertTrue(res.json()["official_batch_number"].startswith("ge27"))
 
     def test_minimum_padding_and_overflow_past_999(self):
         year = bn.business_now().year
@@ -286,7 +297,7 @@ class AllocationBehaviorTests(AllocationTestCase):
         )
         res = self.allocate()
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.json()["official_batch_number"], f"GER-{year}-1000")
+        self.assertEqual(res.json()["official_batch_number"], f"ge{year % 100:02d}1000")
 
     def test_invalid_customer_code_rejected(self):
         Customer.objects.filter(pk=self.customer.id).update(code="GE R")  # bypasses model validation deliberately
@@ -345,7 +356,7 @@ class AllocationBehaviorTests(AllocationTestCase):
         Customer.objects.filter(pk=self.customer.id).update(code="XYZ")
         stored = BatchNumberAllocation.objects.get(batch_plan=self.plan)
         self.assertEqual(stored.number, first["official_batch_number"])
-        self.assertTrue(stored.number.startswith("GER"))
+        self.assertTrue(stored.number.startswith("ge"))
 
     def test_number_immutable_after_planned_date_change(self):
         first = self.allocate().json()
@@ -436,9 +447,9 @@ class AllocationBehaviorTests(AllocationTestCase):
         )
         first = self.allocate().json()
         other = self.allocate(plan=other_plan).json()
-        self.assertTrue(first["official_batch_number"].startswith("GER"))
-        self.assertTrue(other["official_batch_number"].startswith("USA"))
-        self.assertTrue(other["official_batch_number"].endswith("-0001"))
+        self.assertTrue(first["official_batch_number"].startswith("ge"))
+        self.assertTrue(other["official_batch_number"].startswith("us"))
+        self.assertTrue(other["official_batch_number"].endswith("001"))
 
     def test_audit_records_number_and_context(self):
         body = self.allocate().json()
@@ -667,6 +678,6 @@ class ConcurrencyTests(TransactionTestCase):
         self.assertEqual(results["allocate"], "ok")
         self.assertEqual(results["change"], "ok")
         allocation = BatchNumberAllocation.objects.get(batch_plan=ctx["plan"])
-        self.assertTrue(allocation.number.startswith("GER"))  # the OLD customer's code, seen before the change committed
+        self.assertTrue(allocation.number.startswith("ge"))  # the OLD customer's code, seen before the change committed
         ctx["order"].refresh_from_db()
         self.assertEqual(ctx["order"].customer.code, "USA")

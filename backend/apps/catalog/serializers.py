@@ -151,6 +151,7 @@ class MaterialSerializer(serializers.ModelSerializer):
             "name",
             "description",
             "kind",
+            "raw_material_type",
             "category_id",
             "category_code",
             "base_unit_id",
@@ -188,7 +189,7 @@ class MaterialCreateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Material
         fields = [
-            "code", "name", "description", "kind",
+            "code", "name", "description", "kind", "raw_material_type",
             "category_id", "base_unit_id", "default_container_type_id",
             "alcohol_percentage",
         ]
@@ -213,6 +214,9 @@ class MaterialUpdateSerializer(serializers.Serializer):
 
     code = serializers.CharField(required=False)
     kind = serializers.ChoiceField(choices=Material.Kind.choices, required=False)
+    raw_material_type = serializers.ChoiceField(
+        choices=Material.RawMaterialType.choices, required=False, allow_blank=True,
+    )
     base_unit_id = serializers.IntegerField(required=False)
     name = serializers.CharField(required=False)
     description = serializers.CharField(required=False, allow_blank=True)

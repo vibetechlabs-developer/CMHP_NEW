@@ -46,12 +46,13 @@ export async function listMyCompanies() {
 // computation - a material with no receipt in this window is NOT the
 // same as "zero stock", and this filter never implies that it is.
 export async function listMaterials({
-  search = '', kind = '', isActive = '', category = '', supplier = '',
+  search = '', kind = '', rawMaterialType = '', isActive = '', category = '', supplier = '',
   receiptFrom = '', receiptTo = '', hasAlcohol = '', page = 1, pageSize = 20,
 } = {}) {
   const params = { page, page_size: pageSize }
   if (search.trim()) params.search = search.trim()
   if (kind) params.kind = kind
+  if (rawMaterialType) params.raw_material_type = rawMaterialType
   if (isActive !== '') params.is_active = isActive
   if (category) params.category = category
   if (supplier) params.supplier = supplier

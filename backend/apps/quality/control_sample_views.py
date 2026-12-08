@@ -2,7 +2,6 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Case, Exists, OuterRef, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from rest_framework import exceptions, generics
 from rest_framework.permissions import IsAuthenticated
@@ -28,6 +27,7 @@ from apps.quality.control_sample_services import (
     update_control_sample,
 )
 from apps.quality.models import ControlSample
+from apps.sales_orders.confirmation import business_today
 
 CONTROL_SAMPLES_VIEW = "control_samples.view"
 CONTROL_SAMPLES_CREATE = "control_samples.create"
@@ -60,7 +60,7 @@ class ControlSampleListCreateView(generics.ListCreateAPIView):
         ).annotate(
             register_status=Case(
                 When(status=ControlSample.Status.DISPOSED, then=Value(ControlSample.Status.DISPOSED)),
-                When(exp_date__lt=timezone.localdate(), then=Value(ControlSample.Status.DUE_DISPOSAL)),
+                When(exp_date__lt=business_today(), then=Value(ControlSample.Status.DUE_DISPOSAL)),
                 default=Value(ControlSample.Status.ACTIVE),
             )
         )

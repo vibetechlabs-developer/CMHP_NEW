@@ -1041,7 +1041,7 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
                                 <div>
                                 <button
                                   type="button"
-                                  onClick={() => setQcReleaseModalTarget({ movementId: row.id, ...qc, autoAr: ['RAW_MATERIAL', 'PACKAGING_MATERIAL'].includes(row.material_kind), lotRef: row.lot_reference || `SM-#${row.id}`, matName: row.material_name_snapshot })}
+                                  onClick={() => setQcReleaseModalTarget({ movementId: row.id, ...qc, lotRef: row.lot_reference || `SM-#${row.id}`, matName: row.material_name_snapshot })}
                                   title="Click to change QC Release / Quarantine Status & AR No."
                                   style={{
                                     cursor: 'pointer',
@@ -1462,15 +1462,16 @@ export default function StockTab({ storeId: propStoreId, stores: propStores, onS
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
+                <label htmlFor="lot-qc-ar-number" style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
                   Analytical Report (AR) No.
                 </label>
                 <input
                   type="text"
-                  readOnly={qcReleaseModalTarget.autoAr}
+                  id="lot-qc-ar-number"
+                  maxLength={100}
                   value={qcReleaseModalTarget.arNo || ''}
                   onChange={(e) => setQcReleaseModalTarget({ ...qcReleaseModalTarget, arNo: e.target.value })}
-                  placeholder={qcReleaseModalTarget.autoAr ? 'Assigned when QC decision is saved' : 'Enter AR number'}
+                  placeholder="Enter A.R. number"
                   style={{ width: '100%', padding: '7px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 13 }}
                 />
               </div>

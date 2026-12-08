@@ -72,6 +72,11 @@ class UserSerializer(serializers.ModelSerializer):
 class UserCreateSerializer(serializers.ModelSerializer):
     initial_password = serializers.CharField(write_only=True, trim_whitespace=False)
 
+    company_id = serializers.IntegerField(min_value=1, required=False, write_only=True)
+    role_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1), required=False, write_only=True,
+    )
+
     class Meta:
         model = User
         fields = [
@@ -80,6 +85,8 @@ class UserCreateSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "initial_password",
+            "company_id",
+            "role_ids",
             "phone",
             "employee_id",
             "common_inventory_access",
@@ -105,6 +112,8 @@ class UserCreateSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         _reject_prohibited_fields(self.initial_data, _PROHIBITED_ON_CREATE)
+        if attrs.get("role_ids") and not attrs.get("company_id"):
+            raise serializers.ValidationError({"role_ids": "Select a company before assigning roles."})
         return attrs
 
     def validate_initial_password(self, value):

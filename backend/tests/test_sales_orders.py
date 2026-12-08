@@ -674,6 +674,19 @@ class ListTests(SalesOrderBase):
         self.assertEqual(response.status_code, 200, response.content)
         return [row["id"] for row in response.json()["results"]]
 
+    def test_list_and_detail_return_the_linked_customer_gst_number(self):
+        self.customer.gst_number = "27AAAAA0000A1Z5"
+        self.customer.save(update_fields=["gst_number"])
+        response = get_json(self.client_, sales_orders_url(self.company.id), self.token)
+        self.assertEqual(response.status_code, 200, response.content)
+        by_id = {row["id"]: row for row in response.json()["results"]}
+        self.assertEqual(by_id[self.q1["id"]]["customer_gst_number"], self.customer.gst_number)
+        self.assertEqual(by_id[self.q2["id"]]["customer_gst_number"], "")
+
+        detail = get_json(self.client_, sales_order_url(self.company.id, self.q1["id"]), self.token)
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertEqual(detail.json()["customer_gst_number"], self.customer.gst_number)
+
     def test_list_stage_updates_without_changing_confirmation_status(self):
         response = self.patch(self.q1, {"status": "PRODUCTION", "expected_version": self.q1["version"]})
         self.assertEqual(response.status_code, 200, response.content)
@@ -689,9 +702,9 @@ class ListTests(SalesOrderBase):
     def test_batch_number_is_company_code_year_and_arrival_sequence(self):
         body = get_json(self.client_, sales_orders_url(self.company.id), self.token).json()
         by_id = {row["id"]: row["batch_number"] for row in body["results"]}
-        self.assertEqual(by_id[self.q1["id"]], "C1-2026-0001")
-        self.assertEqual(by_id[self.q3["id"]], "C1-2026-0002")
-        self.assertEqual(by_id[self.q2["id"]], "C2-2026-0001")
+        self.assertEqual(by_id[self.q1["id"]], "c126001")
+        self.assertEqual(by_id[self.q3["id"]], "c126002")
+        self.assertEqual(by_id[self.q2["id"]], "c226001")
         self.assertEqual(body["results"][0]["customer_name"], "C1 Customer")
 
     def test_default_order_newest_first_and_envelope(self):

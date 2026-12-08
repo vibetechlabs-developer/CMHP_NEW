@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import Modal from './Modal'
 import Button from '../../../components/Button'
 import Alert from '../../../components/Alert'
+import { RAW_MATERIAL_TYPES } from '../rawMaterialTypes'
 import { getErrorMessage } from '../../../utils/errors'
 import {
   createMaterial,
@@ -24,6 +25,7 @@ export default function MaterialModal({ mode = 'create', material = null, onClos
   const [code, setCode] = useState(material?.code || '')
   const [name, setName] = useState(material?.name || '')
   const [kind, setKind] = useState(material?.kind || 'RAW_MATERIAL')
+  const [rawMaterialType, setRawMaterialType] = useState(material?.raw_material_type || '')
   const [unitId, setUnitId] = useState(material?.base_unit_id || '')
   const [location, setLocation] = useState(material?.location || '')
   const [description, setDescription] = useState(material?.description || '')
@@ -57,6 +59,9 @@ export default function MaterialModal({ mode = 'create', material = null, onClos
     if (!code.trim()) problems.code = 'Enter a material code.'
     if (!name.trim()) problems.name = 'Enter a material name.'
     if (!unitId) problems.base_unit_id = 'Choose the base unit.'
+    if (!isEdit && kind === 'RAW_MATERIAL' && !rawMaterialType) {
+      problems.raw_material_type = 'Choose Chemicals or Herbs/Drugs.'
+    }
     setFieldErrors(problems)
     if (Object.keys(problems).length) return
 
@@ -69,6 +74,7 @@ export default function MaterialModal({ mode = 'create', material = null, onClos
           name: name.trim(),
           description: description.trim(),
           kind,
+          raw_material_type: kind === 'RAW_MATERIAL' ? rawMaterialType : '',
           base_unit_id: Number(unitId),
           location: location.trim(),
         }
@@ -80,6 +86,7 @@ export default function MaterialModal({ mode = 'create', material = null, onClos
           name: name.trim(),
           description: description.trim(),
           kind,
+          raw_material_type: kind === 'RAW_MATERIAL' ? rawMaterialType : '',
           base_unit_id: Number(unitId),
           location: location.trim(),
         }
@@ -132,6 +139,25 @@ export default function MaterialModal({ mode = 'create', material = null, onClos
             </select>
           </div>
         </div>
+
+        {kind === 'RAW_MATERIAL' && (
+          <div className="company-field">
+            <label className="inv-modal-field-label" htmlFor="raw-material-type">Raw material type</label>
+            <select
+              id="raw-material-type"
+              className="company-input"
+              value={rawMaterialType}
+              onChange={(event) => setRawMaterialType(event.target.value)}
+              required={!isEdit}
+            >
+              <option value="">Select raw material type</option>
+              {Object.entries(RAW_MATERIAL_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+            {fieldErrors.raw_material_type && <p className="field-error">{fieldErrors.raw_material_type}</p>}
+          </div>
+        )}
 
         {/* Row 2: Name (full width) */}
         <div className="company-field">
