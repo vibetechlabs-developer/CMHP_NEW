@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import PageHeader from '../../components/PageHeader'
 import Modal from '../inventory/components/Modal'
 import { recordAudit } from '../../utils/audit'
 
-import { companyService } from '../companies/companyService'
 import { hrService } from './hrService'
+import { companyDisplayName, todayStr } from './hrUtils'
 import { allowedCompanyIds, canManageMasters } from './permissions'
 
 import '../companies/Companies.css'
@@ -40,6 +42,7 @@ const EMPTY_FORM = {
 
 export default function Holidays() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canManage = canManageMasters(user)
@@ -70,11 +73,12 @@ export default function Holidays() {
     try {
       const [holidaysResponse, companiesResponse] = await Promise.all([
         hrService.getHolidays(scopedCompanies),
-        companyService.getCompanies(),
+        hrService.getCompanies(),
       ])
 
-      setHolidays(holidaysResponse.data || [])
-      setCompanies((companiesResponse.data || []).filter((c) => c.is_active))
+      const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+      setHolidays(toList(holidaysResponse))
+      setCompanies(toList(companiesResponse).filter((c) => c?.is_active !== false))
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -86,7 +90,7 @@ export default function Holidays() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
   useEffect(() => {
     setPage(1)
@@ -98,13 +102,15 @@ export default function Holidays() {
       return 'Both companies'
     }
 
-    return companies.find((c) => Number(c.id) === Number(id))?.name || '\u2014'
+    return companies.find((c) => Number(c.id) === Number(id))?.name || companyDisplayName(id) || '\u2014'
   }
 
-  // Derive available years from holiday dates
+  // Derive available years from holiday dates + next year for planning
   const availableYears = Array.from(
     new Set([
+      String(Number(currentYear) + 1),
       currentYear,
+      String(Number(currentYear) - 1),
       ...holidays.map((h) => h.date?.slice(0, 4)).filter(Boolean),
     ])
   ).sort().reverse()
@@ -112,7 +118,10 @@ export default function Holidays() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm(EMPTY_FORM)
+    setForm({
+      ...EMPTY_FORM,
+      company: activeCompanyId ? String(activeCompanyId) : (companies[0] ? String(companies[0].id) : ''),
+    })
     setError('')
     setModalOpen(true)
   }
@@ -124,7 +133,7 @@ export default function Holidays() {
     setForm({
       name: holiday.name || '',
       date: holiday.date || '',
-      type: holiday.type || 'NATIONAL',
+      type: holiday.holiday_type || holiday.type || 'NATIONAL',
       description: holiday.description || '',
       company: holiday.company ? String(holiday.company) : '',
     })
@@ -147,6 +156,18 @@ export default function Holidays() {
       return
     }
 
+    const targetCompany = form.company ? Number(form.company) : null
+    const duplicate = holidays.find(
+      (h) =>
+        h.date === form.date &&
+        (!editing || Number(h.id) !== Number(editing.id)) &&
+        ((!h.company && !targetCompany) || Number(h.company) === Number(targetCompany))
+    )
+    if (duplicate) {
+      setError(`A holiday ("${duplicate.name}") already exists on ${form.date} for this company scope.`)
+      return
+    }
+
     setSaving(true)
     setError('')
 
@@ -155,8 +176,9 @@ export default function Holidays() {
         name: form.name.trim(),
         date: form.date,
         type: form.type || 'NATIONAL',
+        holiday_type: form.type || 'NATIONAL',
         description: form.description.trim(),
-        company: form.company ? Number(form.company) : null,
+        company: targetCompany,
       }
 
       if (editing) {
@@ -237,7 +259,7 @@ export default function Holidays() {
     })
     .filter((h) => {
       if (typeFilter !== 'ALL') {
-        return (h.type || 'NATIONAL') === typeFilter
+        return (h.holiday_type || h.type || 'NATIONAL') === typeFilter
       }
       return true
     })
@@ -256,31 +278,31 @@ export default function Holidays() {
     })
     .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
 
-  const todayStr = new Date().toISOString().slice(0, 10)
+  const currentTodayStr = todayStr()
 
   // Highlight next upcoming holiday
   const nextHoliday = useMemo(() => {
     return (
       holidays
-        .filter((h) => h.date && h.date >= todayStr)
+        .filter((h) => h.date && h.date >= currentTodayStr)
         .sort((a, b) => a.date.localeCompare(b.date))[0] || null
     )
-  }, [holidays, todayStr])
+  }, [holidays, currentTodayStr])
 
   const daysUntilNext = useMemo(() => {
     if (!nextHoliday) return null
-    const diffTime = new Date(nextHoliday.date).getTime() - new Date(todayStr).getTime()
+    const diffTime = new Date(nextHoliday.date).getTime() - new Date(currentTodayStr).getTime()
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
     if (diffDays === 0) return 'Today!'
     if (diffDays === 1) return 'Tomorrow'
     return `In ${diffDays} days`
-  }, [nextHoliday, todayStr])
+  }, [nextHoliday, currentTodayStr])
 
   const kpis = useMemo(() => {
     const total = holidays.length
-    const national = holidays.filter((h) => h.type === 'NATIONAL').length
-    const festival = holidays.filter((h) => h.type === 'FESTIVAL').length
-    const companyOrOpt = holidays.filter((h) => h.type === 'COMPANY' || h.type === 'OPTIONAL').length
+    const national = holidays.filter((h) => (h.holiday_type || h.type) === 'NATIONAL').length
+    const festival = holidays.filter((h) => (h.holiday_type || h.type) === 'FESTIVAL').length
+    const companyOrOpt = holidays.filter((h) => ['COMPANY', 'OPTIONAL'].includes(h.holiday_type || h.type)).length
     return { total, national, festival, companyOrOpt }
   }, [holidays])
 
@@ -305,7 +327,7 @@ export default function Holidays() {
 
     return monthNames.map((name, idx) => {
       const monthPrefix = `${targetYear}-${String(idx + 1).padStart(2, '0')}`
-      const monthHolidays = holidays.filter((h) => h.date && h.date.startsWith(monthPrefix))
+      const monthHolidays = filteredHolidays.filter((h) => h.date && h.date.startsWith(monthPrefix))
       return {
         monthIndex: idx + 1,
         monthName: name,
@@ -313,7 +335,7 @@ export default function Holidays() {
         holidays: monthHolidays,
       }
     })
-  }, [holidays, yearFilter])
+  }, [filteredHolidays, yearFilter])
 
   const totalPages = Math.max(1, Math.ceil(filteredHolidays.length / pageSize))
   const paginatedHolidays = filteredHolidays.slice((page - 1) * pageSize, page * pageSize)
@@ -659,6 +681,34 @@ export default function Holidays() {
         {/* VIEW B: 12-MONTH CALENDAR GRID */}
         {!loading && viewMode === 'calendar' && (
           <div style={{ padding: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div style={{ fontWeight: 700, color: '#1e293b', fontSize: 15 }}>
+                Calendar Year: {yearFilter === 'ALL' ? currentYear : yearFilter}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="hr-page-btn"
+                  onClick={() => setYearFilter(String(Number(yearFilter === 'ALL' ? currentYear : yearFilter) - 1))}
+                >
+                  &larr; Prev Year
+                </button>
+                <button
+                  type="button"
+                  className="hr-page-btn"
+                  onClick={() => setYearFilter(currentYear)}
+                >
+                  Current ({currentYear})
+                </button>
+                <button
+                  type="button"
+                  className="hr-page-btn"
+                  onClick={() => setYearFilter(String(Number(yearFilter === 'ALL' ? currentYear : yearFilter) + 1))}
+                >
+                  Next Year &rarr;
+                </button>
+              </div>
+            </div>
             <div
               style={{
                 display: 'grid',

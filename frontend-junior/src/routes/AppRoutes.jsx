@@ -514,6 +514,13 @@ export default function AppRoutes() {
             }
           />
 
+          <Route
+            path="/hrms/dashboard"
+            element={
+              <Navigate to="/hrms" replace />
+            }
+          />
+
 
           <Route
             path="/hrms/employees"
@@ -626,7 +633,11 @@ export default function AppRoutes() {
             path="/hrms/salary-history"
             element={
               <RoleRoute
-                adminOnly
+                roles={[
+                  'SUPER_ADMIN',
+                  'MANAGEMENT',
+                  'HR_ADMINISTRATOR',
+                ]}
               >
                 <Payroll
                   initialTab="history"

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
@@ -7,8 +8,10 @@ import Input from '../../components/Input'
 import PageHeader from '../../components/PageHeader'
 import Modal from '../inventory/components/Modal'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import { hrService } from './hrService'
+import { currentMonthStr } from './hrUtils'
 import {
   allowedCompanyIds,
   canApproveLeave,
@@ -20,6 +23,7 @@ import '../companies/Companies.css'
 import './Hrms.css'
 
 const EMPTY_APPLY_FORM = {
+  target_user: '',
   leave_type: '',
   from_date: '',
   to_date: '',
@@ -37,28 +41,43 @@ const EMPTY_TYPE_FORM = {
 }
 
 
-function calculateWorkingLeaveDays(from, to, isHalfDay, holidays = []) {
+function calculateWorkingLeaveDays(from, to, isHalfDay, holidays = [], sandwichRule = false, companyId = null) {
   if (!from || !to) return 0
+  if (from > to) return 0
   if (isHalfDay) return 0.5
 
-  const start = new Date(from)
-  const end = new Date(to)
-  if (end < start) return 0
+  const start = new Date(`${from}T00:00:00Z`)
+  const end = new Date(`${to}T00:00:00Z`)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return 0
 
   let workingDays = 0
+  let calendarDays = 0
   const curr = new Date(start)
 
-  const holidayDateSet = new Set(holidays.map((h) => h.date))
+  const holidayDateSet = new Set(
+    holidays
+      .filter(
+        (h) =>
+          !h.is_optional &&
+          (h.holiday_type || h.type) !== 'OPTIONAL' &&
+          (!h.company || !companyId || Number(h.company) === Number(companyId))
+      )
+      .map((h) => h.date)
+  )
 
   while (curr <= end) {
-    const dayOfWeek = curr.getDay() // 0 = Sunday
+    calendarDays++
+    const dayOfWeek = curr.getUTCDay() // 0 = Sunday
     const dateStr = curr.toISOString().slice(0, 10)
 
-    // Exclude Sundays and official holidays
     if (dayOfWeek !== 0 && !holidayDateSet.has(dateStr)) {
       workingDays++
     }
-    curr.setDate(curr.getDate() + 1)
+    curr.setUTCDate(curr.getUTCDate() + 1)
+  }
+
+  if (sandwichRule && calendarDays > workingDays && workingDays > 0) {
+    return calendarDays
   }
 
   return workingDays
@@ -67,17 +86,20 @@ function calculateWorkingLeaveDays(from, to, isHalfDay, holidays = []) {
 
 export default function Leave() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canApprove = canApproveLeave(user)
   const canManage = canManageMasters(user)
-  const myCompany = user?.profile?.primary_company
+  const myCompany = Number(activeCompanyId) || user?.profile?.primary_company
 
   const [leaveTypes, setLeaveTypes] = useState([])
   const [myRequests, setMyRequests] = useState([])
   const [teamRequests, setTeamRequests] = useState([])
   const [holidays, setHolidays] = useState([])
   const [employees, setEmployees] = useState([])
+  const [apiBalances, setApiBalances] = useState([])
+  const [companySettings, setCompanySettings] = useState(null)
 
   // Tab & Modal navigation
   const [activeTab, setActiveTab] = useState('requests') // 'requests' | 'balances' | 'types' | 'calendar'
@@ -90,7 +112,7 @@ export default function Leave() {
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [selectedEmpId, setSelectedEmpId] = useState(String(user?.id || ''))
-  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7))
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthStr())
 
   const [applyForm, setApplyForm] = useState(EMPTY_APPLY_FORM)
   const [applying, setApplying] = useState(false)
@@ -115,6 +137,8 @@ export default function Leave() {
         hrService.getLeaveTypes(scopedCompanies),
         hrService.getMyLeaveRequests(user.id),
         hrService.getHolidays(scopedCompanies),
+        hrService.getLeaveBalances(user.id).catch(() => ({ data: [] })),
+        hrService.getSettings().catch(() => ({ data: null })),
       ]
 
       if (canApprove) {
@@ -123,13 +147,16 @@ export default function Leave() {
       }
 
       const results = await Promise.all(promises)
-      setLeaveTypes(Array.isArray(results[0]?.data) ? results[0].data : [])
-      setMyRequests(Array.isArray(results[1]?.data) ? results[1].data : [])
-      setHolidays(Array.isArray(results[2]?.data) ? results[2].data : [])
+      const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+      setLeaveTypes(toList(results[0]))
+      setMyRequests(toList(results[1]))
+      setHolidays(toList(results[2]))
+      setApiBalances(Array.isArray(results[3]?.data?.balances) ? results[3].data.balances : toList(results[3]))
+      setCompanySettings(results[4]?.data || null)
 
       if (canApprove) {
-        setTeamRequests(Array.isArray(results[3]?.data) ? results[3].data : [])
-        setEmployees(Array.isArray(results[4]?.data) ? results[4].data : [])
+        setTeamRequests(toList(results[5]))
+        setEmployees(toList(results[6]))
       }
     } catch (err) {
       setError(getErrorMessage(err))
@@ -141,7 +168,7 @@ export default function Leave() {
   useEffect(() => {
     loadAll()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
 
   const activeLeaveTypes = leaveTypes.filter(
@@ -150,34 +177,40 @@ export default function Leave() {
       (!type.company || Number(type.company) === Number(myCompany))
   )
 
-  // Compute Leave Balances for logged-in user for the current calendar year
-  const currentYear = new Date().getFullYear().toString()
+  // Compute Leave Balances using backend ledger (fallback to client calc)
+  const currentYear = String(new Date().getFullYear())
 
   const balances = useMemo(() => {
     const map = {}
     activeLeaveTypes.forEach((type) => {
-      const quota = Number(type.max_days_per_year) || 0
-      const approvedTaken = myRequests
-        .filter(
-          (req) =>
-            Number(req.leave_type) === Number(type.id) &&
-            req.status === 'APPROVED' &&
-            req.from_date &&
-            req.from_date.startsWith(currentYear)
-        )
-        .reduce((sum, req) => sum + (Number(req.days) || 0), 0)
+      const serverRow = apiBalances.find((b) => Number(b.leave_type_id ?? b.leave_type) === Number(type.id))
+      const quota = serverRow
+        ? Number(serverRow.total_credited ?? serverRow.entitled ?? 0)
+        : Number(type.max_days_per_year ?? type.days_allowed) || 0
+      const approvedTaken = serverRow
+        ? Number(serverRow.used)
+        : myRequests
+            .filter(
+              (req) =>
+                Number(req.leave_type) === Number(type.id) &&
+                req.status === 'APPROVED' &&
+                req.from_date &&
+                req.from_date.startsWith(currentYear)
+            )
+            .reduce((sum, req) => sum + (Number(req.days) || 0), 0)
+      const remaining = serverRow ? Number(serverRow.remaining) : Math.max(0, quota - approvedTaken)
 
       map[type.id] = {
         name: type.name,
         code: type.code,
-        paid: type.paid,
+        paid: type.paid ?? type.is_paid,
         quota,
         taken: approvedTaken,
-        balance: Math.max(0, quota - approvedTaken),
+        balance: remaining,
       }
     })
     return map
-  }, [activeLeaveTypes, myRequests, currentYear])
+  }, [activeLeaveTypes, apiBalances, myRequests, currentYear])
 
 
   // Days count for active apply form
@@ -186,9 +219,11 @@ export default function Leave() {
       applyForm.from_date,
       applyForm.to_date,
       applyForm.is_half_day,
-      holidays
+      holidays,
+      Boolean(companySettings?.sandwich_rule),
+      myCompany
     )
-  }, [applyForm.from_date, applyForm.to_date, applyForm.is_half_day, holidays])
+  }, [applyForm.from_date, applyForm.to_date, applyForm.is_half_day, holidays, companySettings, myCompany])
 
 
   const submitApply = async (event) => {
@@ -207,12 +242,18 @@ export default function Leave() {
         )
       }
 
+      const applicantId = canApprove && applyForm.target_user ? Number(applyForm.target_user) : user.id
       const selectedType = activeLeaveTypes.find(
         (t) => Number(t.id) === Number(applyForm.leave_type)
       )
 
-      // Balance check for paid leaves
-      if (selectedType && selectedType.paid) {
+      const applicantRequests =
+        applicantId === user.id
+          ? myRequests
+          : teamRequests.filter((r) => Number(r.user) === Number(applicantId))
+
+      // Balance check for self when applying paid leaves
+      if (applicantId === user.id && selectedType && (selectedType.paid ?? selectedType.is_paid)) {
         const balObj = balances[selectedType.id]
         if (balObj && requestedDays > balObj.balance) {
           throw new Error(
@@ -222,7 +263,7 @@ export default function Leave() {
       }
 
       // Overlap check
-      const overlap = myRequests.find((req) => {
+      const overlap = applicantRequests.find((req) => {
         if (req.status === 'REJECTED' || req.status === 'CANCELLED') return false
         return (
           applyForm.from_date <= req.to_date &&
@@ -232,12 +273,12 @@ export default function Leave() {
 
       if (overlap) {
         throw new Error(
-          `You already have a ${overlap.status.toLowerCase()} leave request covering this period (${overlap.from_date} to ${overlap.to_date}).`
+          `There is already a ${overlap.status.toLowerCase()} leave request covering this period (${overlap.from_date} to ${overlap.to_date}).`
         )
       }
 
       await hrService.submitLeaveRequest({
-        user: user.id,
+        user: applicantId,
         company: myCompany,
         leave_type: Number(applyForm.leave_type),
         from_date: applyForm.from_date,
@@ -257,6 +298,7 @@ export default function Leave() {
       })
 
       setApplyForm(EMPTY_APPLY_FORM)
+      setApplyModalOpen(false)
       setSuccessMsg('Leave request submitted successfully.')
       await loadAll()
     } catch (err) {
@@ -293,39 +335,22 @@ export default function Leave() {
   }
 
 
-  // Approve / Reject with remarks and automatic sync to Attendance
+  // Approve / Reject with remarks (backend syncs Attendance + Ledger atomically)
   const decide = async (request, status) => {
     let note = ''
     if (status === 'REJECTED') {
-      note = window.prompt('Reason/remarks for rejection:') || ''
-      if (note === null) return // cancelled prompt
+      const promptVal = window.prompt('Reason/remarks for rejection:')
+      if (promptVal === null) return
+      note = promptVal.trim() || 'Rejected by HR/Manager'
     } else {
-      note = window.prompt('Approval remarks (optional):') || 'Approved by HR/Manager'
+      const promptVal = window.prompt('Approval remarks (optional):')
+      if (promptVal === null) return
+      note = promptVal.trim() || 'Approved by HR/Manager'
     }
 
     setTeamError('')
     try {
-      await hrService.decideLeaveRequest(request.id, status, user.id, note)
-
-      // When APPROVED: Sync leave days to Attendance
-      if (status === 'APPROVED') {
-        const start = new Date(request.from_date)
-        const end = new Date(request.to_date)
-        const curr = new Date(start)
-
-        while (curr <= end) {
-          if (curr.getDay() !== 0) { // exclude Sunday
-            const dayStr = curr.toISOString().slice(0, 10)
-            await hrService.markAttendance({
-              user: request.user,
-              company: request.company,
-              date: dayStr,
-              status: 'LEAVE',
-            })
-          }
-          curr.setDate(curr.getDate() + 1)
-        }
-      }
+      await hrService.decideLeaveRequest(request.id, status, note)
 
       logAudit({
         module: 'HRMS',
@@ -345,7 +370,10 @@ export default function Leave() {
 
 
   const openCreateType = () => {
-    setTypeForm(EMPTY_TYPE_FORM)
+    setTypeForm({
+      ...EMPTY_TYPE_FORM,
+      company: myCompany ? String(myCompany) : '',
+    })
     setTypeError('')
     setTypeModalOpen(true)
   }
@@ -1098,6 +1126,26 @@ export default function Leave() {
 
           <form onSubmit={submitApply}>
             <div className="company-form-grid">
+              {canApprove && employees.length > 0 && (
+                <div className="field" style={{ gridColumn: 'span 2' }}>
+                  <label className="field-label">Apply For Employee</label>
+                  <select
+                    className="field-input"
+                    value={applyForm.target_user}
+                    onChange={(e) => setApplyForm({ ...applyForm, target_user: e.target.value })}
+                  >
+                    <option value="">Myself ({user.display_name || user.username})</option>
+                    {employees
+                      .filter((emp) => emp.is_active !== false && Number(emp.id) !== Number(user.id))
+                      .map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.display_name || emp.username} ({emp.employee_id || emp.username})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
               <div className="field">
                 <label className="field-label">Leave Type</label>
                 <select
@@ -1108,10 +1156,12 @@ export default function Leave() {
                 >
                   <option value="">Select leave policy...</option>
                   {activeLeaveTypes.map((type) => {
-                    const bal = balances[type.id]?.balance ?? type.max_days_per_year
+                    const isPaid = type.paid ?? type.is_paid
+                    const quota = type.max_days_per_year ?? type.days_allowed
+                    const bal = balances[type.id]?.balance ?? quota
                     return (
                       <option key={type.id} value={type.id}>
-                        {type.name} &mdash; {type.paid ? `Paid (${bal} days left)` : 'Unpaid'}
+                        {type.name} &mdash; {isPaid ? `Paid (${bal} days left)` : 'Unpaid / LOP'}
                       </option>
                     )
                   })}
@@ -1259,6 +1309,18 @@ export default function Leave() {
                 {detailModalRequest.reason || 'None provided'}
               </span>
             </div>
+
+            {(detailModalRequest.rejection_reason || detailModalRequest.actioned_by_name) && (
+              <div className="hr-detail-field" style={{ gridColumn: 'span 2' }}>
+                <span className="hr-detail-label">
+                  {detailModalRequest.status === 'REJECTED' ? 'Rejection Reason / Decision Note' : 'Decision Note'}
+                </span>
+                <span className="hr-detail-val" style={{ background: '#fef2f2', padding: 8, borderRadius: 6, color: '#991b1b' }}>
+                  {detailModalRequest.rejection_reason || '—'}
+                  {detailModalRequest.actioned_by_name ? ` (By ${detailModalRequest.actioned_by_name})` : ''}
+                </span>
+              </div>
+            )}
           </div>
         </Modal>
       )}

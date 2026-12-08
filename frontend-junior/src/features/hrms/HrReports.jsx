@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import PageHeader from '../../components/PageHeader'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
-import { companyService } from '../companies/companyService'
 import { hrService } from './hrService'
 import { allowedCompanyIds, canViewHrReports } from './permissions'
 import {
@@ -103,6 +104,7 @@ const titleCase = (value) =>
 
 export default function HrReports() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canView = canViewHrReports(user)
@@ -127,6 +129,7 @@ export default function HrReports() {
   const [dailyRows, setDailyRows] = useState([])
   const [monthAttendance, setMonthAttendance] = useState([])
   const [leaveRequests, setLeaveRequests] = useState([])
+  const [payrollPreview, setPayrollPreview] = useState({ run: null, records: [], settings: null })
 
   const [loading, setLoading] = useState(true)
   const [dataLoading, setDataLoading] = useState(false)
@@ -136,15 +139,17 @@ export default function HrReports() {
   // base data (employees + companies)
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
 
     Promise.all([
       hrService.getEmployees(scopedCompanies),
-      companyService.getCompanies(),
+      hrService.getCompanies(),
     ])
       .then(([employeesResponse, companiesResponse]) => {
         if (!cancelled) {
-          setEmployees(employeesResponse.data)
-          setCompanies(companiesResponse.data.filter((c) => c.is_active))
+          const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+          setEmployees(toList(employeesResponse))
+          setCompanies(toList(companiesResponse).filter((c) => c?.is_active !== false))
         }
       })
       .catch((err) => {
@@ -162,7 +167,7 @@ export default function HrReports() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
 
   // data that depends on the chosen report + period
@@ -172,27 +177,39 @@ export default function HrReports() {
     if (report === 'DAILY' && date) {
       request = hrService
         .getAttendanceForDate(date, scopedCompanies)
-        .then((response) => setDailyRows(response.data))
+        .then((response) => setDailyRows(Array.isArray(response?.data) ? response.data : []))
     }
 
-    if (
-      (report === 'MONTHLY' ||
-        report === 'LATE_COMING' ||
-        report === 'PAYROLL_REGISTER' ||
-        report === 'STATUTORY_SUMMARY') &&
-      month
-    ) {
+    if ((report === 'MONTHLY' || report === 'LATE_COMING') && /^\d{4}-\d{2}$/.test(String(month || ''))) {
       const range = monthRange(month)
 
       request = hrService
         .getAttendanceRange(range.from, range.to, scopedCompanies)
-        .then((response) => setMonthAttendance(response.data))
+        .then((response) => setMonthAttendance(Array.isArray(response?.data) ? response.data : []))
+    }
+
+    if ((report === 'PAYROLL_REGISTER' || report === 'STATUTORY_SUMMARY') && /^\d{4}-\d{2}$/.test(String(month || ''))) {
+      const range = monthRange(month)
+
+      request = Promise.all([
+        hrService.getPayrollPreview(month),
+        hrService.getAttendanceRange(range.from, range.to, scopedCompanies),
+      ]).then(([payRes, attRes]) => {
+        const payData = payRes?.data || {}
+        const payRecs = payData.records ?? payData.rows
+        setPayrollPreview({
+          run: payData.run || null,
+          records: Array.isArray(payRecs) ? payRecs : [],
+          settings: payData.settings || null,
+        })
+        setMonthAttendance(Array.isArray(attRes?.data) ? attRes.data : [])
+      })
     }
 
     if (report === 'LEAVE') {
       request = hrService
         .getLeaveRequests(scopedCompanies)
-        .then((response) => setLeaveRequests(response.data))
+        .then((response) => setLeaveRequests(Array.isArray(response?.data) ? response.data : []))
     }
 
     if (!request) {
@@ -220,7 +237,7 @@ export default function HrReports() {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report, date, month])
+  }, [report, date, month, activeCompanyId])
 
 
   const companyOptions = scopedCompanies.length
@@ -543,47 +560,48 @@ export default function HrReports() {
 
     // ---------------- MONTHLY PAYROLL REGISTER ----------------
     if (report === 'PAYROLL_REGISTER') {
-      let savedRuns = []
-      try {
-        const raw = localStorage.getItem('cmhp_payroll_runs_v2')
-        if (raw) savedRuns = JSON.parse(raw)
-      } catch (err) {}
+      const empIdsInView = new Set(activeEmployees.map((e) => Number(e.id)))
+      const runStatusLabel = payrollPreview.run?.status || 'PREVIEW (DRAFT)'
 
-      const activeRun = Array.isArray(savedRuns)
-        ? savedRuns.find(
-            (r) =>
-              r.month === month &&
-              (companyFilter === 'ALL' || Number(r.company) === Number(companyFilter))
+      const rows = (payrollPreview.records || [])
+        .filter((rec) => empIdsInView.has(Number(rec.user)))
+        .map((rec) => {
+          const emp = employees.find((e) => Number(e.id) === Number(rec.user))
+          const paidDays = Number(rec.payable_days || 0)
+          const lopDays = Number(rec.unpaid_leave_days || 0) + Number(rec.absent_days || 0)
+          const basic = round2(rec.basic || 0)
+          const allowances = round2(
+            Number(rec.allowances || 0) +
+              Number(rec.incentives || 0) +
+              Number(rec.bonus || 0) +
+              Number(rec.other_earnings || 0) +
+              Number(rec.overtime_pay || 0)
           )
-        : null
+          const gross = round2(rec.gross_salary || basic + allowances)
+          const epf = round2(rec.pf_deduction || 0)
+          const esic = round2(rec.esi_deduction || 0)
+          const pt = round2(rec.pt_deduction || 0)
+          const tds = round2(rec.tds_deduction || 0)
+          const net = round2(rec.net_salary || 0)
 
-      const rows = activeEmployees.map((e) => {
-        const line = activeRun?.lines?.find((l) => Number(l.user) === Number(e.id))
-        const basic = Number(line?.basic || e.monthly_salary || 25000)
-        const allowances = Number(line?.allowances || Math.round(basic * 0.4))
-        const gross = Number(line?.gross || basic + allowances)
-        const epf = Number(line?.epf || Math.round(Math.min(basic, 15000) * 0.12))
-        const esic = Number(line?.esic || (gross <= 21000 ? Math.round(gross * 0.0075) : 0))
-        const pt = Number(line?.pt || (gross >= 12000 ? 200 : 0))
-        const net = Number(line?.net_pay || gross - epf - esic - pt)
-
-        return {
-          id: e.id,
-          code: e.employee_id || '\u2014',
-          name: e.display_name,
-          company: e.company?.name || '\u2014',
-          paidDays: line?.paid_days ?? 30,
-          lopDays: line?.lop_days ?? 0,
-          basic,
-          allowances,
-          gross,
-          epf,
-          esic,
-          pt,
-          net,
-          status: activeRun?.status || 'PROCESSED',
-        }
-      })
+          return {
+            id: rec.user,
+            code: rec.employee_code || emp?.employee_id || '\u2014',
+            name: rec.employee_name || emp?.display_name || `User #${rec.user}`,
+            company: emp?.company?.name || companyName(emp?.primary_company || activeCompanyId) || '\u2014',
+            paidDays,
+            lopDays: round2(lopDays),
+            basic,
+            allowances,
+            gross,
+            epf,
+            esic,
+            pt,
+            tds,
+            net,
+            status: rec.status || runStatusLabel,
+          }
+        })
 
       if (rows.length > 0) {
         const totalRow = {
@@ -591,16 +609,17 @@ export default function HrReports() {
           code: 'TOTAL',
           name: 'Total Payroll',
           company: '\u2014',
-          paidDays: rows.reduce((s, r) => s + r.paidDays, 0),
-          lopDays: rows.reduce((s, r) => s + r.lopDays, 0),
-          basic: rows.reduce((s, r) => s + r.basic, 0),
-          allowances: rows.reduce((s, r) => s + r.allowances, 0),
-          gross: rows.reduce((s, r) => s + r.gross, 0),
-          epf: rows.reduce((s, r) => s + r.epf, 0),
-          esic: rows.reduce((s, r) => s + r.esic, 0),
-          pt: rows.reduce((s, r) => s + r.pt, 0),
-          net: rows.reduce((s, r) => s + r.net, 0),
-          status: '\u2014',
+          paidDays: round2(rows.reduce((s, r) => s + r.paidDays, 0)),
+          lopDays: round2(rows.reduce((s, r) => s + r.lopDays, 0)),
+          basic: round2(rows.reduce((s, r) => s + r.basic, 0)),
+          allowances: round2(rows.reduce((s, r) => s + r.allowances, 0)),
+          gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+          epf: round2(rows.reduce((s, r) => s + r.epf, 0)),
+          esic: round2(rows.reduce((s, r) => s + r.esic, 0)),
+          pt: round2(rows.reduce((s, r) => s + r.pt, 0)),
+          tds: round2(rows.reduce((s, r) => s + r.tds, 0)),
+          net: round2(rows.reduce((s, r) => s + r.net, 0)),
+          status: runStatusLabel,
           isTotal: true,
         }
         rows.push(totalRow)
@@ -612,13 +631,14 @@ export default function HrReports() {
           { key: 'name', label: 'Employee' },
           { key: 'company', label: 'Company' },
           { key: 'paidDays', label: 'Paid Days', num: true },
-          { key: 'lopDays', label: 'LOP', num: true },
+          { key: 'lopDays', label: 'LOP Days', num: true },
           { key: 'basic', label: 'Basic (\u20B9)', num: true },
-          { key: 'allowances', label: 'Allowances (\u20B9)', num: true },
+          { key: 'allowances', label: 'Allowances/OT (\u20B9)', num: true },
           { key: 'gross', label: 'Gross (\u20B9)', num: true },
           { key: 'epf', label: 'EPF (\u20B9)', num: true },
           { key: 'esic', label: 'ESIC (\u20B9)', num: true },
           { key: 'pt', label: 'PT (\u20B9)', num: true },
+          { key: 'tds', label: 'TDS (\u20B9)', num: true },
           { key: 'net', label: 'Net Pay (\u20B9)', num: true },
           { key: 'status', label: 'Status' },
         ],
@@ -626,35 +646,43 @@ export default function HrReports() {
       }
     }
 
-    // ---------------- STATUTORY DEDUCTIONS (PF/ESI/PT) ----------------
+    // ---------------- STATUTORY DEDUCTIONS (PF/ESI/PT/TDS) ----------------
     if (report === 'STATUTORY_SUMMARY') {
-      const rows = activeEmployees.map((e) => {
-        const salary = Number(e.monthly_salary || 25000)
-        const basic = Math.round(salary * 0.6)
-        const gross = salary
-        const epfWages = Math.min(basic, 15000)
-        const epfEmp = Math.round(epfWages * 0.12)
-        const epfEmpr = Math.round(epfWages * 0.12)
-        const esiApplicable = gross <= 21000
-        const esiEmp = esiApplicable ? Math.round(gross * 0.0075) : 0
-        const esiEmpr = esiApplicable ? Math.round(gross * 0.0325) : 0
-        const pt = gross >= 12000 ? 200 : 0
-        const totalStatutory = epfEmp + epfEmpr + esiEmp + esiEmpr + pt
+      const empIdsInView = new Set(activeEmployees.map((e) => Number(e.id)))
+      const cfg = payrollPreview.settings || {}
+      const pfEmpRate = Number(cfg.pf_employee_rate ?? 12)
+      const pfEmprRate = Number(cfg.pf_employer_rate ?? 12)
+      const esiEmpRate = Number(cfg.esi_employee_rate ?? 0.75)
+      const esiEmprRate = Number(cfg.esi_employer_rate ?? 3.25)
 
-        return {
-          id: e.id,
-          code: e.employee_id || '\u2014',
-          name: e.display_name,
-          company: e.company?.name || '\u2014',
-          gross,
-          epfEmp,
-          epfEmpr,
-          esiEmp,
-          esiEmpr,
-          pt,
-          totalStatutory,
-        }
-      })
+      const rows = (payrollPreview.records || [])
+        .filter((rec) => empIdsInView.has(Number(rec.user)))
+        .map((rec) => {
+          const emp = employees.find((e) => Number(e.id) === Number(rec.user))
+          const gross = round2(rec.gross_salary || 0)
+          const epfEmp = round2(rec.pf_deduction || 0)
+          const epfEmpr = pfEmpRate > 0 ? round2((epfEmp * pfEmprRate) / pfEmpRate) : 0
+          const esiEmp = round2(rec.esi_deduction || 0)
+          const esiEmpr = esiEmp > 0 && esiEmpRate > 0 ? round2((esiEmp * esiEmprRate) / esiEmpRate) : 0
+          const pt = round2(rec.pt_deduction || 0)
+          const tds = round2(rec.tds_deduction || 0)
+          const totalStatutory = round2(epfEmp + epfEmpr + esiEmp + esiEmpr + pt + tds)
+
+          return {
+            id: rec.user,
+            code: rec.employee_code || emp?.employee_id || '\u2014',
+            name: rec.employee_name || emp?.display_name || `User #${rec.user}`,
+            company: emp?.company?.name || companyName(emp?.primary_company || activeCompanyId) || '\u2014',
+            gross,
+            epfEmp,
+            epfEmpr,
+            esiEmp,
+            esiEmpr,
+            pt,
+            tds,
+            totalStatutory,
+          }
+        })
 
       if (rows.length > 0) {
         const totalRow = {
@@ -662,13 +690,14 @@ export default function HrReports() {
           code: 'TOTAL',
           name: 'Total Contributions',
           company: '\u2014',
-          gross: rows.reduce((s, r) => s + r.gross, 0),
-          epfEmp: rows.reduce((s, r) => s + r.epfEmp, 0),
-          epfEmpr: rows.reduce((s, r) => s + r.epfEmpr, 0),
-          esiEmp: rows.reduce((s, r) => s + r.esiEmp, 0),
-          esiEmpr: rows.reduce((s, r) => s + r.esiEmpr, 0),
-          pt: rows.reduce((s, r) => s + r.pt, 0),
-          totalStatutory: rows.reduce((s, r) => s + r.totalStatutory, 0),
+          gross: round2(rows.reduce((s, r) => s + r.gross, 0)),
+          epfEmp: round2(rows.reduce((s, r) => s + r.epfEmp, 0)),
+          epfEmpr: round2(rows.reduce((s, r) => s + r.epfEmpr, 0)),
+          esiEmp: round2(rows.reduce((s, r) => s + r.esiEmp, 0)),
+          esiEmpr: round2(rows.reduce((s, r) => s + r.esiEmpr, 0)),
+          pt: round2(rows.reduce((s, r) => s + r.pt, 0)),
+          tds: round2(rows.reduce((s, r) => s + r.tds, 0)),
+          totalStatutory: round2(rows.reduce((s, r) => s + r.totalStatutory, 0)),
           isTotal: true,
         }
         rows.push(totalRow)
@@ -680,11 +709,12 @@ export default function HrReports() {
           { key: 'name', label: 'Employee' },
           { key: 'company', label: 'Company' },
           { key: 'gross', label: 'Gross Pay (\u20B9)', num: true },
-          { key: 'epfEmp', label: 'EPF Employee 12%', num: true },
-          { key: 'epfEmpr', label: 'EPF Employer 12%', num: true },
-          { key: 'esiEmp', label: 'ESIC Employee 0.75%', num: true },
-          { key: 'esiEmpr', label: 'ESIC Employer 3.25%', num: true },
-          { key: 'pt', label: 'Gujarat PT (\u20B9)', num: true },
+          { key: 'epfEmp', label: `EPF Employee (${pfEmpRate}%)`, num: true },
+          { key: 'epfEmpr', label: `EPF Employer (${pfEmprRate}%)`, num: true },
+          { key: 'esiEmp', label: `ESIC Employee (${esiEmpRate}%)`, num: true },
+          { key: 'esiEmpr', label: `ESIC Employer (${esiEmprRate}%)`, num: true },
+          { key: 'pt', label: 'PT (\u20B9)', num: true },
+          { key: 'tds', label: 'TDS (\u20B9)', num: true },
           { key: 'totalStatutory', label: 'Total Statutory (\u20B9)', num: true },
         ],
         rows,
@@ -694,7 +724,7 @@ export default function HrReports() {
     // ------------- DEPARTMENT / DESIGNATION HEADCOUNT -------------
     const groupOf =
       report === 'DEPARTMENT'
-        ? (e) => e.department?.name || 'No department'
+        ? (e) => (e.department?.name || e.department || '').trim() || 'No department'
         : (e) => (e.designation || '').trim() || 'Not set'
 
     const groups = new Map()
@@ -766,6 +796,8 @@ export default function HrReports() {
     dailyRows,
     monthAttendance,
     leaveRequests,
+    payrollPreview,
+    activeCompanyId,
     from,
     to,
   ])
@@ -854,23 +886,16 @@ export default function HrReports() {
         breadcrumbs={['HRMS', 'Reports']}
         title="HR Reports & Analytics"
         subtitle="Statutory compliance reports, attendance summaries, payroll registers, and headcount metrics."
-        actions={
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Button
-              variant="secondary"
-              onClick={() => window.print()}
-              disabled={busy || view.rows.length === 0}
-            >
-              🖨️ Print Report
-            </Button>
-            <Button
-              onClick={exportReport}
-              disabled={busy || view.rows.length === 0}
-            >
-              📥 Download CSV
-            </Button>
-          </div>
-        }
+        secondaryAction={{
+          label: '🖨️ Print Report',
+          onClick: () => window.print(),
+          disabled: busy || view.rows.length === 0,
+        }}
+        primaryAction={{
+          label: '📥 Download CSV',
+          onClick: exportReport,
+          disabled: busy || view.rows.length === 0,
+        }}
       />
 
       {/* KPI SUMMARY CARDS */}
@@ -924,7 +949,9 @@ export default function HrReports() {
                 <span className="hr-kpi-title">Payroll Status</span>
                 <span style={{ fontSize: 18 }}>💳</span>
               </div>
-              <div className="hr-kpi-val" style={{ color: '#16a34a' }}>Active</div>
+              <div className="hr-kpi-val" style={{ color: '#16a34a' }}>
+                {payrollPreview.run?.status || 'PREVIEW'}
+              </div>
               <div className="hr-kpi-sub">Month: {month}</div>
             </div>
 
@@ -934,9 +961,9 @@ export default function HrReports() {
                 <span style={{ fontSize: 18 }}>🏢</span>
               </div>
               <div className="hr-kpi-val" style={{ fontSize: 18, color: '#0284c7' }}>
-                {companyFilter === 'ALL' ? 'Both Units' : companyName(companyFilter)}
+                {companyFilter === 'ALL' ? 'Active Workspace' : companyName(companyFilter)}
               </div>
-              <div className="hr-kpi-sub">Audited statutory basis</div>
+              <div className="hr-kpi-sub">Live database calculation</div>
             </div>
           </>
         ) : (
@@ -947,7 +974,7 @@ export default function HrReports() {
                 <span style={{ fontSize: 18 }}>🏭</span>
               </div>
               <div className="hr-kpi-val" style={{ color: '#0f172a' }}>
-                {activeInView.filter((e) => Number(e.primary_company) === 2 || Number(e.primary_company) === 1).length}
+                {activeInView.filter((e) => Number(e.primary_company) === 2).length}
               </div>
               <div className="hr-kpi-sub">Unit 1 Staff</div>
             </div>

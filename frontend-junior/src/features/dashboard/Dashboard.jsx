@@ -20,6 +20,8 @@ import { listProducts } from '../products/productsService'
 import { listUsers } from '../companies/usersApiService'
 import { getMyStores, getStoreSummary } from '../store/storeService'
 import { listPurchaseOrders } from '../inventory/purchasingService'
+import { hrService } from '../hrms/hrService'
+import { currentMonth } from '../hrms/hrUtils'
 import api from '../../api/axios'
 import { getErrorMessage } from '../../utils/errors'
 
@@ -192,11 +194,39 @@ export default function Dashboard() {
   const [realPurchaseOrders, setRealPurchaseOrders] = useState([])
   // Live HRMS summary: { kpis: { totalEmployees, presentToday, onLeaveToday, ... }, ... }
   const [realHrmsSummary, setRealHrmsSummary] = useState(null)
+  const [realHrmsAuditLogs, setRealHrmsAuditLogs] = useState([])
+  const [mySelfSummary, setMySelfSummary] = useState({
+    profile: null,
+    todayAttendance: null,
+    balances: [],
+    structure: null,
+  })
   const [loadingData, setLoadingData] = useState(false)
 
   useEffect(() => {
     if (!targetCompanyId) return
     setLoadingData(true)
+
+    if (!isAdminOrManager) {
+      Promise.all([
+        hrService.getMyProfile().catch(() => ({ data: null })),
+        hrService.getMyTodayAttendance(user?.id).catch(() => ({ data: null })),
+        hrService.getLeaveBalances(user?.id).catch(() => ({ data: [] })),
+        hrService.getSalaryStructures(null, user?.id).catch(() => ({ data: [] })),
+      ])
+        .then(([profRes, attRes, balRes, structRes]) => {
+          const structs = Array.isArray(structRes?.data) ? structRes.data : []
+          const balRaw = balRes?.data?.balances ?? balRes?.data
+          setMySelfSummary({
+            profile: profRes?.data || null,
+            todayAttendance: attRes?.data || null,
+            balances: Array.isArray(balRaw) ? balRaw : [],
+            structure: structs[0] || null,
+          })
+        })
+        .finally(() => setLoadingData(false))
+      return
+    }
 
     // 1. Live Sales Orders API
     listSalesOrders(targetCompanyId, { pageSize: 100 })
@@ -213,18 +243,12 @@ export default function Dashboard() {
       .then((res) => setRealPurchaseOrders(res.results || []))
       .catch(() => setRealPurchaseOrders([]))
 
-    // 4. Live Staff / Users API (superuser endpoint)
-    listUsers({ companyId: targetCompanyId })
-      .then((users) => {
-        if (users && users.length > 0) {
-          setRealUsers(users)
-        } else {
-          listUsers().then((all) => setRealUsers(all || [])).catch(() => setRealUsers(null))
-        }
-      })
-      .catch(() => {
-        listUsers().then((all) => setRealUsers(all || [])).catch(() => setRealUsers(null))
-      })
+    // 4. Live Staff / Users API (admin/HR roles only)
+    if (isSuperAdmin || role === 'MANAGEMENT' || role === 'HR_ADMINISTRATOR' || role === 'HR_MANAGER') {
+      listUsers({ companyId: targetCompanyId })
+        .then((users) => setRealUsers(users || []))
+        .catch(() => setRealUsers(null))
+    }
 
     // 5. Live Store & Stock Summary API
     getMyStores()
@@ -237,11 +261,15 @@ export default function Dashboard() {
       .catch(() => {})
       .finally(() => setLoadingData(false))
 
-    // 6. Live HRMS Dashboard Summary API (staff count + attendance from real DB)
+    // 6. Live HRMS Dashboard Summary & Audit Logs API (real DB)
     api.get(`/v1/companies/${targetCompanyId}/hrms/dashboard/summary/`)
       .then((res) => setRealHrmsSummary(res.data))
       .catch(() => setRealHrmsSummary(null))
-  }, [targetCompanyId])
+
+    hrService.getAuditLogs()
+      .then((res) => setRealHrmsAuditLogs(Array.isArray(res?.data) ? res.data : []))
+      .catch(() => setRealHrmsAuditLogs([]))
+  }, [targetCompanyId, isAdminOrManager, isSuperAdmin, role, user?.id])
 
   /* =========================================================
      COMPANY DATA EXTRACTION (Strict Company Separation)
@@ -265,18 +293,8 @@ export default function Dashboard() {
   }, [erpState, compKey, targetCompanyId])
 
   const companyEmployees = useMemo(() => {
-    if (realUsers !== null) return realUsers
-    return (erpState.users || []).filter(
-      (u) =>
-        Number(u.primary_company) === targetCompanyId ||
-        (Array.isArray(u.companies) && u.companies.map(Number).includes(targetCompanyId))
-    )
-  }, [realUsers, erpState.users, targetCompanyId])
-
-  const companyAttendance = useMemo(() => {
-    const empIds = new Set(companyEmployees.map((e) => Number(e.id)))
-    return (erpState.attendance || []).filter((a) => empIds.has(Number(a.user)))
-  }, [erpState.attendance, companyEmployees])
+    return Array.isArray(realUsers) ? realUsers : []
+  }, [realUsers])
 
   const companyAuditLogs = useMemo(() => {
     if (realStoreSummary?.recent_activity_items && realStoreSummary.recent_activity_items.length > 0) {
@@ -287,10 +305,8 @@ export default function Dashboard() {
         timestamp: item.posted_at,
       }))
     }
-    return (erpState.auditLogs || [])
-      .filter((a) => !a.company || Number(a.company) === targetCompanyId)
-      .slice(0, 6)
-  }, [realStoreSummary, erpState.auditLogs, targetCompanyId])
+    return (realHrmsAuditLogs || []).slice(0, 6)
+  }, [realStoreSummary, realHrmsAuditLogs])
 
   /* =========================================================
      DATE-FILTERED DATA & METRICS
@@ -363,14 +379,9 @@ export default function Dashboard() {
     }
     const outstandingRevenue = Math.max(0, totalRevenue - amountCollected)
 
-    // Staff / HRMS — prefer the live HRMS Dashboard Summary API (real DB counts)
-    // Falls back to companyEmployees (users API) when HRMS summary not yet loaded
+    // Staff / HRMS — live PostgreSQL counts from HRMS Dashboard Summary API
     const totalEmployees = realHrmsSummary?.kpis?.totalEmployees ?? companyEmployees.length
-    const presentToday = realHrmsSummary?.kpis?.presentToday ?? (
-      companyAttendance.length > 0
-        ? companyAttendance.filter((a) => a.date === todayStr && ['PRESENT', 'LATE', 'HALF_DAY'].includes(a.status)).length
-        : totalEmployees
-    )
+    const presentToday = realHrmsSummary?.kpis?.presentToday ?? 0
 
     return {
       totalOrders,
@@ -390,7 +401,6 @@ export default function Dashboard() {
     companyProducts,
     realStoreSummary,
     companyEmployees,
-    companyAttendance,
     realPurchaseOrders,
     realHrmsSummary,
   ])
@@ -546,22 +556,12 @@ export default function Dashboard() {
 
   // 7. HR Snapshot
   const hrSnapshot = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const onLeaveToday = realHrmsSummary?.kpis?.onLeaveToday ?? (
-      (erpState.leaveRequests || []).filter(
-        (l) =>
-          l.status === 'APPROVED' &&
-          l.start_date <= todayStr &&
-          l.end_date >= todayStr &&
-          companyEmployees.some((e) => Number(e.id) === Number(l.user))
-      ).length
-    )
+    const onLeaveToday = realHrmsSummary?.kpis?.onLeaveToday ?? 0
 
-    const upcomingHolidays = realHrmsSummary?.upcomingHolidays && realHrmsSummary.upcomingHolidays.length > 0
-      ? realHrmsSummary.upcomingHolidays.slice(0, 2)
-      : (erpState.holidays || [])
-          .filter((h) => h.date >= todayStr)
-          .slice(0, 2)
+    const upcomingHolidays =
+      Array.isArray(realHrmsSummary?.upcomingHolidays) && realHrmsSummary.upcomingHolidays.length > 0
+        ? realHrmsSummary.upcomingHolidays.slice(0, 2)
+        : []
 
     return {
       totalEmployees: kpiData.totalEmployees,
@@ -569,19 +569,27 @@ export default function Dashboard() {
       onLeaveToday,
       upcomingHolidays,
     }
-  }, [realHrmsSummary, erpState.leaveRequests, erpState.holidays, companyEmployees, kpiData])
+  }, [realHrmsSummary, kpiData])
 
   /* =========================================================
      NON-ADMIN EMPLOYEE VIEW
      ========================================================= */
 
   if (!isAdminOrManager) {
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const myAttendance = companyAttendance.find(
-      (a) => Number(a.user) === Number(user?.id) && a.date === todayStr
-    )
-    const myRecord = companyEmployees.find((e) => Number(e.id) === Number(user?.id)) || user
-    const shift = (erpState.shifts || []).find((s) => Number(s.id) === Number(myRecord?.shift))
+    const myAttendance = mySelfSummary.todayAttendance
+    const myRecord = mySelfSummary.profile || user
+    const shift = myRecord?.shift_details || (typeof myRecord?.shift === 'object' ? myRecord.shift : null)
+    const totalRemainingLeaves = (mySelfSummary.balances || [])
+      .filter((b) => b.is_paid !== false)
+      .reduce((acc, b) => acc + Number(b.remaining || 0), 0)
+    const struct = mySelfSummary.structure
+    const monthlyPay = struct
+      ? Number(struct.basic || 0) +
+        Number(struct.allowances || 0) +
+        Number(struct.incentives || 0) +
+        Number(struct.bonus || 0) +
+        Number(struct.other || 0)
+      : Number(myRecord?.monthly_salary || 0)
 
     return (
       <div className="dash">
@@ -631,11 +639,15 @@ export default function Dashboard() {
               <span className="dash-deadline-badge dash-deadline-normal">Shift</span>
             </div>
             <div className="dash-kpi-val" style={{ fontSize: 18 }}>
-              {shift?.name || 'General Shift'}
+              {shift?.name || myRecord?.shift_name || 'Unassigned'}
             </div>
             <div className="dash-kpi-title">Assigned Timings</div>
             <div className="dash-kpi-footer">
-              <span>{shift?.start_time || '09:00'} - {shift?.end_time || '18:00'}</span>
+              <span>
+                {shift?.start_time && shift?.end_time
+                  ? `${shift.start_time} - ${shift.end_time}`
+                  : 'Check schedule'}
+              </span>
             </div>
           </div>
 
@@ -647,9 +659,9 @@ export default function Dashboard() {
               <span className="dash-deadline-badge dash-deadline-normal">Balance</span>
             </div>
             <div className="dash-kpi-val" style={{ color: '#ca8a04' }}>
-              18 Days
+              {totalRemainingLeaves} Days
             </div>
-            <div className="dash-kpi-title">Annual Leave</div>
+            <div className="dash-kpi-title">Paid Leave Balance</div>
             <div className="dash-kpi-footer">
               <Link to="/hrms/leave" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
                 Apply Leave →
@@ -665,9 +677,9 @@ export default function Dashboard() {
               <span className="dash-deadline-badge dash-deadline-normal">Payroll</span>
             </div>
             <div className="dash-kpi-val" style={{ color: '#16a34a', fontSize: 20 }}>
-              ₹{Number(myRecord?.basic_salary || myRecord?.monthly_salary || 35000).toLocaleString('en-IN')}
+              {monthlyPay > 0 ? `₹${monthlyPay.toLocaleString('en-IN')}` : 'Not Set'}
             </div>
-            <div className="dash-kpi-title">Monthly Pay</div>
+            <div className="dash-kpi-title">Configured Gross Pay</div>
             <div className="dash-kpi-footer">
               <Link to="/hrms/my-salary" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
                 Download Salary Slip →
@@ -1244,7 +1256,7 @@ export default function Dashboard() {
               <h3>Recent Workspace Activity</h3>
               <p>Audit trail events for {companyName}</p>
             </div>
-            <Link to="/hrms/reports" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+            <Link to="/hrms/audit-log" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
               Full Audit Log →
             </Link>
           </div>
@@ -1292,7 +1304,7 @@ export default function Dashboard() {
               <h3>HR &amp; Team Snapshot</h3>
               <p>Workforce presence and upcoming leaves</p>
             </div>
-            <Link to="/hrms/dashboard" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+            <Link to="/hrms" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
               HRMS Overview →
             </Link>
           </div>
@@ -1378,12 +1390,12 @@ export default function Dashboard() {
             </div>
           </Link>
 
-          <Link to="/hrms/dashboard" className="dash-module-card">
+          <Link to="/hrms" className="dash-module-card">
             <div className="dash-module-icon" style={{ background: '#f0fdfa', color: '#0d9488' }}>👥</div>
             <div className="dash-module-info">
               <span className="dash-module-name">HRMS &amp; Staff</span>
               <span className="dash-module-desc">Shifts, Attendance &amp; Payroll</span>
-              <span className="dash-module-count">{companyEmployees.length} staff</span>
+              <span className="dash-module-count">{kpiData.totalEmployees} staff</span>
             </div>
           </Link>
 

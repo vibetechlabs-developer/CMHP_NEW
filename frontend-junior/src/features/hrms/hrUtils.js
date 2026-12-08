@@ -1,16 +1,17 @@
 /*
  * HRMS SHARED HELPERS
  * -------------------------------------------------------------------------
- * Small pure helpers used by Payroll.jsx and HrReports.jsx.
  */
 
 export function todayStr() {
-  return new Date().toISOString().slice(0, 10)
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
 }
 
 export function currentMonth() {
   return todayStr().slice(0, 7)
 }
+
+export const currentMonthStr = currentMonth
 
 /* 'YYYY-MM' -> { from, to, days } */
 export function monthRange(month) {
@@ -30,8 +31,7 @@ export function monthDates(month) {
 
   return Array.from(
     { length: days },
-    (_, index) =>
-      `${month}-${String(index + 1).padStart(2, '0')}`
+    (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`
   )
 }
 
@@ -53,10 +53,11 @@ export function formatDate(value) {
     return '\u2014'
   }
 
-  return new Date(`${value}T00:00:00`).toLocaleDateString(
-    'en-IN',
-    { day: '2-digit', month: 'short', year: 'numeric' }
-  )
+  return new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
 }
 
 export function formatTime(iso) {
@@ -64,10 +65,40 @@ export function formatTime(iso) {
     return '\u2014'
   }
 
-  return new Date(iso).toLocaleTimeString([], {
+  return new Date(iso).toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: true,
   })
+}
+
+export function formatTime24(iso) {
+  if (!iso) {
+    return ''
+  }
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(iso))
+
+  const hh = parts.find((p) => p.type === 'hour')?.value || '09'
+  const mm = parts.find((p) => p.type === 'minute')?.value || '00'
+  return `${hh}:${mm}`
+}
+
+export function companyDisplayName(companyId, companies = []) {
+  if (!companyId) return 'Both Companies'
+  const match = companies.find((c) => Number(c.id) === Number(companyId))
+  if (match) {
+    return match.display_name || match.name || match.legal_name || match.code
+  }
+  if (Number(companyId) === 3) return 'Tej Biocare'
+  if (Number(companyId) === 2 || Number(companyId) === 1) return 'CMHP Pharma'
+  return `Company #${companyId}`
 }
 
 function csvCell(value) {
@@ -77,34 +108,21 @@ function csvCell(value) {
 
   const text = String(value)
 
-  return /[",\r\n]/.test(text)
-    ? `"${text.replace(/"/g, '""')}"`
-    : text
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
-/*
- * columns: [{ key, label, csv?: (row) => value }]
- * rows:    array of plain objects
- */
 export function downloadCsv(filename, columns, rows) {
-  const header = columns
-    .map((column) => csvCell(column.label))
-    .join(',')
+  const header = columns.map((column) => csvCell(column.label)).join(',')
 
   const lines = rows.map((row) =>
     columns
-      .map((column) =>
-        csvCell(
-          column.csv ? column.csv(row) : row[column.key]
-        )
-      )
+      .map((column) => csvCell(column.csv ? column.csv(row) : row[column.key]))
       .join(',')
   )
 
-  const blob = new Blob(
-    ['\uFEFF' + [header, ...lines].join('\r\n')],
-    { type: 'text/csv;charset=utf-8;' }
-  )
+  const blob = new Blob(['\uFEFF' + [header, ...lines].join('\r\n')], {
+    type: 'text/csv;charset=utf-8;',
+  })
 
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

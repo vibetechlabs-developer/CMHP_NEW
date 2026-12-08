@@ -92,8 +92,8 @@ export function logAudit({
   result = 'SUCCESS',
 }) {
   const actor = user || getActor() || { id: 1, username: 'admin', role: 'SUPER_ADMIN' }
-  const companyId = company || getActiveCompanyId() || 1
-  const companyName = Number(companyId) === 1 ? 'CMHP Pharma' : 'Tej Biocare'
+  const companyId = company || getActiveCompanyId() || 2
+  const companyName = Number(companyId) === 3 ? 'Tej Biocare' : 'CMHP Pharma'
 
   const now = new Date()
   const auditEntry = {
@@ -251,7 +251,7 @@ export function clearAuditRows() {
 }
 
 export function companyLabel(id) {
-  return Number(id) === 1 ? 'CMHP Pharma' : Number(id) === 2 ? 'Tej Biocare' : 'Common'
+  return Number(id) === 3 ? 'Tej Biocare' : Number(id) === 2 || Number(id) === 1 ? 'CMHP Pharma' : 'Common'
 }
 
 export { AUDIT_STORAGE_KEY }

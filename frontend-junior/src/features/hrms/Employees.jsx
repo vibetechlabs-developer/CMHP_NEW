@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
-import { companyService } from '../companies/companyService'
 import { hrService } from './hrService'
+import { companyDisplayName, todayStr } from './hrUtils'
 import { allowedCompanyIds, canManageEmployees } from './permissions'
-import { previewDocumentNumber, commitDocumentNumber } from '../../utils/documentNumbers'
 import { formatDateTimeIN, maskAadhaar, maskBankAcc, maskPAN } from '../../utils/formatters'
-import { logAudit, getEntityAuditLogs } from '../../utils/audit'
+import { logAudit } from '../../utils/audit'
 
 import PageHeader from '../../components/PageHeader'
 import '../companies/Companies.css'
@@ -68,10 +69,12 @@ const EMPTY_FORM = {
   designation: '',
   employee_id: '',
   joining_date: '',
+  exit_date: '',
   employment_type: 'FULL_TIME',
   employment_status: 'ACTIVE',
   reporting_manager: '',
   shift: '',
+  shift_effective_from: '',
   // Emergency Contact
   emergency_contact_name: '',
   emergency_contact_relation: '',
@@ -92,6 +95,7 @@ const EMPTY_FORM = {
 
 export default function Employees() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canManage = canManageEmployees(user)
@@ -130,7 +134,15 @@ export default function Employees() {
   const [viewingEmployee, setViewingEmployee] = useState(null)
   const [viewTab, setViewTab] = useState('overview') // 'overview', 'job', 'personal', 'documents', 'attendance', 'leave', 'payroll'
   const [viewHistory, setViewHistory] = useState([])
-
+  const [viewStats, setViewStats] = useState({
+    loading: false,
+    present: 0,
+    absent: 0,
+    late: 0,
+    halfDay: 0,
+    leaveDays: 0,
+    leaveBalances: [],
+  })
 
   const loadData = async () => {
     setLoading(true)
@@ -145,17 +157,18 @@ export default function Employees() {
         designationsResponse,
       ] = await Promise.all([
         hrService.getEmployees(scopedCompanies),
-        companyService.getCompanies(),
-        companyService.getDepartments(),
+        hrService.getCompanies(),
+        hrService.getDepartments(),
         hrService.getShifts(scopedCompanies),
         hrService.getDesignations(scopedCompanies),
       ])
 
-      setEmployees(employeesResponse.data || [])
-      setCompanies((companiesResponse.data || []).filter((c) => c.is_active))
-      setDepartments((departmentsResponse.data || []).filter((d) => d.is_active))
-      setShifts((shiftsResponse.data || []).filter((s) => s.is_active))
-      setDesignations((designationsResponse.data || []).filter((d) => d.is_active))
+      const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+      setEmployees(toList(employeesResponse))
+      setCompanies(toList(companiesResponse).filter((c) => c?.is_active !== false))
+      setDepartments(toList(departmentsResponse).filter((d) => d?.is_active !== false))
+      setShifts(toList(shiftsResponse).filter((s) => s?.is_active !== false))
+      setDesignations(toList(designationsResponse).filter((d) => d?.is_active !== false))
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -167,7 +180,7 @@ export default function Employees() {
   useEffect(() => {
     loadData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
   useEffect(() => {
     setPage(1)
@@ -187,15 +200,25 @@ export default function Employees() {
   )
 
 
+  const nextSuggestedEmpCode = (list) => {
+    let maxNum = 0
+    ;(list || []).forEach((e) => {
+      const m = String(e.employee_id || '').match(/^EMP-(\d+)$/i)
+      if (m) maxNum = Math.max(maxNum, Number(m[1]))
+    })
+    return `EMP-${String(maxNum + 1).padStart(4, '0')}`
+  }
+
   const openCreate = () => {
     setSelectedEmployee(null)
-    const generatedEmpId = previewDocumentNumber('EMPLOYEE')
+    const generatedEmpId = nextSuggestedEmpCode(employees)
 
     setForm({
       ...EMPTY_FORM,
-      primary_company: companyOptions[0] ? String(companyOptions[0].id) : '',
+      primary_company: String(activeCompanyId || companyOptions[0]?.id || ''),
       employee_id: generatedEmpId,
-      joining_date: new Date().toISOString().slice(0, 10),
+      joining_date: todayStr(),
+      shift_effective_from: todayStr(),
     })
 
     setModalTab('personal')
@@ -223,10 +246,12 @@ export default function Employees() {
       designation: employee.designation || '',
       employee_id: employee.employee_id || '',
       joining_date: employee.joining_date || '',
+      exit_date: employee.exit_date || '',
       employment_type: employee.employment_type || 'FULL_TIME',
-      employment_status: employee.employment_status || 'ACTIVE',
+      employment_status: String(employee.employment_status || 'ACTIVE').toUpperCase(),
       reporting_manager: employee.reporting_manager ? String(employee.reporting_manager) : '',
       shift: employee.shift ? String(employee.shift.id || employee.shift) : '',
+      shift_effective_from: todayStr(),
       emergency_contact_name: employee.emergency_contact_name || '',
       emergency_contact_relation: employee.emergency_contact_relation || '',
       emergency_contact_phone: employee.emergency_contact_phone || '',
@@ -248,11 +273,58 @@ export default function Employees() {
   }
 
 
-  const openView = (employee) => {
+  const openView = async (employee) => {
     setViewingEmployee(employee)
     setViewTab('overview')
-    const history = getEntityAuditLogs('Employee', employee.employee_id || employee.id)
-    setViewHistory(history)
+    setViewHistory([])
+    setViewStats({
+      loading: true,
+      present: 0,
+      absent: 0,
+      late: 0,
+      halfDay: 0,
+      leaveDays: 0,
+      leaveBalances: [],
+    })
+
+    try {
+      const today = todayStr()
+      const monthStart = `${today.slice(0, 7)}-01`
+      const [attRes, balRes, auditRes] = await Promise.all([
+        hrService.getAttendanceRange(monthStart, today),
+        hrService.getLeaveBalances(employee.id, Number(today.slice(0, 4))),
+        hrService.getAuditLogs().catch(() => ({ data: [] })),
+      ])
+      const allAtt = Array.isArray(attRes?.data) ? attRes.data : Array.isArray(attRes) ? attRes : []
+      const empAtt = allAtt.filter((r) => Number(r.user || r.user_id) === Number(employee.id))
+      const present = empAtt.filter((r) => ['PRESENT', 'LATE', 'WFH', 'EARLY_EXIT'].includes(r.status)).length
+      const absent = empAtt.filter((r) => ['ABSENT', 'MISSING_PUNCH'].includes(r.status)).length
+      const late = empAtt.filter((r) => r.status === 'LATE' || r.is_late).length
+      const halfDay = empAtt.filter((r) => r.status === 'HALF_DAY').length
+      const leaveDays = empAtt.filter((r) => r.status === 'LEAVE').length
+
+      const balRaw = balRes?.data?.balances ?? balRes?.data ?? balRes
+      const balData = Array.isArray(balRaw) ? balRaw : []
+      const logsRaw = Array.isArray(auditRes?.data) ? auditRes.data : []
+      setViewHistory(
+        logsRaw.filter(
+          (l) =>
+            String(l.entity_id) === String(employee.id) &&
+            String(l.entity_type || '').toLowerCase().includes('employee')
+        )
+      )
+      setViewStats({
+        loading: false,
+        present,
+        absent,
+        late,
+        halfDay,
+        leaveDays,
+        leaveBalances: balData,
+      })
+    } catch {
+      setViewStats((prev) => ({ ...prev, loading: false }))
+    }
   }
 
 
@@ -320,10 +392,8 @@ export default function Employees() {
     setError('')
 
     try {
-      let finalEmpId = form.employee_id.trim()
-      if (!selectedEmployee) {
-        finalEmpId = commitDocumentNumber('EMPLOYEE')
-      }
+      const generatedId = nextSuggestedEmpCode(employees)
+      const finalEmpId = form.employee_id.trim() || (!selectedEmployee ? generatedId : '')
 
       const statusHistoryEntry = {
         status: form.employment_status,
@@ -355,11 +425,13 @@ export default function Employees() {
         designation: form.designation.trim(),
         employee_id: finalEmpId,
         joining_date: form.joining_date || null,
+        exit_date: form.exit_date || null,
         employment_type: form.employment_type,
-        employment_status: form.employment_status,
+        employment_status: String(form.employment_status || 'active').toLowerCase(),
         status_history: nextStatusHistory,
         reporting_manager: form.reporting_manager ? Number(form.reporting_manager) : null,
         shift: form.shift ? Number(form.shift) : null,
+        shift_effective_from: form.shift_effective_from || todayStr(),
         emergency_contact_name: form.emergency_contact_name.trim(),
         emergency_contact_relation: form.emergency_contact_relation.trim(),
         emergency_contact_phone: form.emergency_contact_phone.trim(),
@@ -517,7 +589,7 @@ export default function Employees() {
       .filter((emp) => {
         if (statusFilter === 'ACTIVE') return emp.is_active
         if (statusFilter === 'INACTIVE') return !emp.is_active
-        if (statusFilter !== 'ALL') return emp.employment_status === statusFilter
+        if (statusFilter !== 'ALL') return String(emp.employment_status || '').toUpperCase() === statusFilter
         return true
       })
       .filter((emp) => {
@@ -553,7 +625,7 @@ export default function Employees() {
     const active = employees.filter((e) => e.is_active).length
     const depts = new Set(employees.map((e) => e.department?.name || e.department).filter(Boolean)).size
     const probationOrContract = employees.filter(
-      (e) => e.employment_status === 'PROBATION' || e.employment_type === 'CONTRACT' || e.employment_type === 'PROBATION'
+      (e) => String(e.employment_status || '').toUpperCase() === 'PROBATION' || e.employment_type === 'CONTRACT' || e.employment_type === 'PROBATION'
     ).length
     return { total, active, depts, probationOrContract }
   }, [employees])
@@ -811,11 +883,12 @@ export default function Employees() {
               </thead>
               <tbody>
                 {paginatedEmployees.map((employee) => {
+                  const empStatusUpper = String(employee.employment_status || '').toUpperCase()
                   const statusClass = !employee.is_active
                     ? 'inactive'
-                    : employee.employment_status === 'PROBATION'
+                    : empStatusUpper === 'PROBATION'
                     ? 'probation'
-                    : employee.employment_status === 'NOTICE_PERIOD'
+                    : empStatusUpper === 'NOTICE_PERIOD'
                     ? 'pending'
                     : 'active'
 
@@ -848,14 +921,14 @@ export default function Employees() {
                           {employee.designation || '—'}
                         </div>
                         <div style={{ fontSize: 11, color: '#64748b' }}>
-                          {employee.department?.name || 'General'}
+                          {employee.department?.name || employee.department || 'General'}
                         </div>
                       </td>
 
                       <td>
-                        {employee.shift?.name ? (
+                        {(employee.shift_details?.name || employee.shift_name || employee.shift?.name) ? (
                           <span className="hr-badge neutral" style={{ fontSize: 11 }}>
-                            ⏰ {employee.shift.name}
+                            ⏰ {employee.shift_details?.name || employee.shift_name || employee.shift?.name}
                           </span>
                         ) : (
                           <span style={{ color: '#94a3b8', fontSize: 12 }}>Unassigned</span>
@@ -863,9 +936,9 @@ export default function Employees() {
                       </td>
 
                       <td>
-                        {employee.company ? (
+                        {employee.company || employee.primary_company ? (
                           <span className="company-code" style={{ fontSize: 11 }}>
-                            {employee.company.code}
+                            {employee.company?.code || companyDisplayName(employee.primary_company)}
                           </span>
                         ) : (
                           '—'
@@ -874,7 +947,7 @@ export default function Employees() {
 
                       <td>
                         <span className={`hr-badge ${statusClass}`}>
-                          {employee.employment_status || (employee.is_active ? 'Active' : 'Inactive')}
+                          {!employee.is_active ? 'INACTIVE' : (employee.employment_status || 'ACTIVE').toUpperCase()}
                         </span>
                       </td>
 
@@ -972,11 +1045,12 @@ export default function Employees() {
             ) : (
               <div className="hr-grid-cards">
                 {paginatedEmployees.map((employee) => {
+                  const empStatusUpper = String(employee.employment_status || '').toUpperCase()
                   const statusClass = !employee.is_active
                     ? 'inactive'
-                    : employee.employment_status === 'PROBATION'
+                    : empStatusUpper === 'PROBATION'
                     ? 'probation'
-                    : employee.employment_status === 'NOTICE_PERIOD'
+                    : empStatusUpper === 'NOTICE_PERIOD'
                     ? 'pending'
                     : 'active'
 
@@ -991,11 +1065,11 @@ export default function Employees() {
                             {employee.display_name}
                           </div>
                           <div className="hr-emp-card-meta">
-                            {employee.employee_id} &middot; {employee.company?.code || '—'}
+                            {employee.employee_id} &middot; {employee.company?.code || companyDisplayName(employee.primary_company) || '—'}
                           </div>
                         </div>
                         <span className={`hr-badge ${statusClass}`}>
-                          {employee.employment_status || (employee.is_active ? 'Active' : 'Inactive')}
+                          {!employee.is_active ? 'INACTIVE' : (employee.employment_status || 'ACTIVE').toUpperCase()}
                         </span>
                       </div>
 
@@ -1006,11 +1080,11 @@ export default function Employees() {
                         </div>
                         <div className="hr-emp-card-row">
                           <span className="hr-emp-card-label">Department:</span>
-                          <span>{employee.department?.name || 'General'}</span>
+                          <span>{employee.department?.name || employee.department || 'General'}</span>
                         </div>
                         <div className="hr-emp-card-row">
-                          <span className="hr-emp-card-label">Type:</span>
-                          <span>{employee.employment_type || 'Full Time'}</span>
+                          <span className="hr-emp-card-label">Shift:</span>
+                          <span>{employee.shift_details?.name || employee.shift_name || employee.shift?.name || 'Unassigned'}</span>
                         </div>
                         <div className="hr-emp-card-row">
                           <span className="hr-emp-card-label">Joined:</span>
@@ -1039,6 +1113,13 @@ export default function Employees() {
                           onClick={() => changeStatus(employee)}
                         >
                           {employee.is_active ? 'Deactivate' : 'Reactivate'}
+                        </button>
+                        <button
+                          type="button"
+                          className="table-delete"
+                          onClick={() => removeEmployee(employee)}
+                        >
+                          Archive
                         </button>
                       </div>
                     </div>
@@ -1455,6 +1536,28 @@ export default function Employees() {
                       </select>
                     </div>
 
+                    <div className="field">
+                      <label className="field-label">Shift Effective From</label>
+                      <input
+                        className="field-input"
+                        type="date"
+                        name="shift_effective_from"
+                        value={form.shift_effective_from}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    <div className="field">
+                      <label className="field-label">Exit / Relieving Date (if exited)</label>
+                      <input
+                        className="field-input"
+                        type="date"
+                        name="exit_date"
+                        value={form.exit_date}
+                        onChange={handleChange}
+                      />
+                    </div>
+
                     <Input
                       label="Monthly Gross Salary (₹)"
                       name="monthly_salary"
@@ -1846,32 +1949,48 @@ export default function Employees() {
             {/* TAB 5: ATTENDANCE */}
             {viewTab === 'attendance' && (
               <div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 16 }}>
-                  <div style={{ padding: '12px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#166534', fontWeight: 700 }}>PRESENT DAYS</div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: '#15803d', marginTop: 4 }}>22</div>
+                {viewStats.loading ? (
+                  <p className="muted">Loading current month attendance...</p>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 16 }}>
+                    <div style={{ padding: '12px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8 }}>
+                      <div style={{ fontSize: 11, color: '#166534', fontWeight: 700 }}>PRESENT DAYS</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#15803d', marginTop: 4 }}>{viewStats.present}</div>
+                    </div>
+                    <div style={{ padding: '12px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8 }}>
+                      <div style={{ fontSize: 11, color: '#991b1b', fontWeight: 700 }}>ABSENT / MP</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#b91c1c', marginTop: 4 }}>{viewStats.absent}</div>
+                    </div>
+                    <div style={{ padding: '12px 14px', background: '#fefce8', border: '1px solid #fef08a', borderRadius: 8 }}>
+                      <div style={{ fontSize: 11, color: '#854d0e', fontWeight: 700 }}>LATE / HALF DAY</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#a16207', marginTop: 4 }}>{viewStats.late} / {viewStats.halfDay}</div>
+                    </div>
+                    <div style={{ padding: '12px 14px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8 }}>
+                      <div style={{ fontSize: 11, color: '#1e40af', fontWeight: 700 }}>ON LEAVE</div>
+                      <div style={{ fontSize: 20, fontWeight: 800, color: '#1d4ed8', marginTop: 4 }}>{viewStats.leaveDays}</div>
+                    </div>
                   </div>
-                  <div style={{ padding: '12px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#991b1b', fontWeight: 700 }}>ABSENT DAYS</div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: '#b91c1c', marginTop: 4 }}>1</div>
-                  </div>
-                  <div style={{ padding: '12px 14px', background: '#fefce8', border: '1px solid #fef08a', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#854d0e', fontWeight: 700 }}>LATE PUNCHES</div>
-                    <div style={{ fontSize: 20, fontWeight: 800, color: '#a16207', marginTop: 4 }}>2</div>
-                  </div>
-                </div>
+                )}
                 <div className="hr-emp-card-rows">
                   <div className="hr-emp-card-row">
                     <span className="hr-emp-card-label">Assigned Shift:</span>
-                    <strong>{viewingEmployee.shift?.name || 'General Shift (09:00 - 18:00)'}</strong>
+                    <strong>
+                      {(viewingEmployee.shift_details?.name || viewingEmployee.shift_name || viewingEmployee.shift?.name)
+                        ? `${viewingEmployee.shift_details?.name || viewingEmployee.shift_name || viewingEmployee.shift?.name}${(viewingEmployee.shift_details?.start_time || viewingEmployee.shift?.start_time) ? ` (${viewingEmployee.shift_details?.start_time || viewingEmployee.shift?.start_time} - ${viewingEmployee.shift_details?.end_time || viewingEmployee.shift?.end_time})` : ''}`
+                        : 'Unassigned'}
+                    </strong>
                   </div>
                   <div className="hr-emp-card-row">
                     <span className="hr-emp-card-label">Grace Period:</span>
-                    <span>15 Minutes</span>
+                    <span>
+                      {(viewingEmployee.shift_details?.grace_minutes ?? viewingEmployee.shift?.grace_minutes) != null
+                        ? `${viewingEmployee.shift_details?.grace_minutes ?? viewingEmployee.shift?.grace_minutes} Minutes`
+                        : '—'}
+                    </span>
                   </div>
                   <div className="hr-emp-card-row">
-                    <span className="hr-emp-card-label">Biometric ID:</span>
-                    <span className="company-code">{viewingEmployee.employee_id}</span>
+                    <span className="hr-emp-card-label">Employee Code:</span>
+                    <span className="company-code">{viewingEmployee.employee_id || '—'}</span>
                   </div>
                 </div>
               </div>
@@ -1880,23 +1999,35 @@ export default function Employees() {
             {/* TAB 6: LEAVE */}
             {viewTab === 'leave' && (
               <div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 16 }}>
-                  <div style={{ padding: '12px 14px', background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#1e40af', fontWeight: 700 }}>CASUAL LEAVE</div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: '#1d4ed8', marginTop: 4 }}>8 / 12</div>
-                    <div style={{ fontSize: 11, color: '#60a5fa' }}>4 used</div>
+                {viewStats.loading ? (
+                  <p className="muted">Loading leave balances...</p>
+                ) : viewStats.leaveBalances.length === 0 ? (
+                  <p className="muted">No leave types configured for this employee&apos;s company yet.</p>
+                ) : (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 12, marginBottom: 16 }}>
+                    {viewStats.leaveBalances.map((b) => (
+                      <div
+                        key={b.leave_type_id || b.leave_type || b.id}
+                        style={{
+                          padding: '12px 14px',
+                          background: b.is_paid ? '#eff6ff' : '#fff7ed',
+                          border: `1px solid ${b.is_paid ? '#bfdbfe' : '#fed7aa'}`,
+                          borderRadius: 8,
+                        }}
+                      >
+                        <div style={{ fontSize: 11, color: '#1e3a8a', fontWeight: 700, textTransform: 'uppercase' }}>
+                          {b.leave_type_name || b.name}
+                        </div>
+                        <div style={{ fontSize: 18, fontWeight: 800, color: '#0f172a', marginTop: 4 }}>
+                          {b.remaining} / {b.total_credited ?? b.entitled}
+                        </div>
+                        <div style={{ fontSize: 11, color: '#64748b' }}>
+                          {b.used} used {b.pending ? `· ${b.pending} pending` : ''}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div style={{ padding: '12px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#166534', fontWeight: 700 }}>SICK LEAVE</div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: '#15803d', marginTop: 4 }}>10 / 10</div>
-                    <div style={{ fontSize: 11, color: '#4ade80' }}>0 used</div>
-                  </div>
-                  <div style={{ padding: '12px 14px', background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 8 }}>
-                    <div style={{ fontSize: 11, color: '#6b21a8', fontWeight: 700 }}>EARNED LEAVE</div>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: '#7e22ce', marginTop: 4 }}>14 / 15</div>
-                    <div style={{ fontSize: 11, color: '#c084fc' }}>1 used</div>
-                  </div>
-                </div>
+                )}
               </div>
             )}
 

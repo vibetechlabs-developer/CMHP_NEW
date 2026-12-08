@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
@@ -6,12 +7,13 @@ import Button from '../../components/Button'
 import Input from '../../components/Input'
 import PageHeader from '../../components/PageHeader'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import Modal from '../inventory/components/Modal'
 import { recordAudit } from '../../utils/audit'
 
-import { companyService } from '../companies/companyService'
 import { hrService } from './hrService'
+import { companyDisplayName, todayStr } from './hrUtils'
 import { allowedCompanyIds, canManageMasters } from './permissions'
 
 import '../companies/Companies.css'
@@ -24,6 +26,8 @@ const EMPTY_FORM = {
   break_minutes: 60,
   grace_minutes: 10,
   half_day_hours: 4.5,
+  full_day_hours: 8.0,
+  overtime_after_hours: 9.0,
   is_overnight: false,
   weekly_off: 'Sunday',
   company: '',
@@ -52,6 +56,7 @@ function formatTime12(time24) {
 
 export default function Shifts() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canManage = canManageMasters(user)
@@ -74,6 +79,14 @@ export default function Shifts() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
 
+  // Bulk Shift Assignment Modal
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkShiftId, setBulkShiftId] = useState('')
+  const [bulkEffectiveDate, setBulkEffectiveDate] = useState(todayStr())
+  const [bulkUserIds, setBulkUserIds] = useState([])
+  const [bulkNotes, setBulkNotes] = useState('')
+  const [bulkSaving, setBulkSaving] = useState(false)
+
   const load = async () => {
     setLoading(true)
     setError('')
@@ -81,13 +94,14 @@ export default function Shifts() {
     try {
       const [shiftsResponse, companiesResponse, employeesResponse] = await Promise.all([
         hrService.getShifts(scopedCompanies),
-        companyService.getCompanies(),
+        hrService.getCompanies(),
         hrService.getEmployees(scopedCompanies),
       ])
 
-      setShifts(Array.isArray(shiftsResponse?.data) ? shiftsResponse.data : Array.isArray(shiftsResponse) ? shiftsResponse : [])
-      setCompanies((Array.isArray(companiesResponse?.data) ? companiesResponse.data : Array.isArray(companiesResponse) ? companiesResponse : []).filter((c) => c?.is_active))
-      setEmployees(Array.isArray(employeesResponse?.data) ? employeesResponse.data : Array.isArray(employeesResponse) ? employeesResponse : [])
+      const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+      setShifts(toList(shiftsResponse))
+      setCompanies(toList(companiesResponse).filter((c) => c?.is_active !== false))
+      setEmployees(toList(employeesResponse))
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -98,7 +112,7 @@ export default function Shifts() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
   useEffect(() => {
     setPage(1)
@@ -106,7 +120,7 @@ export default function Shifts() {
 
   const companyName = (id) => {
     if (!id) return 'Both companies'
-    return companies.find((c) => Number(c.id) === Number(id))?.name || '—'
+    return companies.find((c) => Number(c.id) === Number(id))?.name || companyDisplayName(id) || '—'
   }
 
   const assignedCount = (shiftId) => {
@@ -172,9 +186,56 @@ export default function Shifts() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm(EMPTY_FORM)
+    setForm({
+      ...EMPTY_FORM,
+      company: activeCompanyId ? String(activeCompanyId) : (companies[0] ? String(companies[0].id) : ''),
+    })
     setError('')
     setModalOpen(true)
+  }
+
+  const openBulkModal = () => {
+    const activeShifts = shifts.filter((s) => s.is_active !== false)
+    setBulkShiftId(activeShifts[0] ? String(activeShifts[0].id) : '')
+    setBulkEffectiveDate(todayStr())
+    setBulkUserIds([])
+    setBulkNotes('')
+    setError('')
+    setBulkOpen(true)
+  }
+
+  const submitBulkAssign = async (e) => {
+    e.preventDefault()
+    if (!bulkShiftId) {
+      setError('Please select a shift to assign.')
+      return
+    }
+    if (!bulkEffectiveDate) {
+      setError('Effective date is required.')
+      return
+    }
+    if (bulkUserIds.length === 0) {
+      setError('Please select at least one employee.')
+      return
+    }
+
+    setBulkSaving(true)
+    setError('')
+    try {
+      await hrService.bulkAssignShift({
+        shift_id: Number(bulkShiftId),
+        user_ids: bulkUserIds.map(Number),
+        effective_from: bulkEffectiveDate,
+        notes: bulkNotes.trim(),
+      })
+      setSuccessMessage(`Assigned shift to ${bulkUserIds.length} employee(s) effective ${bulkEffectiveDate}.`)
+      setBulkOpen(false)
+      await load()
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setBulkSaving(false)
+    }
   }
 
   const openEdit = (shift) => {
@@ -186,6 +247,8 @@ export default function Shifts() {
       break_minutes: shift.break_minutes ?? 60,
       grace_minutes: shift.grace_minutes ?? 10,
       half_day_hours: shift.half_day_hours ?? 4.5,
+      full_day_hours: shift.full_day_hours ?? 8.0,
+      overtime_after_hours: shift.overtime_after_hours ?? 9.0,
       is_overnight: Boolean(shift.is_overnight),
       weekly_off: shift.weekly_off || 'Sunday',
       company: shift.company ? String(shift.company) : '',
@@ -228,6 +291,8 @@ export default function Shifts() {
         break_minutes: Number(form.break_minutes) || 0,
         grace_minutes: Number(form.grace_minutes) || 0,
         half_day_hours: Number(form.half_day_hours) || 4.5,
+        full_day_hours: Number(form.full_day_hours) || 8.0,
+        overtime_after_hours: Number(form.overtime_after_hours) || 9.0,
         is_overnight: Boolean(form.is_overnight),
         weekly_off: form.weekly_off.trim() || 'Sunday',
         company: form.company ? Number(form.company) : null,
@@ -475,6 +540,10 @@ export default function Shifts() {
         primaryAction={{
           label: '+ Add Shift',
           onClick: openCreate,
+        }}
+        secondaryAction={{
+          label: '👥 Bulk Assign Shift',
+          onClick: openBulkModal,
         }}
       />
 
@@ -1134,6 +1203,30 @@ export default function Shifts() {
                     />
                   </div>
 
+                  <div>
+                    <Input
+                      label="Full-Day Minimum (hours)"
+                      name="full_day_hours"
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      value={form.full_day_hours}
+                      onChange={handleChange}
+                    />
+                  </div>
+
+                  <div>
+                    <Input
+                      label="Overtime Starts After (hours)"
+                      name="overtime_after_hours"
+                      type="number"
+                      min="1"
+                      step="0.5"
+                      value={form.overtime_after_hours}
+                      onChange={handleChange}
+                    />
+                  </div>
+
                   <div className="field">
                     <label className="field-label">Company Allocation</label>
                     <select
@@ -1151,6 +1244,119 @@ export default function Shifts() {
                     </select>
                   </div>
                 </div>
+              </div>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {/* MODAL: BULK ASSIGN SHIFT */}
+      {bulkOpen && (
+        <Modal
+          isOpen={bulkOpen}
+          maxWidth={600}
+          title="Bulk Assign Shift (Date-Effective)"
+          onClose={() => !bulkSaving && setBulkOpen(false)}
+          footer={
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', width: '100%' }}>
+              <Button variant="secondary" onClick={() => setBulkOpen(false)} disabled={bulkSaving}>
+                Cancel
+              </Button>
+              <Button loading={bulkSaving} onClick={submitBulkAssign}>
+                Assign Shift ({bulkUserIds.length})
+              </Button>
+            </div>
+          }
+        >
+          {error && (
+            <div style={{ marginBottom: 12 }}>
+              <Alert type="error">{error}</Alert>
+            </div>
+          )}
+          <form onSubmit={submitBulkAssign} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+              <div className="field">
+                <label className="field-label">Target Shift</label>
+                <select
+                  className="field-input"
+                  value={bulkShiftId}
+                  onChange={(e) => setBulkShiftId(e.target.value)}
+                  required
+                >
+                  <option value="">Select shift...</option>
+                  {shifts.filter((s) => s.is_active !== false).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.start_time} - {s.end_time})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label className="field-label">Effective From Date</label>
+                <input
+                  className="field-input"
+                  type="date"
+                  value={bulkEffectiveDate}
+                  onChange={(e) => setBulkEffectiveDate(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="field">
+              <label className="field-label">Reason / Rotation Note</label>
+              <input
+                className="field-input"
+                type="text"
+                placeholder="e.g. Monthly shift rotation"
+                value={bulkNotes}
+                onChange={(e) => setBulkNotes(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <label className="field-label" style={{ margin: 0 }}>Select Employees ({bulkUserIds.length} selected)</label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="table-edit"
+                    onClick={() => setBulkUserIds(employees.filter((e) => e.is_active !== false).map((e) => e.id))}
+                  >
+                    Select All Active
+                  </button>
+                  <button
+                    type="button"
+                    className="table-edit"
+                    onClick={() => setBulkUserIds([])}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div style={{ maxHeight: 220, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, padding: 8, background: '#f8fafc' }}>
+                {employees.filter((e) => e.is_active !== false).map((emp) => {
+                  const checked = bulkUserIds.includes(emp.id)
+                  return (
+                    <label
+                      key={emp.id}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, cursor: 'pointer', background: checked ? '#eff6ff' : 'transparent' }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          if (e.target.checked) setBulkUserIds((prev) => [...prev, emp.id])
+                          else setBulkUserIds((prev) => prev.filter((id) => id !== emp.id))
+                        }}
+                      />
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>{emp.display_name || emp.username}</span>
+                      <span style={{ fontSize: 11, color: '#64748b' }}>
+                        ({emp.employee_id || 'No Code'}) · {emp.shift?.name || 'Unassigned'}
+                      </span>
+                    </label>
+                  )
+                })}
               </div>
             </div>
           </form>

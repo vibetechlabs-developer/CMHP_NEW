@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
@@ -6,12 +7,13 @@ import Button from '../../components/Button'
 import Input from '../../components/Input'
 import PageHeader from '../../components/PageHeader'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import Modal from '../inventory/components/Modal'
 import { recordAudit } from '../../utils/audit'
 
-import { companyService } from '../companies/companyService'
 import { hrService } from './hrService'
+import { companyDisplayName } from './hrUtils'
 import { allowedCompanyIds, canManageMasters } from './permissions'
 
 import '../companies/Companies.css'
@@ -30,8 +32,15 @@ const sameText = (a, b) =>
   String(a || '').trim().toLowerCase() ===
   String(b || '').trim().toLowerCase()
 
+const parseLevelRank = (val) => {
+  if (val === null || val === undefined || val === '') return 9999
+  const match = String(val).match(/\d+/)
+  return match ? Number(match[0]) : 9998
+}
+
 export default function Designations() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canManage = canManageMasters(user)
@@ -80,14 +89,14 @@ export default function Designations() {
         employeesResponse,
       ] = await Promise.all([
         hrService.getDesignations(scopedCompanies),
-        companyService.getCompanies(),
-        companyService.getDepartments(),
+        hrService.getCompanies(),
+        hrService.getDepartments(),
         hrService.getEmployees(scopedCompanies),
       ])
 
       setDesignations(Array.isArray(designationsResponse?.data) ? designationsResponse.data : Array.isArray(designationsResponse) ? designationsResponse : [])
-      setCompanies((Array.isArray(companiesResponse?.data) ? companiesResponse.data : Array.isArray(companiesResponse) ? companiesResponse : []).filter((c) => c?.is_active))
-      setDepartments((Array.isArray(departmentsResponse?.data) ? departmentsResponse.data : Array.isArray(departmentsResponse) ? departmentsResponse : []).filter((d) => d?.is_active))
+      setCompanies((Array.isArray(companiesResponse?.data) ? companiesResponse.data : Array.isArray(companiesResponse) ? companiesResponse : []).filter((c) => c?.is_active !== false))
+      setDepartments((Array.isArray(departmentsResponse?.data) ? departmentsResponse.data : Array.isArray(departmentsResponse) ? departmentsResponse : []).filter((d) => d?.is_active !== false))
       setEmployees(Array.isArray(employeesResponse?.data) ? employeesResponse.data : Array.isArray(employeesResponse) ? employeesResponse : [])
     } catch (err) {
       setError(getErrorMessage(err))
@@ -99,7 +108,7 @@ export default function Designations() {
   useEffect(() => {
     load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
   const companyOptions = scopedCompanies.length
     ? companies.filter((c) => scopedCompanies.includes(Number(c.id)))
@@ -112,17 +121,18 @@ export default function Designations() {
 
     return (
       companies.find((c) => Number(c.id) === Number(id))?.name ||
+      companyDisplayName(id) ||
       '\u2014'
     )
   }
 
-  const departmentName = (id) => {
+  const departmentName = (id, fallback = '') => {
     if (!id) {
-      return ''
+      return fallback || ''
     }
 
     return (
-      departments.find((d) => Number(d.id) === Number(id))?.name || ''
+      departments.find((d) => Number(d.id) === Number(id))?.name || fallback || ''
     )
   }
 
@@ -196,8 +206,8 @@ export default function Designations() {
       })
       .sort(
         (a, b) =>
-          (a.level ?? 9999) - (b.level ?? 9999) ||
-          a.name.localeCompare(b.name)
+          parseLevelRank(a.level) - parseLevelRank(b.level) ||
+          String(a.name || '').localeCompare(String(b.name || ''))
       )
   }, [designations, companyFilter, departmentFilter, statusFilter, query, departments])
 
@@ -279,8 +289,9 @@ export default function Designations() {
       return
     }
 
-    if (form.level && (!Number.isInteger(Number(form.level)) || Number(form.level) < 1)) {
-      setError('Hierarchy level must be a whole number of 1 or more.')
+    const cleanLevel = String(form.level || '').trim()
+    if (cleanLevel && !/^[A-Za-z0-9_-]{1,20}$/.test(cleanLevel)) {
+      setError('Hierarchy level must be a number or short grade code (e.g. 1, M4, L2).')
       return
     }
 
@@ -297,7 +308,7 @@ export default function Designations() {
         name,
         code: form.code.trim().toUpperCase(),
         department: form.department ? Number(form.department) : null,
-        level: form.level ? Number(form.level) : null,
+        level: cleanLevel,
         company: form.company ? Number(form.company) : null,
         description: form.description.trim(),
       }
@@ -777,7 +788,7 @@ export default function Designations() {
                       </td>
 
                       <td>
-                        {departmentName(designation.department) ? (
+                        {departmentName(designation.department, designation.department_name) ? (
                           <span
                             style={{
                               background: '#f0f9ff',
@@ -789,7 +800,7 @@ export default function Designations() {
                               border: '1px solid #bae6fd',
                             }}
                           >
-                            {departmentName(designation.department)}
+                            {departmentName(designation.department, designation.department_name)}
                           </span>
                         ) : (
                           <span style={{ color: '#94a3b8', fontSize: 12 }}>
@@ -799,7 +810,7 @@ export default function Designations() {
                       </td>
 
                       <td>
-                        {designation.level !== null && designation.level !== undefined ? (
+                        {designation.level !== null && designation.level !== undefined && designation.level !== '' ? (
                           <span
                             style={{
                               background: '#faf5ff',
@@ -811,7 +822,7 @@ export default function Designations() {
                               border: '1px solid #e9d5ff',
                             }}
                           >
-                            Level {designation.level}
+                            {/^\d+$/.test(String(designation.level)) ? `Level ${designation.level}` : designation.level}
                           </span>
                         ) : (
                           <span style={{ color: '#94a3b8' }}>&mdash;</span>
@@ -1072,12 +1083,10 @@ export default function Designations() {
 
                   <div>
                     <Input
-                      label="Hierarchy Level (1 = Executive / Top)"
+                      label="Hierarchy Level / Grade (1 = Executive, or M4 / L2)"
                       name="level"
-                      type="number"
-                      min="1"
-                      step="1"
-                      placeholder="e.g. 1, 2, 3..."
+                      type="text"
+                      placeholder="e.g. 1, 2, M4, L2..."
                       value={form.level}
                       onChange={handleChange}
                     />

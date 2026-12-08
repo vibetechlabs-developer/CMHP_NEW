@@ -4,6 +4,8 @@ import {
   useState,
 } from 'react'
 
+import { useSelector } from 'react-redux'
+
 import useAuth
   from '../../hooks/useAuth'
 
@@ -23,6 +25,8 @@ import {
   getErrorMessage,
 } from '../../utils/errors'
 
+import { selectActiveCompanyId } from '../../utils/companySelectors'
+
 import {
   recordAudit,
 } from '../../utils/audit'
@@ -36,10 +40,6 @@ import {
 
 import Modal
   from '../inventory/components/Modal'
-
-import {
-  companyService,
-} from '../companies/companyService'
 
 import {
   hrService,
@@ -80,35 +80,10 @@ const EMPTY_FORM = {
 }
 
 
-const ADJUSTMENTS_KEY =
-  'cmhp_payroll_adjustments_v1'
-
-const PAYMENTS_KEY =
-  'cmhp_payroll_payments_v2'
-
-const STATUTORY_CONFIG_KEY =
-  'cmhp_payroll_statutory_config_v1'
-
-const PAYROLL_RUNS_KEY =
-  'cmhp_payroll_runs_v2'
-
-const DEFAULT_STATUTORY = {
-  pfEnabled: true,
-  pfEmployeeRate: 12,
-  pfEmployerRate: 12,
-  pfWageCap: 15000,
-  esiEnabled: true,
-  esiEmployeeRate: 0.75,
-  esiGrossLimit: 21000,
-  ptEnabled: true,
-  ptSlabThreshold: 12000,
-  ptAmount: 200,
-  tdsEnabled: false,
-}
-
 const COMPANY_DISPLAY_NAMES = {
   1: 'CMHP',
-  2: 'Tej Biocare',
+  2: 'CMHP Pharma',
+  3: 'Tej Biocare',
 }
 
 
@@ -151,50 +126,6 @@ function responseData(
     response ??
     []
   )
-}
-
-
-function loadJson(
-  key,
-  fallback = {}
-) {
-
-  try {
-
-    const raw =
-      localStorage.getItem(
-        key
-      )
-
-    return raw
-      ? JSON.parse(raw)
-      : fallback
-
-  } catch {
-
-    return fallback
-
-  }
-}
-
-
-function saveJson(
-  key,
-  value
-) {
-
-  try {
-
-    localStorage.setItem(
-      key,
-      JSON.stringify(value)
-    )
-
-  } catch {
-
-    // Local persistence is non-blocking.
-
-  }
 }
 
 
@@ -299,104 +230,27 @@ function buildMergedStructures(
   structures,
   employees
 ) {
+  const empById = new Map(
+    (employees || []).map((e) => [Number(e.id), e])
+  )
 
-  const actualByUser =
-    new Map(
-      structures.map(
-        (structure) => [
-          Number(
-            structure.user
-          ),
-          structure,
-        ]
-      )
-    )
-
-  return employees
-    .filter(
-      (employee) =>
-        employee.is_active !== false
-    )
-    .map(
-      (employee) => {
-
-        const actual =
-          actualByUser.get(
-            Number(employee.id)
-          )
-
-        if (actual) {
-
-          return {
-            ...actual,
-            virtual: false,
-            employee_name:
-              actual.employee_name ||
-              employee.display_name ||
-              employee.username,
-          }
-
-        }
-
-
-        const salary =
-          employeeMonthlySalary(
-            employee
-          )
-
-        if (!(salary > 0)) {
-          return null
-        }
-
-
-        return {
-
-          id:
-            `employee-salary-${employee.id}`,
-
-          user:
-            employee.id,
-
-          company:
-            employee.primary_company,
-
-          effective_from:
-            employee.joining_date ||
-            '',
-
-          basic:
-            salary,
-
-          allowances:
-            0,
-
-          incentives:
-            0,
-
-          bonus:
-            0,
-
-          other:
-            0,
-
-          deductions:
-            0,
-
-          note:
-            'Imported from employee monthly salary',
-
-          employee_name:
-            employee.display_name ||
-            employee.username,
-
-          virtual:
-            true,
-
-        }
-
+  return (structures || [])
+    .filter((actual) => {
+      const emp = empById.get(Number(actual.user))
+      return !emp || emp.is_active !== false
+    })
+    .map((actual) => {
+      const emp = empById.get(Number(actual.user))
+      return {
+        ...actual,
+        virtual: false,
+        employee_name:
+          actual.employee_name ||
+          emp?.display_name ||
+          emp?.username ||
+          `Employee #${actual.user}`,
       }
-    )
-    .filter(Boolean)
+    })
 }
 
 
@@ -1172,23 +1026,23 @@ function downloadSalarySlip({
       </div>
       <div class="info-item">
         <label>Payment Status</label>
-        <span style="color:#16a34a;">PAID (${paidDate})</span>
+        <span style="color:${payment?.status === 'PAID' ? '#16a34a' : '#d97706'};">${payment?.status === 'PAID' ? `PAID (${paidDate})` : (payment?.status || 'UNPAID')}</span>
       </div>
       <div class="info-item">
         <label>Bank Name</label>
-        <span>${row.employee?.bank_name || 'Bank Transfer'}</span>
+        <span>${row.employee?.bank_name || row.bankName || 'Bank Transfer'}</span>
       </div>
       <div class="info-item">
         <label>Bank Account</label>
-        <span>${row.employee?.bank_account_no ? maskBankAcc(row.employee.bank_account_no) : '—'}</span>
+        <span>${(row.employee?.bank_account_number || row.employee?.bank_account_no || row.bankAccountNumber) ? maskBankAcc(row.employee?.bank_account_number || row.employee?.bank_account_no || row.bankAccountNumber) : '—'}</span>
       </div>
       <div class="info-item">
         <label>IFSC Code</label>
-        <span>${row.employee?.bank_ifsc || '—'}</span>
+        <span>${row.employee?.bank_ifsc || row.bankIfsc || '—'}</span>
       </div>
       <div class="info-item">
-        <label>Disbursement</label>
-        <span>NEFT / Direct Credit</span>
+        <label>PAN Number</label>
+        <span>${row.employee?.pan || row.employee?.pan_number || row.pan || '—'}</span>
       </div>
     </div>
 
@@ -1240,6 +1094,7 @@ function downloadSalarySlip({
             ${row.incentives > 0 ? `<tr><td>Incentives</td><td>${formatINR(row.incentives)}</td></tr>` : ''}
             ${row.bonus > 0 ? `<tr><td>Bonus</td><td>${formatINR(row.bonus)}</td></tr>` : ''}
             ${row.other > 0 ? `<tr><td>Other Allowances</td><td>${formatINR(row.other)}</td></tr>` : ''}
+            ${row.overtimePay > 0 ? `<tr><td>Overtime Pay (${row.overtimeHours || 0} hrs)</td><td>${formatINR(row.overtimePay)}</td></tr>` : ''}
             <tr class="total-row">
               <td>Gross Earnings</td>
               <td>${formatINR(row.earnings)}</td>
@@ -1269,6 +1124,7 @@ function downloadSalarySlip({
               <td>Professional Tax (PT)</td>
               <td>${formatINR(row.ptDeduction || 0)}</td>
             </tr>
+            ${row.tdsDeduction > 0 ? `<tr><td>TDS / Income Tax</td><td>${formatINR(row.tdsDeduction)}</td></tr>` : ''}
             ${row.otherDeductions > 0 ? `<tr><td>Other Deductions</td><td>${formatINR(row.otherDeductions)}</td></tr>` : ''}
             ${row.adjustment !== 0 ? `<tr><td>Adjustments (${row.adjustment > 0 ? '+' : '-'})</td><td>${formatINR(row.adjustment)}</td></tr>` : ''}
             <tr class="total-row">
@@ -1373,19 +1229,19 @@ function PayslipDrawer({ row, month, companies, onClose, onDownload, onMarkPaid 
               </div>
               <div className="hr-detail-field">
                 <span className="hr-detail-label">PAN Number</span>
-                <span className="hr-detail-val">{employee.pan_number || '—'}</span>
+                <span className="hr-detail-val">{employee.pan || employee.pan_number || row.pan || '—'}</span>
               </div>
               <div className="hr-detail-field">
                 <span className="hr-detail-label">Bank Name</span>
-                <span className="hr-detail-val">{employee.bank_name || 'Bank Transfer'}</span>
+                <span className="hr-detail-val">{employee.bank_name || row.bankName || 'Bank Transfer'}</span>
               </div>
               <div className="hr-detail-field">
                 <span className="hr-detail-label">Bank Account</span>
-                <span className="hr-detail-val">{maskBankAcc(employee.bank_account_no || employee.bank_account_number) || '—'}</span>
+                <span className="hr-detail-val">{maskBankAcc(employee.bank_account_number || employee.bank_account_no || row.bankAccountNumber) || '—'}</span>
               </div>
               <div className="hr-detail-field">
                 <span className="hr-detail-label">IFSC Code</span>
-                <span className="hr-detail-val">{employee.bank_ifsc || '—'}</span>
+                <span className="hr-detail-val">{employee.bank_ifsc || row.bankIfsc || '—'}</span>
               </div>
               <div className="hr-detail-field">
                 <span className="hr-detail-label">Payment Mode</span>
@@ -1449,6 +1305,12 @@ function PayslipDrawer({ row, month, companies, onClose, onDownload, onMarkPaid 
                     <span style={{ fontWeight: 600 }}>{formatINR(row.other)}</span>
                   </div>
                 )}
+                {row.overtimePay > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#334155' }}>Overtime Pay ({row.overtimeHours || 0}h)</span>
+                    <span style={{ fontWeight: 600 }}>{formatINR(row.overtimePay)}</span>
+                  </div>
+                )}
                 <div style={{ borderTop: '1px dashed #86efac', paddingTop: 8, marginTop: 4, display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: '#15803d' }}>
                   <span>Total Gross</span>
                   <span>{formatINR(row.earnings)}</span>
@@ -1464,17 +1326,23 @@ function PayslipDrawer({ row, month, companies, onClose, onDownload, onMarkPaid 
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: '#334155' }}>EPF (Employee 12%)</span>
+                  <span style={{ color: '#334155' }}>EPF (Employee)</span>
                   <span style={{ fontWeight: 600 }}>{formatINR(row.pfDeduction || 0)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: '#334155' }}>ESIC (Employee 0.75%)</span>
+                  <span style={{ color: '#334155' }}>ESIC (Employee)</span>
                   <span style={{ fontWeight: 600 }}>{formatINR(row.esiDeduction || 0)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: '#334155' }}>Professional Tax (PT)</span>
                   <span style={{ fontWeight: 600 }}>{formatINR(row.ptDeduction || 0)}</span>
                 </div>
+                {row.tdsDeduction > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#334155' }}>TDS</span>
+                    <span style={{ fontWeight: 600 }}>{formatINR(row.tdsDeduction)}</span>
+                  </div>
+                )}
                 {row.otherDeductions > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ color: '#334155' }}>Other Deductions</span>
@@ -1531,467 +1399,123 @@ function PayslipDrawer({ row, month, companies, onClose, onDownload, onMarkPaid 
 }
 
 
-export default function Payroll() {
+export default function Payroll({ initialTab = 'structures' }) {
+  const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
-  const {
-    user,
-  } = useAuth()
+  const scopedCompanies = allowedCompanyIds(user)
+  const canManage = canManagePayroll(user)
 
+  const [tab, setTab] = useState(initialTab || 'structures')
+  useEffect(() => {
+    if (initialTab) setTab(initialTab)
+  }, [initialTab])
 
-  const scopedCompanies =
-    allowedCompanyIds(
-      user
-    )
+  const [structures, setStructures] = useState([])
+  const [employees, setEmployees] = useState([])
+  const [companies, setCompanies] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [successMsg, setSuccessMsg] = useState('')
+  const [companyFilter, setCompanyFilter] = useState('ALL')
 
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [form, setForm] = useState(EMPTY_FORM)
+  const [saving, setSaving] = useState(false)
 
-  const canManage =
-    canManagePayroll(
-      user
-    )
+  const [month, setMonth] = useState(currentMonth())
+  const [searchQuery, setSearchQuery] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('ALL')
+  const [selectedSlipRow, setSelectedSlipRow] = useState(null)
+  const [unmarkedPaid, setUnmarkedPaid] = useState(false)
 
-
-  const [
-    tab,
-    setTab,
-  ] = useState(
-    'structures'
-  )
-
-
-  const [
-    structures,
-    setStructures,
-  ] = useState([])
-
-
-  const [
-    employees,
-    setEmployees,
-  ] = useState([])
-
-
-  const [
-    companies,
-    setCompanies,
-  ] = useState([])
-
-
-  const [
-    loading,
-    setLoading,
-  ] = useState(true)
-
-
-  const [
-    error,
-    setError,
-  ] = useState('')
-
-
-  const [
-    companyFilter,
-    setCompanyFilter,
-  ] = useState(
-    'ALL'
-  )
-
-
-  const [
-    modalOpen,
-    setModalOpen,
-  ] = useState(false)
-
-
-  const [
-    editing,
-    setEditing,
-  ] = useState(null)
-
-
-  const [
-    form,
-    setForm,
-  ] = useState(
-    EMPTY_FORM
-  )
-
-
-  const [
-    saving,
-    setSaving,
-  ] = useState(false)
-
-
-  const [
-    month,
-    setMonth,
-  ] = useState(
-    currentMonth()
-  )
-
-
-  const [
-    searchQuery,
-    setSearchQuery,
-  ] = useState('')
-
-  const [
-    departmentFilter,
-    setDepartmentFilter,
-  ] = useState('ALL')
-
-  const [
-    selectedSlipRow,
-    setSelectedSlipRow,
-  ] = useState(null)
-
-
-  const [
-    unmarkedPaid,
-    setUnmarkedPaid,
-  ] = useState(false)
-
-
-  const [
-    adjustments,
-    setAdjustments,
-  ] = useState(
-    () =>
-      loadJson(
-        ADJUSTMENTS_KEY,
-        {}
-      )
-  )
-
-
-  const [
-    payments,
-    setPayments,
-  ] = useState(
-    () =>
-      loadJson(
-        PAYMENTS_KEY,
-        {}
-      )
-  )
-
-
-  const [
-    payrollData,
-    setPayrollData,
-  ] = useState({
-
-    attendance: [],
-
-    holidays: [],
-
-    leaves: [],
-
-    leaveTypes: [],
-
+  // Live backend adjustments draft buffer + preview + runs + statutory settings
+  const [adjustments, setAdjustments] = useState({})
+  const [previewState, setPreviewState] = useState({
+    run: null,
+    records: [],
+    settings: null,
   })
+  const [payrollRuns, setPayrollRuns] = useState([])
+  const [settingsForm, setSettingsForm] = useState(null)
+  const [savingSettings, setSavingSettings] = useState(false)
 
+  const [payrollLoading, setPayrollLoading] = useState(false)
+  const [payrollError, setPayrollError] = useState('')
 
-  const [
-    payrollLoading,
-    setPayrollLoading,
-  ] = useState(false)
+  const load = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [structuresResponse, employeesResponse, companiesResponse, runsResponse, settingsResponse] =
+        await Promise.all([
+          hrService.getSalaryStructures(scopedCompanies),
+          hrService.getEmployees(scopedCompanies),
+          hrService.getCompanies(),
+          hrService.getPayrollRuns().catch(() => ({ data: [] })),
+          hrService.getSettings().catch(() => ({ data: null })),
+        ])
 
-
-  const [
-    payrollError,
-    setPayrollError,
-  ] = useState('')
-
-  const [
-    statutoryConfig,
-  ] = useState(() =>
-    loadJson(STATUTORY_CONFIG_KEY, DEFAULT_STATUTORY)
-  )
-
-  const [
-    payrollRuns,
-    setPayrollRuns,
-  ] = useState(() =>
-    loadJson(PAYROLL_RUNS_KEY, [])
-  )
-
-
-  const load =
-    async () => {
-
-      setLoading(true)
-
-      setError('')
-
-
-      try {
-
-        const [
-          structuresResponse,
-          employeesResponse,
-          companiesResponse,
-        ] =
-          await Promise.all([
-
-            hrService.getSalaryStructures(
-              scopedCompanies
-            ),
-
-            hrService.getEmployees(
-              scopedCompanies
-            ),
-
-            companyService.getCompanies(),
-
-          ])
-
-
-        setStructures(
-          responseData(
-            structuresResponse
-          )
-        )
-
-
-        setEmployees(
-          responseData(
-            employeesResponse
-          )
-        )
-
-
-        setCompanies(
-          responseData(
-            companiesResponse
-          ).filter(
-            (company) =>
-              company.is_active
-          )
-        )
-
-      } catch (err) {
-
-        setError(
-          getErrorMessage(
-            err
-          )
-        )
-
-      } finally {
-
-        setLoading(false)
-
+      setStructures(responseData(structuresResponse))
+      setEmployees(responseData(employeesResponse))
+      setCompanies(
+        responseData(companiesResponse).filter((company) => company?.is_active !== false)
+      )
+      setPayrollRuns(responseData(runsResponse))
+      if (settingsResponse?.data) {
+        setSettingsForm(settingsResponse.data)
       }
-
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setLoading(false)
     }
+  }
 
+  const loadPreview = async (targetMonth = month, treatUnmarkedPaid = unmarkedPaid) => {
+    if (!/^\d{4}-\d{2}$/.test(String(targetMonth || ''))) return
+    setPayrollLoading(true)
+    setPayrollError('')
+    try {
+      const res = await hrService.getPayrollPreview(targetMonth, treatUnmarkedPaid)
+      const data = res?.data || {}
+      const rawRecs = data.records ?? data.rows
+      const recs = Array.isArray(rawRecs) ? rawRecs : []
+      setPreviewState({
+        run: data.run || null,
+        records: recs,
+        settings: data.settings || null,
+      })
+      if (data.settings && !settingsForm) {
+        setSettingsForm(data.settings)
+      }
+      // Sync draft adjustments state with server values for this month
+      setAdjustments((prev) => {
+        const next = { ...prev }
+        recs.forEach((rec) => {
+          next[`${targetMonth}|${rec.user}`] = String(rec.adjustment ?? 0)
+        })
+        return next
+      })
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
+    } finally {
+      setPayrollLoading(false)
+    }
+  }
 
-  useEffect(
-    () => {
-
-      load()
-
-    },
+  useEffect(() => {
+    load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    []
-  )
+  }, [activeCompanyId])
 
-
-  useEffect(
-    () => {
-
-      saveJson(
-        ADJUSTMENTS_KEY,
-        adjustments
-      )
-
-    },
-    [adjustments]
-  )
-
-
-  useEffect(
-    () => {
-
-      saveJson(
-        PAYMENTS_KEY,
-        payments
-      )
-
-    },
-    [payments]
-  )
-
-  useEffect(
-    () => {
-      saveJson(
-        STATUTORY_CONFIG_KEY,
-        statutoryConfig
-      )
-    },
-    [statutoryConfig]
-  )
-
-  useEffect(
-    () => {
-      saveJson(
-        PAYROLL_RUNS_KEY,
-        payrollRuns
-      )
-    },
-    [payrollRuns]
-  )
-
-
-  useEffect(
-    () => {
-
-      if (
-        tab !== 'payroll' ||
-        !month
-      ) {
-        return undefined
-      }
-
-
-      let cancelled =
-        false
-
-
-      const {
-        from,
-        to,
-      } =
-        monthRange(
-          month
-        )
-
-
-      setPayrollLoading(
-        true
-      )
-
-
-      setPayrollError(
-        ''
-      )
-
-
-      Promise.all([
-
-        hrService.getAttendanceRange(
-          from,
-          to,
-          scopedCompanies
-        ),
-
-        hrService.getHolidays(
-          scopedCompanies
-        ),
-
-        hrService.getLeaveRequests(
-          scopedCompanies
-        ),
-
-        hrService.getLeaveTypes(
-          scopedCompanies
-        ),
-
-      ])
-
-        .then(
-          ([
-            attendance,
-            holidays,
-            leaves,
-            leaveTypes,
-          ]) => {
-
-            if (
-              cancelled
-            ) {
-              return
-            }
-
-
-            setPayrollData({
-
-              attendance:
-                responseData(
-                  attendance
-                ),
-
-              holidays:
-                responseData(
-                  holidays
-                ),
-
-              leaves:
-                responseData(
-                  leaves
-                ),
-
-              leaveTypes:
-                responseData(
-                  leaveTypes
-                ),
-
-            })
-
-          }
-        )
-
-        .catch(
-          (err) => {
-
-            if (
-              !cancelled
-            ) {
-
-              setPayrollError(
-                getErrorMessage(
-                  err
-                )
-              )
-
-            }
-
-          }
-        )
-
-        .finally(
-          () => {
-
-            if (
-              !cancelled
-            ) {
-
-              setPayrollLoading(
-                false
-              )
-
-            }
-
-          }
-        )
-
-
-      return () => {
-
-        cancelled =
-          true
-
-      }
-
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-
-    },
-    [
-      tab,
-      month,
-    ]
-  )
+  useEffect(() => {
+    if (tab === 'payroll' && month) {
+      loadPreview(month, unmarkedPaid)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, month, unmarkedPaid, activeCompanyId])
 
 
   const mergedStructures =
@@ -2076,83 +1600,95 @@ export default function Payroll() {
     )
 
 
-  const payrollRows =
-    useMemo(
-      () =>
-        visibleStructures
-          .map(
-            (structure) => {
+  const payrollRows = useMemo(() => {
+    return (previewState.records || [])
+      .filter((rec) => {
+        if (companyFilter === 'ALL') return true
+        return Number(rec.company) === Number(companyFilter)
+      })
+      .map((rec) => {
+        const employee = employeeById.get(Number(rec.user)) || {
+          id: rec.user,
+          display_name: rec.employee_name,
+          employee_id: rec.employee_code,
+          department: rec.department_name,
+          designation: rec.designation_name,
+          joining_date: rec.joining_date,
+          pan: rec.pan,
+          bank_name: rec.bank_name,
+          bank_account_number: rec.bank_account_number,
+          bank_ifsc: rec.bank_ifsc,
+        }
+        const paidDays = Number(rec.payable_days || 0)
+        const totalDays = Number(rec.total_working_days ?? rec.days_in_month ?? monthRange(month).days ?? 0)
+        const unpaidDays = round2(
+          rec.unpaid_days ??
+            (Number(rec.unpaid_leave_days || 0) + Number(rec.absent_days || 0))
+        )
+        const basic = round2(rec.basic || 0)
+        const allowances = round2(rec.allowances || 0)
+        const incentives = round2(rec.incentives || 0)
+        const bonus = round2(rec.bonus || 0)
+        const other = round2(rec.other_earnings || 0)
+        const overtimePay = round2(rec.overtime_pay || 0)
+        const overtimeHours = round2(rec.overtime_hours || 0)
+        const pfDeduction = round2(rec.pf_deduction || 0)
+        const esiDeduction = round2(rec.esi_deduction || 0)
+        const ptDeduction = round2(rec.pt_deduction || 0)
+        const tdsDeduction = round2(rec.tds_deduction || 0)
+        const otherDeductions = round2(rec.other_deductions || 0)
+        const deductions = round2(rec.deductions || 0)
+        const earnings = round2(rec.gross_salary || 0)
+        const adjustment = round2(rec.adjustment || 0)
+        const net = round2(rec.net_salary || 0)
 
-              const employee =
-                employeeById.get(
-                  Number(
-                    structure.user
-                  )
-                )
-
-
-              const adjustment =
-                num(
-                  adjustments[
-                    `${month}|${structure.user}`
-                  ]
-                )
-
-
-              const row =
-                buildPayrollRow({
-
-                  structure,
-
-                  employee,
-
-                  month,
-
-                  data:
-                    payrollData,
-
-                  unmarkedPaid,
-
-                  adjustment,
-
-                  statutoryConfig,
-
-                })
-
-
-              const payment =
-                payments[
-                  paymentKey(
-                    month,
-                    row
-                  )
-                ]
-
-
-              return {
-                ...row,
-                payment,
-              }
-
-            }
-          )
-          .sort(
-            (a, b) =>
-              a.name.localeCompare(
-                b.name
-              )
-          ),
-      [
-        visibleStructures,
-        employeeById,
-        month,
-        payrollData,
-        unmarkedPaid,
-        adjustments,
-        payments,
-        statutoryConfig,
-      ]
-    )
+        return {
+          id: rec.id,
+          user: rec.user,
+          company: rec.company || activeCompanyId,
+          code: rec.employee_code || employee?.employee_id || '—',
+          name: rec.employee_name || employee?.display_name || `User #${rec.user}`,
+          employee,
+          pan: rec.pan || employee?.pan || '',
+          bankName: rec.bank_name || employee?.bank_name || '',
+          bankAccountNumber: rec.bank_account_number || employee?.bank_account_number || '',
+          bankIfsc: rec.bank_ifsc || employee?.bank_ifsc || '',
+          days: totalDays,
+          worked: round2(Number(rec.present_days || 0) + Number(rec.half_days || 0) * 0.5),
+          paidLeave: Number(rec.paid_leave_days || 0),
+          holidayDays: Number(rec.holiday_days || 0),
+          offDays: Number(rec.weekly_off_days || 0),
+          payableDays: paidDays,
+          unpaidDays,
+          basic,
+          proratedBasic: basic,
+          allowances,
+          incentives,
+          bonus,
+          other,
+          overtimeHours,
+          overtimePay,
+          earnings,
+          pfDeduction,
+          esiDeduction,
+          ptDeduction,
+          tdsDeduction,
+          otherDeductions,
+          deductions,
+          adjustment,
+          net,
+          payment:
+            rec.status === 'PAID'
+              ? {
+                  status: 'PAID',
+                  paidAt: rec.payment_date || rec.updated_at,
+                  method: rec.payment_mode || 'Bank Transfer',
+                }
+              : { status: rec.status || 'UNPAID' },
+        }
+      })
+      .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+  }, [previewState.records, employeeById, companyFilter, activeCompanyId])
 
 
   const departments = useMemo(() => {
@@ -2668,280 +2204,175 @@ export default function Payroll() {
     }
 
 
-  const setAdjustment =
-    (
-      userId,
-      value
-    ) => {
+  const setAdjustment = (userId, value) => {
+    setAdjustments((current) => ({
+      ...current,
+      [`${month}|${userId}`]: value,
+    }))
+  }
 
-      setAdjustments(
-        (current) => ({
-
-          ...current,
-
-          [`${month}|${userId}`]:
-            value,
-
-        })
-      )
-
-    }
-
-
-  const markPaid =
-    (row) => {
-
-      if (
-        row.payment?.status ===
-        'PAID'
-      ) {
-        return
-      }
-
-
-      const confirmed =
-        window.confirm(
-          `Mark ${row.name}'s ${month} salary of ${formatMoney(row.net)} as PAID?`
-        )
-
-
-      if (!confirmed) {
-        return
-      }
-
-
-      const key =
-        paymentKey(
-          month,
-          row
-        )
-
-
-      const paidAt =
-        new Date()
-          .toISOString()
-
-
-      const nextPayment = {
-
-        status:
-          'PAID',
-
-        paidAt,
-
-        paidBy:
-          user?.first_name ||
-          user?.username ||
-          'Admin',
-
-        amount:
-          row.net,
-
-      }
-
-
-      setPayments(
-        (current) => ({
-
-          ...current,
-
-          [key]:
-            nextPayment,
-
-        })
-      )
-
-
-      recordAudit({
-
-        action:
-          'erp/payrollPayment',
-
-        payload: {
-
-          user:
-            row.user,
-
-          company:
-            row.company,
-
-          month,
-
-          amount:
-            row.net,
-
-          status:
-            'PAID',
-
-        },
-
-      })
-
-    }
-
-
-  const downloadSlip =
-    (row) => {
-
-      if (
-        row.payment?.status !==
-        'PAID'
-      ) {
-
-        setError(
-          'Salary slip becomes available after the salary is marked as paid.'
-        )
-
-        return
-
-      }
-
-
-      downloadSalarySlip({
-
-        row,
-
+  const commitAdjustment = async (userId) => {
+    if (runStatus !== 'DRAFT') return
+    const val = Number(adjustments[`${month}|${userId}`] || 0)
+    try {
+      await hrService.savePayrollAdjustment({
+        user: Number(userId),
         month,
-
-        companies,
-
-        payment:
-          row.payment,
-
+        amount: val,
       })
+      await loadPreview(month, unmarkedPaid)
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
+    }
+  }
 
+  const markPaid = async (row) => {
+    if (row.payment?.status === 'PAID') return
+    if (runStatus === 'DRAFT') {
+      setPayrollError('Please process and approve the payroll run before marking individual salaries as paid.')
+      return
     }
 
+    const confirmed = window.confirm(
+      `Mark ${row.name}'s ${month} salary of ${formatMoney(row.net)} as PAID?`
+    )
+    if (!confirmed) return
+
+    setPayrollError('')
+    try {
+      await hrService.markPayrollPaid({
+        user_id: row.user,
+        month,
+        payment_mode: 'Bank Transfer',
+      })
+      recordAudit({
+        action: 'erp/payrollPayment',
+        payload: { user: row.user, company: row.company, month, amount: row.net, status: 'PAID' },
+      })
+      setSuccessMsg(`Marked ${row.name}'s salary as PAID.`)
+      await Promise.all([loadPreview(month, unmarkedPaid), load()])
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
+    }
+  }
+
+  const downloadSlip = (row) => {
+    if (!row) return
+    downloadSalarySlip({
+      row,
+      month,
+      companies,
+      payment: row.payment,
+    })
+  }
 
   const currentRun = useMemo(() => {
-    return (
-      payrollRuns.find(
-        (r) =>
-          r.month === month &&
-          (companyFilter === 'ALL' || Number(r.company) === Number(companyFilter))
-      ) || null
-    )
-  }, [payrollRuns, month, companyFilter])
+    if (previewState.run && previewState.run.month === month) {
+      return previewState.run
+    }
+    return payrollRuns.find((r) => r.month === month) || null
+  }, [previewState.run, payrollRuns, month])
 
   const runStatus = currentRun?.status || 'DRAFT'
 
-  const processPayroll = () => {
-    const runId = currentRun?.id || `RUN-${month}-${companyFilter}`
-    const updated = {
-      id: runId,
-      month,
-      company: companyFilter === 'ALL' ? 1 : Number(companyFilter),
-      status: 'PROCESSED',
-      processedAt: new Date().toISOString(),
-      processedBy: user?.first_name || user?.username || 'Admin',
-      totalGross: totals.earnings,
-      totalDeductions: totals.deductions,
-      totalNet: totals.net,
-      count: payrollRows.length,
-      statutoryConfig,
+  const processPayroll = async () => {
+    setPayrollError('')
+    setPayrollLoading(true)
+    try {
+      await hrService.processPayroll(month, unmarkedPaid)
+      recordAudit({
+        action: 'hr/payrollProcessed',
+        entityType: 'PayrollRun',
+        entityId: `${month}`,
+        payload: { month, totalGross: totals.earnings, totalNet: totals.net, count: payrollRows.length },
+      })
+      setSuccessMsg(`Payroll processed and attendance locked for ${month}.`)
+      await Promise.all([loadPreview(month, unmarkedPaid), load()])
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
+    } finally {
+      setPayrollLoading(false)
     }
-    const nextRuns = payrollRuns.filter((r) => r.id !== runId).concat(updated)
-    setPayrollRuns(nextRuns)
-    saveJson(PAYROLL_RUNS_KEY, nextRuns)
-    recordAudit({
-      action: 'hr/payrollProcessed',
-      entityType: 'PayrollRun',
-      entityId: runId,
-      payload: { month, company: companyFilter, totalGross: totals.earnings, totalNet: totals.net, count: payrollRows.length },
-    })
   }
 
-  const approvePayroll = () => {
-    const runId = currentRun?.id || `RUN-${month}-${companyFilter}`
-    const updated = {
-      ...(currentRun || {}),
-      id: runId,
-      month,
-      company: companyFilter === 'ALL' ? 1 : Number(companyFilter),
-      status: 'APPROVED',
-      approvedAt: new Date().toISOString(),
-      approvedBy: user?.first_name || user?.username || 'Admin',
-      totalGross: totals.earnings,
-      totalDeductions: totals.deductions,
-      totalNet: totals.net,
-      count: payrollRows.length,
+  const approvePayroll = async () => {
+    setPayrollError('')
+    try {
+      await hrService.approvePayroll(month)
+      recordAudit({
+        action: 'hr/payrollApproved',
+        entityType: 'PayrollRun',
+        entityId: `${month}`,
+        payload: { month, approvedBy: user?.username },
+      })
+      setSuccessMsg(`Payroll approved for ${month}.`)
+      await Promise.all([loadPreview(month, unmarkedPaid), load()])
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
     }
-    const nextRuns = payrollRuns.filter((r) => r.id !== runId).concat(updated)
-    setPayrollRuns(nextRuns)
-    saveJson(PAYROLL_RUNS_KEY, nextRuns)
-    recordAudit({
-      action: 'hr/payrollApproved',
-      entityType: 'PayrollRun',
-      entityId: runId,
-      payload: { month, approvedBy: user?.username },
-    })
   }
 
-  const markAllPaid = () => {
+  const markAllPaid = async () => {
     if (payrollRows.length === 0) return
     const confirmed = window.confirm(
       `Mark all ${payrollRows.length} salaries for ${month} (${formatINR(totals.net)}) as PAID?`
     )
     if (!confirmed) return
 
-    const now = new Date().toISOString()
-    const nextPayments = { ...payments }
-    payrollRows.forEach((row) => {
-      const key = paymentKey(month, row)
-      nextPayments[key] = {
-        status: 'PAID',
-        paidAt: now,
-        paidBy: user?.first_name || user?.username || 'Admin',
-        amount: row.net,
-      }
-    })
-    setPayments(nextPayments)
-    saveJson(PAYMENTS_KEY, nextPayments)
-
-    const runId = currentRun?.id || `RUN-${month}-${companyFilter}`
-    const updated = {
-      ...(currentRun || {}),
-      id: runId,
-      month,
-      company: companyFilter === 'ALL' ? 1 : Number(companyFilter),
-      status: 'PAID',
-      paidAt: now,
-      paidBy: user?.first_name || user?.username || 'Admin',
-      totalGross: totals.earnings,
-      totalDeductions: totals.deductions,
-      totalNet: totals.net,
-      count: payrollRows.length,
+    setPayrollError('')
+    try {
+      await hrService.markAllPayrollPaid(month)
+      recordAudit({
+        action: 'hr/payrollFinalized',
+        entityType: 'PayrollRun',
+        entityId: `${month}`,
+        payload: { month, totalNet: totals.net, count: payrollRows.length },
+      })
+      setSuccessMsg(`All salaries for ${month} marked as PAID.`)
+      await Promise.all([loadPreview(month, unmarkedPaid), load()])
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
     }
-    const nextRuns = payrollRuns.filter((r) => r.id !== runId).concat(updated)
-    setPayrollRuns(nextRuns)
-    saveJson(PAYROLL_RUNS_KEY, nextRuns)
-    recordAudit({
-      action: 'hr/payrollFinalized',
-      entityType: 'PayrollRun',
-      entityId: runId,
-      payload: { month, totalNet: totals.net, count: payrollRows.length },
-    })
   }
 
-  const revertPayroll = (targetStatus = 'DRAFT') => {
+  const revertPayroll = async (targetStatus = 'DRAFT') => {
     if (!currentRun) return
     const confirmed = window.confirm(
       `Revert payroll run for ${month} back to ${targetStatus}?`
     )
     if (!confirmed) return
-    const updated = {
-      ...currentRun,
-      status: targetStatus,
+
+    setPayrollError('')
+    try {
+      await hrService.revertPayroll(month, targetStatus)
+      recordAudit({
+        action: 'hr/payrollReverted',
+        entityType: 'PayrollRun',
+        entityId: String(currentRun.id),
+        payload: { month, revertedTo: targetStatus },
+      })
+      setSuccessMsg(`Payroll run reverted to ${targetStatus}.`)
+      await Promise.all([loadPreview(month, unmarkedPaid), load()])
+    } catch (err) {
+      setPayrollError(getErrorMessage(err))
     }
-    const nextRuns = payrollRuns.map((r) => (r.id === currentRun.id ? updated : r))
-    setPayrollRuns(nextRuns)
-    saveJson(PAYROLL_RUNS_KEY, nextRuns)
-    recordAudit({
-      action: 'hr/payrollReverted',
-      entityType: 'PayrollRun',
-      entityId: currentRun.id,
-      payload: { month, revertedTo: targetStatus },
-    })
+  }
+
+  const saveCompanySettings = async (e) => {
+    e.preventDefault()
+    if (!settingsForm) return
+    setSavingSettings(true)
+    setError('')
+    try {
+      const res = await hrService.updateSettings(settingsForm)
+      setSettingsForm(res?.data || settingsForm)
+      setSuccessMsg('Company HRMS policy & statutory settings saved.')
+      if (month) await loadPreview(month, unmarkedPaid)
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setSavingSettings(false)
+    }
   }
 
   const exportBankTransfer = () => {
@@ -2951,9 +2382,9 @@ export default function Payroll() {
         { key: 'sr', label: 'Sr No', csv: (_, index) => index + 1 },
         { key: 'code', label: 'Employee ID' },
         { key: 'name', label: 'Beneficiary Name' },
-        { key: 'bank_name', label: 'Bank Name', csv: (row) => row.employee?.bank_name || 'Bank Transfer' },
-        { key: 'account', label: 'Account Number', csv: (row) => row.employee?.bank_account_no || '—' },
-        { key: 'ifsc', label: 'IFSC Code', csv: (row) => row.employee?.bank_ifsc || '—' },
+        { key: 'bank_name', label: 'Bank Name', csv: (row) => row.employee?.bank_name || row.bankName || 'Bank Transfer' },
+        { key: 'account', label: 'Account Number', csv: (row) => row.employee?.bank_account_number || row.employee?.bank_account_no || row.bankAccountNumber || '—' },
+        { key: 'ifsc', label: 'IFSC Code', csv: (row) => row.employee?.bank_ifsc || row.bankIfsc || '—' },
         { key: 'net', label: 'Amount (INR)', csv: (row) => row.net.toFixed(2) },
         { key: 'remarks', label: 'Remarks', csv: () => `Salary for ${month}` },
       ],
@@ -3011,39 +2442,36 @@ export default function Payroll() {
       <PageHeader
         breadcrumbs={['HRMS', 'Payroll']}
         title="Payroll Management"
-        subtitle="Manage salary structures, process monthly salaries, disburse payments, and generate employee payslips."
-        actions={
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            {tab === 'structures' ? (
-              <Button onClick={openCreate}>+ Add Salary Structure</Button>
-            ) : (
-              <>
-                <Button variant="secondary" onClick={exportPayroll} disabled={payrollRows.length === 0}>
-                  📥 Register CSV
-                </Button>
-                <Button variant="secondary" onClick={exportBankTransfer} disabled={payrollRows.length === 0}>
-                  🏦 Bank Transfer CSV
-                </Button>
-                {runStatus === 'DRAFT' && (
-                  <Button onClick={processPayroll} disabled={payrollRows.length === 0 || payrollLoading}>
-                    ⚡ Process Payroll
-                  </Button>
-                )}
-                {runStatus === 'PROCESSED' && (
-                  <Button onClick={approvePayroll} disabled={payrollRows.length === 0}>
-                    ✓ Approve Payroll
-                  </Button>
-                )}
-                {runStatus === 'APPROVED' && (
-                  <Button onClick={markAllPaid} disabled={payrollRows.length === 0}>
-                    💰 Disburse & Mark Paid
-                  </Button>
-                )}
-              </>
+        subtitle="Manage salary structures, process monthly salaries, configure statutory compliance, and generate payslips."
+      >
+        {tab === 'structures' ? (
+          <Button onClick={openCreate}>+ Add Salary Structure</Button>
+        ) : tab === 'payroll' ? (
+          <>
+            <Button variant="secondary" onClick={exportPayroll} disabled={payrollRows.length === 0}>
+              📥 Register CSV
+            </Button>
+            <Button variant="secondary" onClick={exportBankTransfer} disabled={payrollRows.length === 0}>
+              🏦 Bank Transfer CSV
+            </Button>
+            {runStatus === 'DRAFT' && (
+              <Button onClick={processPayroll} disabled={payrollRows.length === 0 || payrollLoading}>
+                ⚡ Process Payroll
+              </Button>
             )}
-          </div>
-        }
-      />
+            {runStatus === 'PROCESSED' && (
+              <Button onClick={approvePayroll} disabled={payrollRows.length === 0}>
+                ✓ Approve Payroll
+              </Button>
+            )}
+            {runStatus === 'APPROVED' && (
+              <Button onClick={markAllPaid} disabled={payrollRows.length === 0}>
+                💰 Disburse & Mark Paid
+              </Button>
+            )}
+          </>
+        ) : null}
+      </PageHeader>
 
       {/* 5 KPI SUMMARY CARDS */}
       <div className="hr-kpis-grid" style={{ marginBottom: 20 }}>
@@ -3103,6 +2531,12 @@ export default function Payroll() {
         </Alert>
       )}
 
+      {successMsg && (
+        <div style={{ marginBottom: 16 }}>
+          <Alert type="success" message={successMsg} onDismiss={() => setSuccessMsg('')} />
+        </div>
+      )}
+
       <section className="company-panel">
         <div className="hr-tabs" style={{ marginBottom: 16 }}>
           <button
@@ -3119,6 +2553,22 @@ export default function Payroll() {
             onClick={() => setTab('payroll')}
           >
             💼 Monthly Payroll Run ({payrollRows.length})
+          </button>
+
+          <button
+            type="button"
+            className={tab === 'history' ? 'hr-tab active' : 'hr-tab'}
+            onClick={() => setTab('history')}
+          >
+            📚 Payroll Run History ({payrollRuns.length})
+          </button>
+
+          <button
+            type="button"
+            className={tab === 'settings' ? 'hr-tab active' : 'hr-tab'}
+            onClick={() => setTab('settings')}
+          >
+            ⚙️ Statutory &amp; Policy Settings
           </button>
         </div>
 
@@ -3441,6 +2891,7 @@ export default function Payroll() {
                   className="field-input"
                   value={unmarkedPaid ? 'PAID' : 'UNPAID'}
                   onChange={(e) => setUnmarkedPaid(e.target.value === 'PAID')}
+                  disabled={runStatus !== 'DRAFT'}
                   style={{ minWidth: 160 }}
                 >
                   <option value="UNPAID">Unmarked: Unpaid (LOP)</option>
@@ -3552,7 +3003,14 @@ export default function Payroll() {
                               step="0.01"
                               value={adjustments[`${month}|${row.user}`] ?? ''}
                               onChange={(event) => setAdjustment(row.user, event.target.value)}
-                              disabled={paid || runStatus === 'PAID'}
+                              onBlur={() => commitAdjustment(row.user)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.target.blur()
+                                }
+                              }}
+                              disabled={paid || runStatus !== 'DRAFT'}
+                              title={runStatus === 'DRAFT' ? 'Press Enter or blur to save adjustment' : 'Locked outside DRAFT stage'}
                             />
                           </td>
 
@@ -3562,7 +3020,7 @@ export default function Payroll() {
 
                           <td>
                             <span className={`status-badge ${paid ? 'status-approved' : 'status-pending'}`}>
-                              {paid ? 'Paid' : 'Unpaid'}
+                              {paid ? 'Paid' : (row.payment?.status || 'Unpaid')}
                             </span>
                           </td>
 
@@ -3580,7 +3038,7 @@ export default function Payroll() {
                               type="button"
                               className="company-link"
                               onClick={() => markPaid(row)}
-                              disabled={paid || runStatus === 'PAID'}
+                              disabled={paid || runStatus === 'DRAFT' || runStatus === 'PAID'}
                             >
                               {paid ? 'Paid' : 'Pay'}
                             </button>
@@ -3589,7 +3047,6 @@ export default function Payroll() {
                               type="button"
                               className="company-link"
                               onClick={() => downloadSlip(row)}
-                              disabled={!paid}
                             >
                               Slip
                             </button>
@@ -3642,6 +3099,190 @@ export default function Payroll() {
               </table>
             </div>
           </>
+        )}
+
+        {tab === 'history' && (
+          <div className="company-table-wrap">
+            <table className="company-table">
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th>Stage</th>
+                  <th className="hr-num">Employees</th>
+                  <th className="hr-num">Total Gross</th>
+                  <th className="hr-num">Total Deductions</th>
+                  <th className="hr-num">Total Net</th>
+                  <th>Processed / Approved By</th>
+                  <th className="company-actions">Open</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payrollRuns.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" className="company-empty">
+                      No payroll runs finalized for this company yet.
+                    </td>
+                  </tr>
+                ) : (
+                  payrollRuns.map((run) => (
+                    <tr key={run.id}>
+                      <td><strong>{run.month}</strong></td>
+                      <td>
+                        <span className={`status-badge ${run.status === 'PAID' || run.status === 'APPROVED' ? 'status-approved' : 'status-pending'}`}>
+                          {run.status}
+                        </span>
+                      </td>
+                      <td className="hr-num">{run.employee_count ?? 0}</td>
+                      <td className="hr-num">{formatMoney(run.total_gross || 0)}</td>
+                      <td className="hr-num">{formatMoney(run.total_deductions || 0)}</td>
+                      <td className="hr-num"><strong>{formatMoney(run.total_net || 0)}</strong></td>
+                      <td style={{ fontSize: 12, color: '#64748b' }}>
+                        {run.paid_by_name || run.approved_by_name || run.processed_by_name || 'System'}
+                      </td>
+                      <td className="company-actions">
+                        <button
+                          type="button"
+                          className="company-link"
+                          onClick={() => {
+                            setMonth(run.month)
+                            setTab('payroll')
+                          }}
+                        >
+                          View Run
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {tab === 'settings' && settingsForm && (
+          <form onSubmit={saveCompanySettings} style={{ maxWidth: 820 }}>
+            <h3 style={{ marginTop: 0, color: '#0f172a' }}>Company Payroll &amp; Statutory Settings</h3>
+            <p style={{ fontSize: 13, color: '#64748b', marginBottom: 16 }}>
+              Configure statutory rates (PF, ESIC, PT, TDS), overtime multiplier, late penalties, and working-days basis for this company.
+            </p>
+            <div className="company-form-grid">
+              <div className="field">
+                <label className="field-label">Payroll Working-Days Basis</label>
+                <select
+                  className="field-input"
+                  value={settingsForm.payroll_basis || 'CALENDAR_DAYS'}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, payroll_basis: e.target.value })}
+                >
+                  <option value="CALENDAR_DAYS">Calendar Days in Month</option>
+                  <option value="WORKING_DAYS_EXCL_OFF">Working Days (Excl. Weekly Offs)</option>
+                  <option value="FIXED_30">Fixed 30 Days / Month</option>
+                </select>
+              </div>
+              <Input
+                label="Overtime Rate Multiplier"
+                type="number"
+                step="0.1"
+                value={settingsForm.overtime_multiplier ?? 1.5}
+                onChange={(e) => setSettingsForm({ ...settingsForm, overtime_multiplier: e.target.value })}
+              />
+              <Input
+                label="PF Employee Rate (%)"
+                type="number"
+                step="0.01"
+                value={settingsForm.pf_employee_rate ?? 12}
+                onChange={(e) => setSettingsForm({ ...settingsForm, pf_employee_rate: e.target.value })}
+              />
+              <Input
+                label="PF Wage Ceiling (₹)"
+                type="number"
+                step="1"
+                value={settingsForm.pf_wage_cap ?? 15000}
+                onChange={(e) => setSettingsForm({ ...settingsForm, pf_wage_cap: e.target.value })}
+              />
+              <Input
+                label="ESI Employee Rate (%)"
+                type="number"
+                step="0.01"
+                value={settingsForm.esi_employee_rate ?? 0.75}
+                onChange={(e) => setSettingsForm({ ...settingsForm, esi_employee_rate: e.target.value })}
+              />
+              <Input
+                label="ESI Gross Limit (₹)"
+                type="number"
+                step="1"
+                value={settingsForm.esi_gross_limit ?? 21000}
+                onChange={(e) => setSettingsForm({ ...settingsForm, esi_gross_limit: e.target.value })}
+              />
+              <Input
+                label="PT Slab Threshold (₹)"
+                type="number"
+                step="1"
+                value={settingsForm.pt_slab_threshold ?? 12000}
+                onChange={(e) => setSettingsForm({ ...settingsForm, pt_slab_threshold: e.target.value })}
+              />
+              <Input
+                label="PT Monthly Amount (₹)"
+                type="number"
+                step="1"
+                value={settingsForm.pt_amount ?? 200}
+                onChange={(e) => setSettingsForm({ ...settingsForm, pt_amount: e.target.value })}
+              />
+              <Input
+                label="TDS Rate (%) (when enabled)"
+                type="number"
+                step="0.1"
+                value={settingsForm.tds_rate ?? 0}
+                onChange={(e) => setSettingsForm({ ...settingsForm, tds_rate: e.target.value })}
+              />
+              <div className="field" style={{ display: 'flex', flexDirection: 'column', gap: 8, justifyContent: 'center' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsForm.pf_enabled)}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, pf_enabled: e.target.checked })}
+                  />
+                  Enable EPF Deduction
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsForm.esi_enabled)}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, esi_enabled: e.target.checked })}
+                  />
+                  Enable ESIC Deduction
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsForm.pt_enabled)}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, pt_enabled: e.target.checked })}
+                  />
+                  Enable Professional Tax (PT)
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsForm.tds_enabled)}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, tds_enabled: e.target.checked })}
+                  />
+                  Enable TDS Deduction
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsForm.sandwich_rule)}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, sandwich_rule: e.target.checked })}
+                  />
+                  Enable Leave Sandwich Rule
+                </label>
+              </div>
+            </div>
+            <div style={{ marginTop: 16 }}>
+              <Button loading={savingSettings} type="submit">
+                Save Company Settings
+              </Button>
+            </div>
+          </form>
         )}
       </section>
 

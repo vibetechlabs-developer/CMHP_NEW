@@ -304,7 +304,7 @@ const NAV_SECTIONS = [
       /* =====================================================
          PAYROLL
 
-         Admin / Super Admin only
+         Super Admin / HR Admin / Management
          ===================================================== */
 
       {
@@ -313,7 +313,7 @@ const NAV_SECTIONS = [
         icon: WalletIcon,
         accent: '#f472b6',
         companyOnly: true,
-        adminOnly: true,
+        requiresHrmsMasters: true,
       },
 
 

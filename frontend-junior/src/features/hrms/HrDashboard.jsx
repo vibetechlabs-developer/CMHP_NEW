@@ -1,30 +1,29 @@
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useCallback } from 'react'
 import { useSelector } from 'react-redux'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 import useAuth from '../../hooks/useAuth'
 import { getErrorMessage } from '../../utils/errors'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
 import PageHeader from '../../components/PageHeader'
-import { Sparkline, DonutChart, AreaTrendChart, BarChart } from '../dashboard/charts'
+import { DonutChart, AreaTrendChart, BarChart } from '../dashboard/charts'
 
 import { hrService } from './hrService'
-import { allowedCompanyIds, canViewHrReports } from './permissions'
+import { allowedCompanyIds } from './permissions'
 
 import '../dashboard/Dashboard.css'
 import './Hrms.css'
 
 export default function HrDashboard() {
   const { user } = useAuth()
+  const navigate = useNavigate()
   const activeCompanyId = useSelector(selectActiveCompanyId)
-  const erpState = useSelector((state) => state.erp || {})
 
   const [summary, setSummary] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
   const scopedCompanies = allowedCompanyIds(user)
-  const canSeeApprovals = canViewHrReports(user)
 
   const role = String(user?.profile?.role || user?.role || '').toUpperCase()
   const isAdminOrHr =
@@ -38,10 +37,10 @@ export default function HrDashboard() {
   const isCompanyB = activeCompId === 3
   const companyName = isCompanyB ? 'Tej Biocare' : 'CMHP Pharma'
 
-  useEffect(() => {
+  const loadSummary = useCallback(() => {
     setLoading(true)
     setError('')
-    hrService
+    return hrService
       .getDashboardSummary(scopedCompanies)
       .then((response) => {
         setSummary(response?.data || response)
@@ -50,181 +49,70 @@ export default function HrDashboard() {
       .finally(() => setLoading(false))
   }, [activeCompanyId, isAdminOrHr])
 
-  const name = user?.first_name || user?.username || 'Admin'
+  useEffect(() => {
+    loadSummary()
+    const onFocus = () => loadSummary()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [loadSummary])
 
-  // Company-scoped data for charts & KPIs
-  const companyUsers = useMemo(() => {
-    return (erpState.users || []).filter(
-      (u) =>
-        Number(u.primary_company) === activeCompId ||
-        (Array.isArray(u.companies) && u.companies.map(Number).includes(activeCompId))
-    )
-  }, [erpState.users, activeCompId])
-
-  const companyAttendance = useMemo(() => {
-    const empIds = new Set(companyUsers.map((e) => Number(e.id)))
-    return (erpState.attendance || []).filter((a) => empIds.has(Number(a.user)))
-  }, [erpState.attendance, companyUsers])
-
-  const companyLeaves = useMemo(() => {
-    const empIds = new Set(companyUsers.map((e) => Number(e.id)))
-    return (erpState.leaveRequests || []).filter(
-      (l) => empIds.has(Number(l.user)) || Number(l.company) === activeCompId
-    )
-  }, [erpState.leaveRequests, companyUsers, activeCompId])
-
-  const companyHolidays = useMemo(() => {
-    return (erpState.holidays || []).filter(
-      (h) => !h.company || Number(h.company) === activeCompId
-    )
-  }, [erpState.holidays, activeCompId])
-
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), [])
-
-  // KPI Calculations
+  // KPIs strictly from live backend summary API
   const kpis = useMemo(() => {
-    const totalEmp = companyUsers.filter((u) => u.is_active !== false).length
-
-    // Today's attendance
-    const todayRecords = companyAttendance.filter((a) => a.date === todayStr)
-    const presentCount = todayRecords.filter((a) =>
-      ['PRESENT', 'LATE', 'HALF_DAY', 'WFH'].includes(a.status)
-    ).length
-    const absentCount = todayRecords.filter((a) => a.status === 'ABSENT').length
-
-    // On leave today
-    const onLeaveCount = companyLeaves.filter(
-      (l) => l.status === 'APPROVED' && l.from_date <= todayStr && l.to_date >= todayStr
-    ).length
-
-    // New joiners this month
-    const currentMonthPrefix = todayStr.slice(0, 7)
-    const newJoiners = companyUsers.filter(
-      (u) => u.joining_date && u.joining_date.startsWith(currentMonthPrefix)
-    ).length
-
-    // Pending leave requests
-    const pendingLeaves = companyLeaves.filter((l) => l.status === 'PENDING').length
-
+    const k = summary?.kpis || {}
     return {
-      totalEmployees: totalEmp,
-      presentToday: presentCount,
-      onLeaveToday: onLeaveCount,
-      absentToday: absentCount,
-      newJoiners,
-      pendingLeaveRequests: pendingLeaves,
+      totalEmployees: Number(k.totalEmployees ?? 0),
+      presentToday: Number(k.presentToday ?? 0),
+      lateToday: Number(k.lateToday ?? 0),
+      onLeaveToday: Number(k.onLeaveToday ?? 0),
+      absentToday: Number(k.absentToday ?? 0),
+      newJoiners: Number(k.newJoiners ?? 0),
+      pendingLeaveRequests: Number(k.pendingLeaveRequests ?? 0),
+      pendingRegularizations: Number(k.pendingRegularizations ?? 0),
     }
-  }, [companyUsers, companyAttendance, companyLeaves, todayStr])
+  }, [summary])
 
-  // Chart 1: Attendance Trend (Last 7 Days)
-  const attendanceTrendData = useMemo(() => {
-    const result = []
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date()
-      d.setDate(d.getDate() - i)
-      const ds = d.toISOString().slice(0, 10)
-      const dayLabel = d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' })
-      const count = companyAttendance.filter(
-        (a) => a.date === ds && ['PRESENT', 'LATE', 'HALF_DAY', 'WFH'].includes(a.status)
-      ).length
-      result.push({ label: dayLabel, value: Math.max(count, 0) })
-    }
-    return result
-  }, [companyAttendance])
+  const attendanceTrendData = useMemo(
+    () => (Array.isArray(summary?.attendanceTrend) ? summary.attendanceTrend : []),
+    [summary]
+  )
 
-  // Chart 2: Department-wise Headcount
-  const departmentChartData = useMemo(() => {
-    const deptMap = {}
-    ;(erpState.departments || []).forEach((d) => {
-      deptMap[d.id] = { name: d.name, count: 0 }
-    })
-    companyUsers.forEach((u) => {
-      const deptId = u.department?.id || u.department
-      if (deptId && deptMap[deptId]) {
-        deptMap[deptId].count++
-      }
-    })
-    return Object.values(deptMap)
-      .filter((d) => d.count > 0)
-      .map((d, i) => ({
-        label: d.name,
-        value: d.count,
-        color: ['#0284c7', '#0d9488', '#8b5cf6', '#f59e0b', '#ec4899', '#10b981'][i % 6],
-      }))
-  }, [companyUsers, erpState.departments])
+  const departmentChartData = useMemo(
+    () => (Array.isArray(summary?.departmentHeadcount) ? summary.departmentHeadcount : []),
+    [summary]
+  )
 
-  // Chart 3: Leave Distribution by Type
-  const leaveDistributionData = useMemo(() => {
-    const typeCounts = {
-      CASUAL: { label: 'Casual', value: 0, color: '#0284c7' },
-      SICK: { label: 'Medical/Sick', value: 0, color: '#f59e0b' },
-      EARNED: { label: 'Earned/Paid', value: 0, color: '#10b981' },
-      MATERNITY: { label: 'Maternity/Other', value: 0, color: '#8b5cf6' },
-    }
-    companyLeaves.forEach((l) => {
-      const t = String(l.leave_type || 'CASUAL').toUpperCase()
-      if (typeCounts[t]) {
-        typeCounts[t].value++
-      } else {
-        typeCounts.CASUAL.value++
-      }
-    })
-    return Object.values(typeCounts).filter((d) => d.value > 0)
-  }, [companyLeaves])
+  const leaveDistributionData = useMemo(
+    () => (Array.isArray(summary?.leaveDistribution) ? summary.leaveDistribution : []),
+    [summary]
+  )
 
-  // Side Widget 1: Upcoming Holidays (next 5)
-  const upcomingHolidays = useMemo(() => {
-    return companyHolidays
-      .filter((h) => h.date >= todayStr)
-      .sort((a, b) => new Date(a.date) - new Date(b.date))
-      .slice(0, 5)
-  }, [companyHolidays, todayStr])
+  const totalLeaveRequestsInChart = useMemo(
+    () => leaveDistributionData.reduce((acc, item) => acc + Number(item.value || 0), 0),
+    [leaveDistributionData]
+  )
 
-  // Side Widget 2: Birthdays & Work Anniversaries
-  const celebrations = useMemo(() => {
-    const currentMonthNum = new Date().getMonth() + 1
-    const list = []
-    companyUsers.forEach((u) => {
-      if (u.dob) {
-        const m = new Date(u.dob).getMonth() + 1
-        if (m === currentMonthNum) {
-          list.push({
-            type: 'BIRTHDAY',
-            name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username,
-            date: u.dob.slice(5),
-            avatar: '🎂',
-          })
-        }
-      }
-      if (u.joining_date) {
-        const m = new Date(u.joining_date).getMonth() + 1
-        const years = new Date().getFullYear() - new Date(u.joining_date).getFullYear()
-        if (m === currentMonthNum && years > 0) {
-          list.push({
-            type: 'ANNIVERSARY',
-            name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.username,
-            date: `${years} yr${years > 1 ? 's' : ''}`,
-            avatar: '🎉',
-          })
-        }
-      }
-    })
-    return list.slice(0, 5)
-  }, [companyUsers])
+  const upcomingHolidays = useMemo(
+    () => (Array.isArray(summary?.upcomingHolidays) ? summary.upcomingHolidays : []),
+    [summary]
+  )
 
-  // Side Widget 3: Pending Approvals with quick action
-  const pendingApprovalsList = useMemo(() => {
-    return companyLeaves
-      .filter((l) => l.status === 'PENDING')
-      .slice(0, 4)
-  }, [companyLeaves])
+  const celebrations = useMemo(
+    () => (Array.isArray(summary?.celebrations) ? summary.celebrations : []),
+    [summary]
+  )
+
+  const pendingApprovalsList = useMemo(
+    () => (Array.isArray(summary?.pendingApprovals) ? summary.pendingApprovals : []),
+    [summary]
+  )
+
+  const currentMonthPayroll = summary?.currentMonthPayroll || null
 
   // Quick Action Handler for Leave
   const handleQuickDecision = async (leaveId, decision) => {
     try {
-      await hrService.decideLeave(leaveId, decision)
-      const res = await hrService.getDashboardSummary(scopedCompanies)
-      setSummary(res?.data || res)
+      await hrService.decideLeaveRequest(leaveId, decision, `${decision} from HR Dashboard`)
+      await loadSummary()
     } catch (err) {
       setError(getErrorMessage(err))
     }
@@ -240,21 +128,15 @@ export default function HrDashboard() {
         ]}
         title="Human Resources Command Center"
         subtitle={`Workforce headcount, attendance monitoring, leave distribution and statutory payroll for ${companyName}.`}
-        statusPill={{ label: `${companyName} Scope`, variant: 'info' }}
+        pill={`${companyName} Scope`}
         primaryAction={{
           label: '+ Add Employee',
-          onClick: () => {
-            window.location.hash = '#/hrms/employees'
-          },
+          onClick: () => navigate('/hrms/employees'),
         }}
-        secondaryActions={[
-          {
-            label: 'Apply Leave',
-            onClick: () => {
-              window.location.hash = '#/hrms/leave'
-            },
-          },
-        ]}
+        secondaryAction={{
+          label: 'Apply Leave',
+          onClick: () => navigate('/hrms/leave'),
+        }}
       />
 
       {error && (
@@ -432,8 +314,8 @@ export default function HrDashboard() {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 180 }}>
                     <DonutChart
                       data={leaveDistributionData}
-                      centerValue={String(companyLeaves.length)}
-                      centerLabel="Total Requests"
+                      centerValue={String(totalLeaveRequestsInChart)}
+                      centerLabel="Approved Leaves"
                     />
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 12 }}>
@@ -458,7 +340,7 @@ export default function HrDashboard() {
                     <h3 className="hr-card-title">Pending Approvals</h3>
                     <p className="hr-card-sub">Time-off requests needing review</p>
                   </div>
-                  <Link to="/hrms/leave" style={{ fontSize: 12, fontWeight: 700, color: '#0284c7', textDecoration: 'none' }}>
+                  <Link to="/hrms/leave" style={{ fontSize: 12, fontWeight: 700, color: '#0284c7', textDecoration: 'none', whiteSpace: 'nowrap' }}>
                     All Requests ({kpis.pendingLeaveRequests}) →
                   </Link>
                 </div>
@@ -480,7 +362,7 @@ export default function HrDashboard() {
                       >
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
-                            {req.user_name || `Employee #${req.user}`}
+                            {req.employee_name || req.user_name || `Employee #${req.user_id || req.user}`}
                           </div>
                           <div style={{ fontSize: 11, color: '#64748b' }}>
                             {req.leave_type} &middot; {req.from_date} to {req.to_date} ({req.days}d)
@@ -552,7 +434,7 @@ export default function HrDashboard() {
                           <span className="activity-dot activity-purple" />
                           <div>
                             <div style={{ fontSize: 13, fontWeight: 700, color: '#1e293b' }}>{holiday.name}</div>
-                            <span style={{ fontSize: 11, color: '#64748b' }}>{holiday.type || 'Official'}</span>
+                            <span style={{ fontSize: 11, color: '#64748b' }}>{holiday.holiday_type || holiday.type || 'Official'}</span>
                           </div>
                         </div>
                         <span style={{ fontSize: 12, fontWeight: 700, color: '#0284c7', background: '#f0f9ff', padding: '3px 8px', borderRadius: '6px' }}>

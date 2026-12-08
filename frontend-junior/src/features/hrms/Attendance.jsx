@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSelector } from 'react-redux'
 
 import useAuth from '../../hooks/useAuth'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Modal from '../inventory/components/Modal'
 import { getErrorMessage } from '../../utils/errors'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import { hrService } from './hrService'
-import { companyService } from '../companies/companyService'
+import {
+  companyDisplayName,
+  currentMonthStr,
+  formatTime,
+  formatTime24,
+  todayStr,
+} from './hrUtils'
 import { allowedCompanyIds, canManageAttendance } from './permissions'
 import { logAudit } from '../../utils/audit'
 import { formatDateTimeIN } from '../../utils/formatters'
@@ -23,6 +31,7 @@ const STATUS_OPTIONS = [
   ['HALF_DAY', 'Half Day'],
   ['LATE', 'Late'],
   ['EARLY_EXIT', 'Early Exit'],
+  ['MISSING_PUNCH', 'Missing Punch'],
   ['LEAVE', 'On Leave'],
   ['HOLIDAY', 'Holiday'],
   ['WEEKLY_OFF', 'Weekly Off'],
@@ -31,31 +40,11 @@ const STATUS_OPTIONS = [
 
 const STATUS_LABEL = Object.fromEntries(STATUS_OPTIONS)
 
-const REGULARIZATION_STORAGE_KEY = 'cmhp_attendance_regularizations_v2'
-const PAYROLL_RUNS_STORAGE_KEY = 'cmhp_payroll_runs_v2'
-
-function todayStr() {
-  return new Date().toISOString().slice(0, 10)
-}
-
-function timeOf(iso) {
-  if (!iso) return '—'
-  try {
-    return new Date(iso).toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return '—'
-  }
-}
-
-function currentMonthStr() {
-  return new Date().toISOString().slice(0, 7)
-}
+const timeOf = (iso) => formatTime(iso) || '—'
 
 export default function Attendance() {
   const { user } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
   const scopedCompanies = allowedCompanyIds(user)
   const canManageTeam = canManageAttendance(user)
@@ -108,15 +97,9 @@ export default function Attendance() {
   const [monthAttendanceRecords, setMonthAttendanceRecords] = useState([])
   const [monthlyViewMode, setMonthlyViewMode] = useState('matrix') // 'matrix' | 'calendar'
 
-  // Regularization Tab State
-  const [regularizations, setRegularizations] = useState(() => {
-    try {
-      const raw = localStorage.getItem(REGULARIZATION_STORAGE_KEY)
-      return raw ? JSON.parse(raw) : []
-    } catch {
-      return []
-    }
-  })
+  // Regularization Tab State (backed by PostgreSQL API per company)
+  const [regularizations, setRegularizations] = useState([])
+  const [payrollRuns, setPayrollRuns] = useState([])
   const [regModalOpen, setRegModalOpen] = useState(false)
   const [regForm, setRegForm] = useState({
     date: todayStr(),
@@ -125,21 +108,28 @@ export default function Attendance() {
     reason: '',
   })
 
-  // Check if month is locked by processed payroll
+  // Check if month is locked by processed payroll in the ACTIVE company
   const isMonthLocked = useMemo(() => {
     const monthPrefix = (activeTab === 'calendar' ? selectedMonth : date).slice(0, 7)
-    try {
-      const raw = localStorage.getItem(PAYROLL_RUNS_STORAGE_KEY)
-      if (!raw) return false
-      const runs = JSON.parse(raw)
-      return runs.some(
-        (r) => r.month === monthPrefix && (r.status === 'PROCESSED' || r.status === 'APPROVED' || r.status === 'PAID')
-      )
-    } catch {
-      return false
-    }
-  }, [date, selectedMonth, activeTab])
+    return payrollRuns.some(
+      (r) =>
+        r.month === monthPrefix &&
+        ['PROCESSED', 'APPROVED', 'PAID'].includes(String(r.status || '').toUpperCase())
+    )
+  }, [date, selectedMonth, activeTab, payrollRuns])
 
+  const loadRegularizationsAndLocks = async () => {
+    try {
+      const [regRes, runsRes] = await Promise.all([
+        hrService.getRegularizations().catch(() => ({ data: [] })),
+        hrService.getPayrollRuns().catch(() => ({ data: [] })),
+      ])
+      setRegularizations(Array.isArray(regRes?.data) ? regRes.data : Array.isArray(regRes) ? regRes : [])
+      setPayrollRuns(Array.isArray(runsRes?.data) ? runsRes.data : Array.isArray(runsRes) ? runsRes : [])
+    } catch {
+      // ignore fallback
+    }
+  }
 
   const loadMine = async () => {
     setMyError('')
@@ -149,7 +139,7 @@ export default function Attendance() {
         hrService.getMyAttendanceHistory(user.id, 14),
       ])
       setMyToday(todayResponse.data)
-      setMyHistory(historyResponse.data || [])
+      setMyHistory(Array.isArray(historyResponse?.data) ? historyResponse.data : [])
     } catch (err) {
       setMyError(getErrorMessage(err))
     }
@@ -166,14 +156,15 @@ export default function Attendance() {
         hrService.getHolidays(scopedCompanies),
         hrService.getLeaveRequests(scopedCompanies, 'APPROVED'),
         hrService.getShifts(scopedCompanies),
-        companyService.getDepartments(),
+        hrService.getDepartments(),
       ])
 
-      setRoster(rosterRes.data || [])
-      setHolidays(holidaysRes.data || [])
-      setLeaves(leavesRes.data || [])
-      setShifts(shiftsRes.data || [])
-      setDepartments((deptsRes.data || []).filter((d) => d.is_active))
+      const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+      setRoster(toList(rosterRes))
+      setHolidays(toList(holidaysRes))
+      setLeaves(toList(leavesRes))
+      setShifts(toList(shiftsRes))
+      setDepartments(toList(deptsRes).filter((d) => d?.is_active !== false))
     } catch (err) {
       setRosterError(getErrorMessage(err))
     } finally {
@@ -184,26 +175,27 @@ export default function Attendance() {
 
   useEffect(() => {
     loadMine()
+    loadRegularizationsAndLocks()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [activeCompanyId])
 
   useEffect(() => {
     loadRoster(date)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, canManageTeam])
+  }, [date, canManageTeam, activeCompanyId])
 
   useEffect(() => {
-    if (activeTab === 'calendar') {
+    if (activeTab === 'calendar' && /^\d{4}-\d{2}$/.test(selectedMonth)) {
       const [year, month] = selectedMonth.split('-').map(Number)
       const startDate = `${selectedMonth}-01`
       const lastDay = new Date(year, month, 0).getDate()
       const endDate = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`
 
       hrService.getAttendanceRange(startDate, endDate)
-        .then((res) => setMonthAttendanceRecords(res.data || []))
+        .then((res) => setMonthAttendanceRecords(Array.isArray(res?.data) ? res.data : []))
         .catch(() => setMonthAttendanceRecords([]))
     }
-  }, [activeTab, selectedMonth])
+  }, [activeTab, selectedMonth, activeCompanyId])
 
 
   // Check In with Shift Grace Time Auto-calculation
@@ -284,15 +276,21 @@ export default function Attendance() {
       setRosterError('Attendance records for this month are locked by payroll.')
       return
     }
+    if (!status) return
 
     setRosterError('')
     try {
-      await hrService.markAttendance({
-        user: employeeId,
-        company: user.profile?.primary_company,
-        date,
-        status,
-      })
+      const existingRow = roster.find((r) => Number(r.employee?.id) === Number(employeeId))
+      if (existingRow?.attendance?.id) {
+        await hrService.updateAttendance(existingRow.attendance.id, { status })
+      } else {
+        await hrService.markAttendance({
+          user: employeeId,
+          company: existingRow?.employee?.primary_company || activeCompanyId || user.profile?.primary_company,
+          date,
+          status,
+        })
+      }
 
       logAudit({
         module: 'HRMS',
@@ -322,36 +320,23 @@ export default function Attendance() {
     setRosterError('')
 
     try {
-      let targets = roster
-      if (bulkCompany !== 'ALL') {
-        targets = targets.filter(
-          (r) => Number(r.employee.primary_company) === Number(bulkCompany)
-        )
-      }
+      const res = await hrService.bulkMarkAttendance({
+        date,
+        status: bulkStatus,
+        overwrite: Boolean(bulkOverwrite),
+      })
 
-      if (!bulkOverwrite) {
-        targets = targets.filter((r) => !r.attendance || r.attendance.status === 'NOT_MARKED')
-      }
-
-      for (const row of targets) {
-        await hrService.markAttendance({
-          user: row.employee.id,
-          company: row.employee.primary_company,
-          date,
-          status: bulkStatus,
-        })
-      }
-
+      const count = (res?.data?.created || 0) + (res?.data?.updated || 0)
       logAudit({
         module: 'HRMS',
         entity_type: 'Attendance',
         entity_id: `Bulk (${date})`,
         action: 'BULK_MARK',
-        description: `Bulk marked ${targets.length} employees as ${bulkStatus} for ${date}`,
+        description: `Bulk marked ${count} employees as ${bulkStatus} for ${date}`,
         user,
       })
 
-      setSuccessMsg(`Bulk marked ${targets.length} employee(s) as ${bulkStatus}.`)
+      setSuccessMsg(`Bulk marked ${count} employee(s) as ${bulkStatus}.`)
       setBulkModalOpen(false)
       await loadRoster(date)
     } catch (err) {
@@ -363,42 +348,41 @@ export default function Attendance() {
 
 
   // Regularization submission
-  const submitRegularization = (e) => {
+  const submitRegularization = async (e) => {
     e.preventDefault()
     if (!regForm.reason.trim()) {
       setMyError('Please provide a reason for the regularization request.')
       return
     }
 
-    const newReq = {
-      id: `REG-${Date.now()}`,
-      user_id: user.id,
-      user_name: `${user.first_name || ''} ${user.last_name || ''}`.trim() || user.username,
-      employee_code: user.profile?.employee_id || `EMP-${user.id}`,
-      date: regForm.date,
-      check_in: regForm.check_in,
-      check_out: regForm.check_out,
-      reason: regForm.reason.trim(),
-      status: 'PENDING',
-      created_at: new Date().toISOString(),
+    setBusy(true)
+    setMyError('')
+    try {
+      const res = await hrService.createRegularization({
+        date: regForm.date,
+        check_in: regForm.check_in,
+        check_out: regForm.check_out,
+        reason: regForm.reason.trim(),
+      })
+
+      logAudit({
+        module: 'HRMS',
+        entity_type: 'AttendanceRegularization',
+        entity_id: String(res?.data?.id || regForm.date),
+        action: 'APPLY',
+        description: `Submitted attendance regularization for ${regForm.date}`,
+        user,
+      })
+
+      setRegModalOpen(false)
+      setRegForm({ date: todayStr(), check_in: '09:00', check_out: '18:00', reason: '' })
+      setSuccessMsg('Regularization request submitted for manager approval.')
+      await loadRegularizationsAndLocks()
+    } catch (err) {
+      setMyError(getErrorMessage(err))
+    } finally {
+      setBusy(false)
     }
-
-    const nextList = [newReq, ...regularizations]
-    setRegularizations(nextList)
-    localStorage.setItem(REGULARIZATION_STORAGE_KEY, JSON.stringify(nextList))
-
-    logAudit({
-      module: 'HRMS',
-      entity_type: 'AttendanceRegularization',
-      entity_id: newReq.id,
-      action: 'APPLY',
-      description: `Submitted attendance regularization for ${newReq.date}`,
-      user,
-    })
-
-    setRegModalOpen(false)
-    setRegForm({ date: todayStr(), check_in: '09:00', check_out: '18:00', reason: '' })
-    setSuccessMsg('Regularization request submitted for manager approval.')
   }
 
   // Regularization approval/rejection
@@ -409,42 +393,34 @@ export default function Attendance() {
     }
 
     const req = regularizations.find((r) => r.id === regId)
-    if (!req) return
-
-    const nextList = regularizations.map((r) =>
-      r.id === regId
-        ? {
-            ...r,
-            status: decision,
-            decided_at: new Date().toISOString(),
-            decided_by: user.username,
-          }
-        : r
-    )
-    setRegularizations(nextList)
-    localStorage.setItem(REGULARIZATION_STORAGE_KEY, JSON.stringify(nextList))
-
-    if (decision === 'APPROVED') {
-      // Update the actual attendance record
-      await hrService.markAttendance({
-        user: req.user_id,
-        company: user.profile?.primary_company,
-        date: req.date,
-        status: 'PRESENT',
-      })
+    let reason = ''
+    if (decision === 'REJECTED') {
+      const promptVal = window.prompt('Reason for rejecting regularization (optional):')
+      if (promptVal === null) return
+      reason = promptVal.trim()
     }
 
-    logAudit({
-      module: 'HRMS',
-      entity_type: 'AttendanceRegularization',
-      entity_id: regId,
-      action: decision,
-      description: `${decision} regularization request for ${req.user_name} on ${req.date}`,
-      user,
-    })
+    setRosterError('')
+    try {
+      await hrService.decideRegularization(regId, decision, reason)
 
-    setSuccessMsg(`Regularization request ${decision.toLowerCase()}.`)
-    if (canManageTeam) await loadRoster(date)
+      logAudit({
+        module: 'HRMS',
+        entity_type: 'AttendanceRegularization',
+        entity_id: String(regId),
+        action: decision,
+        description: `${decision} regularization request for ${req?.employee_name || reqId} on ${req?.date || ''}`,
+        user,
+      })
+
+      setSuccessMsg(`Regularization request ${decision.toLowerCase()}.`)
+      await Promise.all([
+        loadRegularizationsAndLocks(),
+        canManageTeam ? loadRoster(date) : Promise.resolve(),
+      ])
+    } catch (err) {
+      setRosterError(getErrorMessage(err))
+    }
   }
 
 
@@ -475,6 +451,7 @@ export default function Attendance() {
 
   // Monthly Calendar Calculations
   const calendarDays = useMemo(() => {
+    if (!/^\d{4}-\d{2}$/.test(String(selectedMonth || ''))) return []
     const [year, month] = selectedMonth.split('-').map(Number)
     const daysInMonth = new Date(year, month, 0).getDate()
     const days = []
@@ -499,10 +476,12 @@ export default function Attendance() {
     let totalHours = 0
 
     empRecords.forEach((r) => {
-      if (r.status === 'PRESENT') present++
-      else if (r.status === 'LATE') late++
-      else if (r.status === 'HALF_DAY') halfDay++
-      else if (r.status === 'ABSENT') absent++
+      if (['PRESENT', 'WFH', 'EARLY_EXIT'].includes(r.status)) present++
+      else if (r.status === 'LATE') {
+        present++
+        late++
+      } else if (r.status === 'HALF_DAY') halfDay++
+      else if (['ABSENT', 'MISSING_PUNCH'].includes(r.status)) absent++
       else if (r.status === 'LEAVE') leave++
       else if (r.status === 'HOLIDAY') holiday++
       totalHours += Number(r.working_hours) || 0
@@ -536,11 +515,12 @@ export default function Attendance() {
       const contextBadge = getContextualDayBadge(employee, date)
       if (contextBadge?.status === 'LEAVE' || status === 'LEAVE') {
         onLeave++
-      } else if (status === 'PRESENT') {
+      } else if (['PRESENT', 'WFH', 'EARLY_EXIT'].includes(status)) {
         present++
-      } else if (status === 'ABSENT') {
+      } else if (['ABSENT', 'MISSING_PUNCH'].includes(status)) {
         absent++
       } else if (status === 'LATE') {
+        present++
         late++
       } else if (status === 'HALF_DAY') {
         halfDay++
@@ -591,9 +571,9 @@ export default function Attendance() {
     setEditModalData(row)
     setEditForm({
       status: row.attendance?.status || 'PRESENT',
-      check_in: row.attendance?.check_in ? new Date(row.attendance.check_in).toTimeString().slice(0, 5) : '09:00',
-      check_out: row.attendance?.check_out ? new Date(row.attendance.check_out).toTimeString().slice(0, 5) : '18:00',
-      remarks: row.attendance?.remarks || '',
+      check_in: row.attendance?.check_in ? formatTime24(row.attendance.check_in) : '09:00',
+      check_out: row.attendance?.check_out ? formatTime24(row.attendance.check_out) : '18:00',
+      remarks: row.attendance?.notes || row.attendance?.remarks || '',
     })
   }
 
@@ -606,15 +586,37 @@ export default function Attendance() {
     }
 
     setEditSaving(true)
+    setRosterError('')
     try {
-      await hrService.markAttendance({
-        user: editModalData.employee.id,
-        company: editModalData.employee.primary_company,
-        date,
+      const checkInIso = editForm.check_in ? `${date}T${editForm.check_in}:00+05:30` : null
+      let checkOutIso = null
+      if (editForm.check_out) {
+        let outDate = date
+        if (editForm.check_in && editForm.check_out < editForm.check_in) {
+          const d = new Date(`${date}T00:00:00Z`)
+          d.setUTCDate(d.getUTCDate() + 1)
+          outDate = d.toISOString().slice(0, 10)
+        }
+        checkOutIso = `${outDate}T${editForm.check_out}:00+05:30`
+      }
+
+      const payload = {
         status: editForm.status,
-        check_in: `${date}T${editForm.check_in}:00`,
-        check_out: `${date}T${editForm.check_out}:00`,
-      })
+        check_in: checkInIso,
+        check_out: checkOutIso,
+        notes: editForm.remarks.trim(),
+      }
+
+      if (editModalData.attendance?.id) {
+        await hrService.updateAttendance(editModalData.attendance.id, payload)
+      } else {
+        await hrService.markAttendance({
+          ...payload,
+          user: editModalData.employee.id,
+          company: editModalData.employee.primary_company || activeCompanyId,
+          date,
+        })
+      }
 
       logAudit({
         module: 'HRMS',
@@ -643,7 +645,7 @@ export default function Attendance() {
       `"${employee.display_name || ''}"`,
       `"${employee.department?.name || 'General'}"`,
       `"${employee.shift?.name || 'Standard'}"`,
-      employee.company?.code || '—',
+      employee.company?.code || companyDisplayName(employee.primary_company) || '—',
       attendance?.status || 'NOT_MARKED',
       timeOf(attendance?.check_in),
       timeOf(attendance?.check_out),
@@ -984,17 +986,17 @@ export default function Attendance() {
 
                             <td>
                               <div style={{ fontWeight: 600, color: '#1e293b' }}>
-                                {employee.department?.name || 'General'}
+                                {employee.department?.name || employee.department || 'General'}
                               </div>
                               <div style={{ fontSize: 11, color: '#64748b' }}>
-                                {employee.shift?.name || 'Standard Day'}
+                                {employee.shift_details?.name || employee.shift_name || employee.shift?.name || 'Standard Day'}
                               </div>
                             </td>
 
                             <td>
-                              {employee.company ? (
+                              {employee.company || employee.primary_company ? (
                                 <span className="company-code" style={{ fontSize: 11 }}>
-                                  {employee.company.code}
+                                  {employee.company?.code || companyDisplayName(employee.primary_company)}
                                 </span>
                               ) : (
                                 '—'
@@ -1169,8 +1171,8 @@ export default function Attendance() {
                       const empMonthRecs = monthAttendanceRecords.filter(
                         (r) => Number(r.user) === Number(employee.id)
                       )
-                      const presentCount = empMonthRecs.filter((r) => r.status === 'PRESENT').length
-                      const absentCount = empMonthRecs.filter((r) => r.status === 'ABSENT').length
+                      const presentCount = empMonthRecs.filter((r) => ['PRESENT', 'LATE', 'WFH', 'EARLY_EXIT'].includes(r.status)).length
+                      const absentCount = empMonthRecs.filter((r) => ['ABSENT', 'MISSING_PUNCH'].includes(r.status)).length
 
                       return (
                         <tr key={employee.id}>
@@ -1181,7 +1183,7 @@ export default function Attendance() {
 
                           {calendarDays.map((dayStr) => {
                             const rec = empMonthRecs.find((r) => r.date === dayStr)
-                            const isWeekend = new Date(dayStr).getDay() === 0
+                            const isWeekend = new Date(`${dayStr}T12:00:00Z`).getUTCDay() === 0
 
                             let code = '—'
                             if (rec?.status === 'PRESENT') code = 'P'
@@ -1190,7 +1192,10 @@ export default function Attendance() {
                             else if (rec?.status === 'HALF_DAY') code = 'HD'
                             else if (rec?.status === 'LEAVE') code = 'LV'
                             else if (rec?.status === 'HOLIDAY') code = 'H'
-                            else if (isWeekend) code = 'WO'
+                            else if (rec?.status === 'WFH') code = 'W'
+                            else if (rec?.status === 'EARLY_EXIT') code = 'EE'
+                            else if (rec?.status === 'MISSING_PUNCH') code = 'MP'
+                            else if (rec?.status === 'WEEKLY_OFF' || isWeekend) code = 'WO'
 
                             return (
                               <td key={dayStr}>
@@ -1377,13 +1382,13 @@ export default function Attendance() {
                 ) : (
                   regularizations.map((req) => (
                     <tr key={req.id}>
-                      <td><span className="company-code">{req.id}</span></td>
+                      <td><span className="company-code">REG-{req.id}</span></td>
                       <td>
-                        <strong>{req.user_name}</strong>
-                        <div style={{ fontSize: 11, color: '#6d859a' }}>{req.employee_code}</div>
+                        <strong>{req.employee_name || req.user_name || 'Employee'}</strong>
+                        <div style={{ fontSize: 11, color: '#6d859a' }}>{req.employee_code || `EMP-${req.user}`}</div>
                       </td>
                       <td><strong>{req.date}</strong></td>
-                      <td>{req.check_in} &ndash; {req.check_out}</td>
+                      <td>{String(req.check_in || '').slice(0, 5)} &ndash; {String(req.check_out || '').slice(0, 5)}</td>
                       <td>{req.reason}</td>
                       <td>
                         <span
@@ -1426,7 +1431,7 @@ export default function Attendance() {
                             </>
                           ) : (
                             <span style={{ fontSize: 11, color: '#64748b' }}>
-                              Processed by {req.decided_by || 'Admin'}
+                              Processed by {req.actioned_by_name || req.decided_by || 'Admin'}
                             </span>
                           )}
                         </td>
