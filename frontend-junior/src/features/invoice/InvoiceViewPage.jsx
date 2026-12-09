@@ -18,6 +18,9 @@ import {
   generateInvoiceNumber,
   amountInWordsINR,
 } from './invoiceService'
+import { cleanGstin, customerGstin, deriveStateCode, fillInvoiceCustomerGstin } from './invoiceGstin'
+import AsyncSearchSelect from '../operations/AsyncSearchSelect'
+import { listCustomers } from '../operations/customersService'
 import api from '../../api/axios'
 import { getErrorMessage } from '../../utils/errors'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
@@ -2132,7 +2135,10 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
             value={selectedCustomer?.id || ''}
             selected={selectedCustomer}
             onChange={selectInvoiceCustomer}
-            fetchOptions={searchCustomers}
+            fetchOptions={async (search) => {
+              const { results } = await listCustomers(compId, { search, pageSize: 25, isActive: true })
+              return results
+            }}
             getOptionLabel={(option) => option.name}
             getOptionMeta={(option) => [option.code, customerGstin(null, option)].filter(Boolean).join(' · ')}
             placeholder="Search Customer Master"

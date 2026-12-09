@@ -6,7 +6,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -1656,7 +1657,7 @@ class PurchaseRequestAuditTests(PurchaseRequestTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentTransitionTests(TransactionTestCase):
+class ConcurrentTransitionTests(SerializedPostgresTestCase):
     # TransactionTestCase flushes the whole database after every test
     # method (not just this test's own rows) unless told to restore the
     # migration-seeded data first - this class now has more than one test
@@ -1664,7 +1665,6 @@ class ConcurrentTransitionTests(TransactionTestCase):
     # (from the permissions app's data migrations) must still be present
     # for the second method to run, or every grant_company_permission()
     # call in it fails with "Unknown permission code(s)".
-    serialized_rollback = True
 
 
     def test_concurrent_submit_produces_exactly_one_transition(self):

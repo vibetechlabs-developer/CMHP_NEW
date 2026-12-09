@@ -7,7 +7,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -1245,8 +1246,7 @@ class PurchaseOrderAuditTests(PurchaseOrderTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentPurchaseOrderCreationTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentPurchaseOrderCreationTests(SerializedPostgresTestCase):
 
     def test_concurrent_create_produces_exactly_one_po(self):
         from django.db import connection
@@ -1299,8 +1299,7 @@ class ConcurrentPurchaseOrderCreationTests(TransactionTestCase):
         self.assertEqual(PurchaseOrder.objects.filter(source_purchase_request=pr).count(), 1)
 
 
-class ConcurrentIssueVersusCancelTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentIssueVersusCancelTests(SerializedPostgresTestCase):
 
     def test_concurrent_issue_and_cancel_produce_exactly_one_winner(self):
         """Issue and cancel both lock the same PurchaseOrder row

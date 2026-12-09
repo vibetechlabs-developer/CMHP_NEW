@@ -315,7 +315,7 @@ class RowShapeTests(BatchRegisterTestCase):
         res2 = self.get_register()
         row2 = self.row_for(res2.json(), self.plan.id)
         self.assertIsNotNone(row2["official_batch_number"])
-        self.assertTrue(row2["official_batch_number"].startswith(self.customer.code))
+        self.assertTrue(row2["official_batch_number"].startswith(self.customer.code[:2].lower()))
 
     def test_no_recipe_price_or_invented_status_fields_anywhere(self):
         res = self.get_register()

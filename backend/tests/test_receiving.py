@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -1193,8 +1194,7 @@ class GoodsReceiptAuditTests(GoodsReceiptTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentPostingTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentPostingTests(SerializedPostgresTestCase):
 
     def test_concurrent_posting_prevents_over_receipt(self):
         """Two receipts, each for 60 units against a 100-unit ordered

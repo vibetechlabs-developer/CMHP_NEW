@@ -334,9 +334,8 @@ export default function ControlSampleRegisterTab() {
                     <td><div className="control-samples-actions">
                       <Button size="sm" variant="secondary" onClick={() => setDetails(sample)}>View</Button>
                       {canEditSamples && sample.status !== 'DISPOSED' && <>
-                        <Button size="sm" variant="secondary" onClick={() => openSampleChange('edit', sample)}>Edit</Button>
-                        <Button size="sm" variant="secondary" onClick={() => openDisposal(sample)}>Record disposal</Button>
-                        <Button size="sm" variant="danger" onClick={() => openSampleChange('delete', sample)}>Delete</Button>
+                        <Button size="sm" variant="secondary" onClick={() => { setFormError(''); setEditingSample(sample) }}>Edit</Button>
+                        {sample.status === 'DUE_DISPOSAL' && <Button size="sm" variant="secondary" onClick={() => openDisposal(sample)}>Discard</Button>}
                       </>}
                     </div></td>
                   </tr>

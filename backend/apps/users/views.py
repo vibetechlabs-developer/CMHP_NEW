@@ -110,11 +110,26 @@ class UserListCreateView(generics.ListCreateAPIView):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        _assert_non_superuser_cannot_touch_admin(
-            request.user, target_role=serializer.validated_data.get("role", "")
-        )
+        data = dict(serializer.validated_data)
+        _assert_non_superuser_cannot_touch_admin(request.user, target_role=data.get("role", ""))
+        company_id = data.pop("company_id", None)
+        role_ids = set(data.pop("role_ids", ()))
         try:
-            user = create_user(actor=request.user, **serializer.validated_data)
+            with transaction.atomic():
+                company = None
+                roles = []
+                if company_id is not None:
+                    company = Company.objects.filter(pk=company_id, is_active=True).first()
+                    if company is None:
+                        raise exceptions.ValidationError({"company_id": "Select an active company."})
+                    roles = list(CompanyRole.objects.filter(pk__in=role_ids, company=company, is_active=True))
+                    if len(roles) != len(role_ids):
+                        raise exceptions.ValidationError({"role_ids": "Select active roles from the selected company."})
+                user = create_user(actor=request.user, **data)
+                if company is not None:
+                    membership, _ = assign_company_membership(actor=request.user, user=user, company=company)
+                    for role in roles:
+                        assign_membership_role(actor=request.user, membership=membership, role=role)
         except IntegrityError:
             raise _duplicate_user_error()
         return Response(UserSerializer(user).data, status=201)

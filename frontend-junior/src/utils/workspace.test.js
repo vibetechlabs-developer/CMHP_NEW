@@ -58,7 +58,7 @@ describe('getAvailableWorkspaces - real company names', () => {
     expect(companyA.name).toBe('Acme Pharma Pvt Ltd')
   })
 
-  it('falls back to the generic "Company A"/"Company B" label when no real company bridge exists', () => {
+  it('uses the configured workspace labels when no real company bridge exists', () => {
     const user = baseUser({
       profile: { companies: [1, 2], real_companies: [] },
     })
@@ -67,8 +67,8 @@ describe('getAvailableWorkspaces - real company names', () => {
     const companyA = options.find((o) => o.id === WORKSPACES.COMPANY_A)
     const companyB = options.find((o) => o.id === WORKSPACES.COMPANY_B)
 
-    expect(companyA.name).toBe('Company A')
-    expect(companyB.name).toBe('Company B')
+    expect(companyA.name).toBe('CMHP Pharma')
+    expect(companyB.name).toBe('Tej Biocare')
   })
 
   it('never shows the Company B real name on the Company A slot, or vice versa', () => {

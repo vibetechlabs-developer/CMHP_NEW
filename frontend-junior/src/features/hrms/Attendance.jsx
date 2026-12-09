@@ -411,7 +411,7 @@ export default function Attendance() {
         entity_type: 'AttendanceRegularization',
         entity_id: String(regId),
         action: decision,
-        description: `${decision} regularization request for ${req?.employee_name || reqId} on ${req?.date || ''}`,
+        description: `${decision} regularization request for ${req?.employee_name || regId} on ${req?.date || ''}`,
         user,
       })
 

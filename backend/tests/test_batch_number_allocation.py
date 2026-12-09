@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -491,8 +492,7 @@ class AllocationBehaviorTests(AllocationTestCase):
         self.assertEqual(stored.version, 2)
 
 
-class ConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix, code="GER"):
         superuser = make_superuser(f"cadmin{suffix}")

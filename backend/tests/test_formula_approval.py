@@ -16,7 +16,8 @@ from django.contrib import admin as django_admin
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import F
-from django.test import RequestFactory, TransactionTestCase
+from django.test import RequestFactory
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
@@ -798,8 +799,7 @@ class BackfillMigrationTests(ApprovalBase):
         self.assertEqual(FormulaRevision.objects.get(pk=revision["id"]).status, "DRAFT")
 
 
-class ApprovalConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ApprovalConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix):
         superuser = tf.make_superuser(f"apadmin{suffix}")

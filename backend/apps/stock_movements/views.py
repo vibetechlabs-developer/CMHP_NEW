@@ -10,7 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.catalog.models import Material, MaterialReorderSetting
+from apps.catalog.models import Material
 from apps.common.errors import translate_django_validation_error
 from apps.companies.models import Company
 from apps.common.pagination import BoundedPageNumberPagination
@@ -46,7 +46,6 @@ from apps.stock_movements.serializers import (
     StockMovementSerializer,
 )
 from apps.stock_movements.services import (
-    batch_net_recorded_balances,
     cancel_material_issue,
     compute_issued_balances,
     compute_stock_balances,
@@ -60,6 +59,7 @@ from apps.stock_movements.services import (
     list_production_custodies,
     material_issue_movements_queryset,
     material_register_balances,
+    material_stock_summary,
     net_recorded_balances,
     post_material_issue,
     record_defect_classification,
@@ -281,28 +281,7 @@ class MaterialStockSummaryView(APIView):
     def get(self, request, store_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
         companies = companies_with_receipt_view_access(request.user)
-        active_materials = dict(Material.objects.filter(is_active=True).values_list("id", "base_unit_id"))
-        balances = batch_net_recorded_balances(
-            store=store, accessible_companies=companies, material_ids=list(active_materials),
-        )
-        quantities = {}
-        for (material_id, unit_id, _), row in balances.items():
-            if unit_id == active_materials[material_id]:
-                quantities[material_id] = quantities.get(material_id, 0) + row["net_quantity"]
-
-        reorder_levels = dict(MaterialReorderSetting.objects.filter(
-            store=store, material__is_active=True,
-        ).values_list("material_id", "reorder_level"))
-        in_stock = sum(quantity > 0 for quantity in quantities.values())
-        low_stock = sum(
-            0 < quantities.get(material_id, 0) <= level
-            for material_id, level in reorder_levels.items()
-        )
-        return Response({
-            "in_stock": in_stock,
-            "low_stock": low_stock if reorder_levels else None,
-            "out_of_stock": len(active_materials) - in_stock,
-        })
+        return Response(material_stock_summary(store=store, accessible_companies=companies))
 
 
 REGISTER_ALLOWED_PARAMS = {"page", "page_size", "posted_from", "posted_to", "search", "supplier"}

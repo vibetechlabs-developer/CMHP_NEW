@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -662,8 +663,7 @@ class CustomerAdminTests(TestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentCustomerTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentCustomerTests(SerializedPostgresTestCase):
 
     def test_concurrent_update_produces_exactly_one_winner(self):
         superuser = make_superuser("concurrentcustadmin")

@@ -16,7 +16,7 @@ import {
   selectActiveCompanyId,
   selectActiveCompanyKey,
 } from '../../utils/companySelectors'
-import { listSalesOrders } from '../operations/salesOrdersService'
+import { getSalesOrderSummary, listSalesOrders } from '../operations/salesOrdersService'
 import { listProducts } from '../products/productsService'
 import { listUsers } from '../companies/usersApiService'
 import { getMyStores, getStoreSummary } from '../store/storeService'
@@ -71,6 +71,27 @@ function isWithinRange(dateStr, rangeType, customStart, customEnd) {
   }
 
   return true
+}
+
+function orderDateBounds(range, from, to) {
+  const now = new Date()
+  const localDate = (date) => (
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  )
+  const today = localDate(now)
+  switch (range) {
+    case 'TODAY': return { from: today, to: today }
+    case 'THIS_WEEK': {
+      const start = new Date(now)
+      start.setDate(start.getDate() - 7)
+      return { from: localDate(start), to: today }
+    }
+    case 'THIS_MONTH':
+      return { from: localDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: localDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }
+    case 'THIS_YEAR': return { from: `${now.getFullYear()}-01-01`, to: `${now.getFullYear()}-12-31` }
+    case 'CUSTOM': return { from, to }
+    default: return {}
+  }
 }
 
 function getTimeBasedGreeting(hour) {
@@ -195,11 +216,12 @@ export default function Dashboard() {
   const [customEnd, setCustomEnd] = useState('')
 
   // Live Backend Data
-  const [realOrders, setRealOrders] = useState(null)
-  const [realProducts, setRealProducts] = useState(null)
+  const [orderData, setOrderData] = useState(null)
+  const [productData, setProductData] = useState(null)
+  const [orderSummary, setOrderSummary] = useState(null)
   const [realUsers, setRealUsers] = useState(null)
   const [realStoreSummary, setRealStoreSummary] = useState(null)
-  const [realPurchaseOrders, setRealPurchaseOrders] = useState([])
+  const [purchaseOrderCount, setPurchaseOrderCount] = useState(null)
   // Live HRMS summary: { kpis: { totalEmployees, presentToday, onLeaveToday, ... }, ... }
   const [realHrmsSummary, setRealHrmsSummary] = useState(null)
   const [realHrmsAuditLogs, setRealHrmsAuditLogs] = useState([])
@@ -213,7 +235,9 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!targetCompanyId || !pageAccessLoaded) return
+    let active = true
     setLoadingData(true)
+    setPurchaseOrderCount(null)
 
     const tasks = []
 
@@ -240,24 +264,24 @@ export default function Dashboard() {
     if (canViewOrders) {
       tasks.push(
         listSalesOrders(targetCompanyId, { pageSize: 100 })
-          .then((res) => setRealOrders(res.results || []))
-          .catch(() => setRealOrders(null))
+          .then((data) => { if (active) setOrderData({ companyId: targetCompanyId, ...data }) })
+          .catch(() => { if (active) setOrderData(null) })
       )
     }
 
     if (canViewProducts) {
       tasks.push(
-        listProducts(targetCompanyId, { pageSize: 100 })
-          .then((res) => setRealProducts(res.results || []))
-          .catch(() => setRealProducts(null))
+        listProducts(targetCompanyId, { pageSize: 5 })
+          .then((data) => { if (active) setProductData({ companyId: targetCompanyId, ...data }) })
+          .catch(() => { if (active) setProductData(null) })
       )
     }
 
     if (canView('purchasing')) {
       tasks.push(
-        listPurchaseOrders(targetCompanyId, { pageSize: 100 })
-          .then((res) => setRealPurchaseOrders(res.results || []))
-          .catch(() => setRealPurchaseOrders([]))
+        listPurchaseOrders(targetCompanyId, { pageSize: 1 })
+          .then((res) => { if (active) setPurchaseOrderCount(res.count) })
+          .catch(() => { if (active) setPurchaseOrderCount(null) })
       )
     }
 
@@ -298,7 +322,8 @@ export default function Dashboard() {
       )
     }
 
-    Promise.allSettled(tasks).finally(() => setLoadingData(false))
+    Promise.allSettled(tasks).finally(() => { if (active) setLoadingData(false) })
+    return () => { active = false }
   }, [
     targetCompanyId,
     pageAccessLoaded,
@@ -316,21 +341,35 @@ export default function Dashboard() {
     canView,
   ])
 
+  useEffect(() => {
+    setOrderSummary(null)
+    if (!targetCompanyId || !canViewOrders) return
+    const bounds = orderDateBounds(dateRange, customStart, customEnd)
+    if (bounds.from && bounds.to && bounds.from > bounds.to) return
+
+    let active = true
+    getSalesOrderSummary(targetCompanyId, bounds)
+      .then((summary) => { if (active) setOrderSummary(summary) })
+      .catch(() => { if (active) setOrderSummary(null) })
+    return () => { active = false }
+  }, [targetCompanyId, canViewOrders, dateRange, customStart, customEnd])
+
   /* =========================================================
      COMPANY DATA EXTRACTION (Strict Company Separation)
      ========================================================= */
 
-  const companyProducts = useMemo(() => {
-    if (realProducts !== null) return realProducts
-    const list = erpState.byCompany?.[compKey]?.products || erpState.products || []
-    return list.filter((p) => !p.company || Number(p.company) === targetCompanyId)
-  }, [realProducts, erpState, compKey, targetCompanyId])
+  const companyProducts = useMemo(
+    () => canViewProducts && productData?.companyId === targetCompanyId ? productData.results || [] : [],
+    [canViewProducts, productData, targetCompanyId],
+  )
+  const totalProducts = canViewProducts && productData?.companyId === targetCompanyId
+    ? productData.count
+    : null
 
-  const companyOrders = useMemo(() => {
-    if (realOrders !== null) return realOrders
-    const list = erpState.byCompany?.[compKey]?.orders || erpState.orders || []
-    return list.filter((o) => !o.company || Number(o.company) === targetCompanyId)
-  }, [realOrders, erpState, compKey, targetCompanyId])
+  const companyOrders = useMemo(
+    () => canViewOrders && orderData?.companyId === targetCompanyId ? orderData.results || [] : [],
+    [canViewOrders, orderData, targetCompanyId],
+  )
 
   const companyInvoices = useMemo(() => {
     const list = erpState.byCompany?.[compKey]?.invoices || erpState.invoices || []
@@ -365,64 +404,13 @@ export default function Dashboard() {
 
   // KPI Metrics
   const kpiData = useMemo(() => {
-    // Orders
-    const totalOrders = filteredOrders.length
-    let pendingOrders = 0
-    let overdueOrders = 0
-
-    const todayStr = new Date().toISOString().slice(0, 10)
-    filteredOrders.forEach((o) => {
-      const st = String(o.status || 'DRAFT').toUpperCase()
-      if (['DRAFT', 'PENDING', 'CONFIRMED', 'IN_PRODUCTION', 'QC_PENDING'].includes(st)) {
-        pendingOrders++
-      }
-      const deadline = o.requested_delivery_date || o.delivery_deadline || o.delivery_date
-      if (deadline && deadline < todayStr && !['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(st)) {
-        overdueOrders++
-      }
-    })
-
-    // Products & Stock
-    const totalProducts = companyProducts.length
-    let lowStockProducts = 0
-    if (realStoreSummary?.low_stock_items?.length !== undefined) {
-      lowStockProducts = realStoreSummary.low_stock_items.length
-    } else {
-      companyProducts.forEach((p) => {
-        const stock = Number(p.current_stock || 0)
-        const reorder = Number(p.reorder_level || 0)
-        if (stock <= reorder) lowStockProducts++
-      })
-    }
-
-    // Revenue: use real order subtotals from the backend (no standalone invoice model exists)
-    // filteredOrders come from the live Sales Orders API — use subtotal (sum of line_amounts)
-    let totalRevenue = 0
-    let amountCollected = 0
-    filteredOrders.forEach((o) => {
-      // subtotal is returned by the backend serializer as the pre-tax sum of line_amounts
-      const val = Number(o.subtotal || 0)
-      totalRevenue += val
-      // CONFIRMED orders = revenue committed/collected
-      const st = String(o.status || 'DRAFT').toUpperCase()
-      if (st === 'CONFIRMED') {
-        amountCollected += val
-      }
-    })
-    // If orders have no subtotal (older serializer), fall back to line math
-    if (totalRevenue === 0 && filteredOrders.length > 0) {
-      filteredOrders.forEach((o) => {
-        const val = (o.lines || []).reduce(
-          (sum, l) => sum + (Number(l.line_amount) || Number(l.quantity) * Number(l.unit_price) || 0),
-          0,
-        )
-        totalRevenue += val
-        if (String(o.status || '').toUpperCase() === 'CONFIRMED') {
-          amountCollected += val
-        }
-      })
-    }
-    const outstandingRevenue = Math.max(0, totalRevenue - amountCollected)
+    const totalOrders = orderSummary?.total ?? null
+    const pendingOrders = orderSummary?.pending ?? null
+    const overdueOrders = orderSummary?.overdue ?? null
+    const lowStockProducts = realStoreSummary?.low_stock ?? realStoreSummary?.low_stock_items?.length ?? null
+    const totalRevenue = orderSummary ? Number(orderSummary.order_value) : null
+    const confirmedValue = orderSummary ? Number(orderSummary.confirmed_value) : null
+    const draftValue = orderSummary ? totalRevenue - confirmedValue : null
 
     // Staff / HRMS — live PostgreSQL counts from HRMS Dashboard Summary API
     const totalEmployees = realHrmsSummary?.kpis?.totalEmployees ?? companyEmployees.length
@@ -435,18 +423,18 @@ export default function Dashboard() {
       totalProducts,
       lowStockProducts,
       totalRevenue,
-      amountCollected,
-      outstandingRevenue,
+      confirmedValue,
+      draftValue,
       totalEmployees,
       presentToday,
-      totalPurchaseOrders: realPurchaseOrders.length,
+      totalPurchaseOrders: purchaseOrderCount,
     }
   }, [
-    filteredOrders,
-    companyProducts,
+    orderSummary,
+    totalProducts,
     realStoreSummary,
     companyEmployees,
-    realPurchaseOrders,
+    purchaseOrderCount,
     realHrmsSummary,
   ])
 
@@ -539,6 +527,7 @@ export default function Dashboard() {
     const monthMap = new Map(months.map((m) => [m.key, m]))
 
     companyOrders.forEach((o) => {
+      if (o.currency !== 'INR') return
       const dateStr = o.order_date || o.created_at || ''
       const key = dateStr.slice(0, 7)
       if (monthMap.has(key)) {
@@ -594,10 +583,8 @@ export default function Dashboard() {
         isMaterial: true,
       }))
     }
-    return companyProducts
-      .filter((p) => Number(p.current_stock || 0) <= Number(p.reorder_level || 0))
-      .slice(0, 5)
-  }, [realStoreSummary, companyProducts])
+    return []
+  }, [realStoreSummary])
 
   // 7. HR Snapshot
   const hrSnapshot = useMemo(() => {
@@ -912,12 +899,11 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
                   📋
                 </span>
-                <Sparkline data={ordersTrendData.length > 1 ? ordersTrendData.map((d) => d.value) : [0, Math.max(kpiData.totalOrders, 1)]} color="#2563eb" />
+                <Sparkline data={ordersTrendData.map((d) => d.value)} color="#2563eb" />
               </div>
-              <div className="dash-kpi-val">{kpiData.totalOrders}</div>
+              <div className="dash-kpi-val">{kpiData.totalOrders ?? '—'}</div>
               <div className="dash-kpi-title">Total Orders</div>
               <div className="dash-kpi-footer">
-                <span style={{ color: '#16a34a', fontWeight: 600 }}>↑ Active</span>
                 <span>View Orders →</span>
               </div>
             </Link>
@@ -928,10 +914,9 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>
                   ⏳
                 </span>
-                <Sparkline data={[5, 7, 4, 8, 6, 9, Math.max(kpiData.pendingOrders, 1)]} color="#ca8a04" />
               </div>
               <div className="dash-kpi-val" style={{ color: '#ca8a04' }}>
-                {kpiData.pendingOrders}
+                {kpiData.pendingOrders ?? '—'}
               </div>
               <div className="dash-kpi-title">Pending Orders</div>
               <div className="dash-kpi-footer">
@@ -946,10 +931,9 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#fef2f2', color: '#dc2626' }}>
                   ⚠️
                 </span>
-                <Sparkline data={[2, 1, 3, 2, 4, 1, Math.max(kpiData.overdueOrders, 1)]} color="#dc2626" />
               </div>
               <div className="dash-kpi-val" style={{ color: '#dc2626' }}>
-                {kpiData.overdueOrders}
+                {kpiData.overdueOrders ?? '—'}
               </div>
               <div className="dash-kpi-title">Overdue Orders</div>
               <div className="dash-kpi-footer">
@@ -968,9 +952,8 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#0284c7' }}>
                   💊
                 </span>
-                <Sparkline data={[12, 14, 16, 15, 18, 20, Math.max(kpiData.totalProducts, 1)]} color="#0284c7" />
               </div>
-              <div className="dash-kpi-val">{kpiData.totalProducts}</div>
+              <div className="dash-kpi-val">{kpiData.totalProducts ?? '—'}</div>
               <div className="dash-kpi-title">Formulation SKUs</div>
               <div className="dash-kpi-footer">
                 <span>Catalog items</span>
@@ -984,10 +967,9 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#fff7ed', color: '#ea580c' }}>
                   📉
                 </span>
-                <Sparkline data={[4, 3, 5, 2, 4, 6, Math.max(kpiData.lowStockProducts, 1)]} color="#ea580c" />
               </div>
               <div className="dash-kpi-val" style={{ color: '#ea580c' }}>
-                {kpiData.lowStockProducts}
+                {kpiData.lowStockProducts ?? '—'}
               </div>
               <div className="dash-kpi-title">Low Stock Items</div>
               <div className="dash-kpi-footer">
@@ -1006,10 +988,9 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>
                   ₹
                 </span>
-                <Sparkline data={[100, 140, 130, 180, 170, 210, Math.max(kpiData.totalRevenue / 1000, 1)]} color="#7c3aed" />
               </div>
               <div className="dash-kpi-val" style={{ color: '#7c3aed', fontSize: 20 }}>
-                ₹{kpiData.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                {kpiData.totalRevenue === null ? '—' : `₹${kpiData.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
               </div>
               <div className="dash-kpi-title">Total Invoiced</div>
               <div className="dash-kpi-footer">
@@ -1018,21 +999,20 @@ export default function Dashboard() {
               </div>
             </Link>
 
-            {/* Card 7: Amount Collected */}
+            {/* Card 7: Confirmed Order Value */}
             <Link to="/invoices" className="dash-kpi-link">
               <div className="dash-kpi-head">
                 <span className="dash-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
                   💵
                 </span>
-                <Sparkline data={[80, 110, 100, 150, 140, 180, Math.max(kpiData.amountCollected / 1000, 1)]} color="#16a34a" />
               </div>
               <div className="dash-kpi-val" style={{ color: '#16a34a', fontSize: 20 }}>
-                ₹{kpiData.amountCollected.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                {kpiData.confirmedValue === null ? '—' : `₹${kpiData.confirmedValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
               </div>
-              <div className="dash-kpi-title">Amount Collected</div>
+              <div className="dash-kpi-title">Confirmed Order Value</div>
               <div className="dash-kpi-footer">
-                <span style={{ color: '#16a34a', fontWeight: 600 }}>Realized Cash</span>
-                <span>Collections →</span>
+                <span style={{ color: '#16a34a', fontWeight: 600 }}>Confirmed orders</span>
+                <span>Orders →</span>
               </div>
             </Link>
 
@@ -1042,14 +1022,13 @@ export default function Dashboard() {
                 <span className="dash-kpi-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>
                   🧾
                 </span>
-                <Sparkline data={[20, 30, 30, 30, 30, 30, Math.max(kpiData.outstandingRevenue / 1000, 1)]} color="#e11d48" />
               </div>
               <div className="dash-kpi-val" style={{ color: '#e11d48', fontSize: 20 }}>
-                ₹{kpiData.outstandingRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                {kpiData.draftValue === null ? '—' : `₹${kpiData.draftValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
               </div>
-              <div className="dash-kpi-title">Outstanding Due</div>
+              <div className="dash-kpi-title">Draft Order Value</div>
               <div className="dash-kpi-footer">
-                <span style={{ color: '#e11d48', fontWeight: 600 }}>Receivables</span>
+                <span style={{ color: '#e11d48', fontWeight: 600 }}>Unconfirmed orders</span>
                 <span>Track →</span>
               </div>
             </Link>
@@ -1062,7 +1041,6 @@ export default function Dashboard() {
               <span className="dash-kpi-icon" style={{ background: '#f0fdfa', color: '#0d9488' }}>
                 👥
               </span>
-              <Sparkline data={[5, 6, 7, 7, 8, 8, Math.max(kpiData.totalEmployees, 1)]} color="#0d9488" />
             </div>
             <div className="dash-kpi-val">{kpiData.totalEmployees}</div>
             <div className="dash-kpi-title">Staff Members</div>
@@ -1079,7 +1057,9 @@ export default function Dashboard() {
               <span className="dash-kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
                 ✅
               </span>
-              <Sparkline data={realHrmsSummary?.attendanceTrend?.length > 1 ? realHrmsSummary.attendanceTrend.map((d) => d.value) : [4, 5, 5, 6, 7, 6, Math.max(kpiData.presentToday, 1)]} color="#059669" />
+              {realHrmsSummary?.attendanceTrend?.length > 1 && (
+                <Sparkline data={realHrmsSummary.attendanceTrend.map((d) => d.value)} color="#059669" />
+              )}
             </div>
             <div className="dash-kpi-val" style={{ color: '#059669' }}>
               {kpiData.presentToday}
@@ -1103,10 +1083,10 @@ export default function Dashboard() {
                 <div className="dash-panel-header">
                   <div>
                     <h3>Orders Velocity Trend</h3>
-                    <p>Daily volume of commercial sales orders</p>
+                    <p>Daily volume from the latest 100 orders</p>
                   </div>
                   <span style={{ fontSize: 13, fontWeight: 700, color: '#2563eb' }}>
-                    {kpiData.totalOrders} Orders
+                    {kpiData.totalOrders ?? '—'} Orders
                   </span>
                 </div>
                 <AreaTrendChart data={ordersTrendData} color="#2563eb" />
@@ -1117,7 +1097,7 @@ export default function Dashboard() {
                 <div className="dash-panel-header">
                   <div>
                     <h3>Orders Pipeline Distribution</h3>
-                    <p>Breakdown across dispatch &amp; production phases</p>
+                    <p>Status breakdown from the latest 100 orders</p>
                   </div>
                   <Link to="/orders" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
                     View Pipeline →
@@ -1128,7 +1108,7 @@ export default function Dashboard() {
                   <div style={{ width: 140, height: 140 }}>
                     <DonutChart
                       data={ordersStatusData}
-                      centerValue={String(kpiData.totalOrders)}
+                      centerValue={String(filteredOrders.length)}
                       centerLabel="Orders"
                     />
                   </div>
@@ -1153,8 +1133,8 @@ export default function Dashboard() {
             <div className="dash-panel">
               <div className="dash-panel-header">
                 <div>
-                  <h3>Revenue vs Collections</h3>
-                  <p>Invoiced revenue compared to realized cash</p>
+                  <h3>Order Value vs Confirmed Value</h3>
+                  <p>INR values from the latest 100 orders</p>
                 </div>
                 <Link to="/invoices" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
                   View Invoices →
@@ -1442,7 +1422,7 @@ export default function Dashboard() {
               <div className="dash-module-info">
                 <span className="dash-module-name">Products &amp; Formulations</span>
                 <span className="dash-module-desc">Formulations, Revisions, Batches</span>
-                <span className="dash-module-count">{companyProducts.length} items</span>
+                <span className="dash-module-count">{totalProducts ?? '—'} items</span>
               </div>
             </Link>
           )}

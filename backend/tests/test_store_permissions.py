@@ -608,6 +608,17 @@ class PermissionCatalogScopeFilterTests(TestCase):
         make_permission("orders.view", scope=COMPANY_SCOPE)
         make_permission("orders.create", scope=COMPANY_SCOPE)
 
+    def _permission_codes(self, scope):
+        url = f"/api/v1/permissions/?scope={scope}"
+        codes = set()
+        while url:
+            response = get_json(self.client_, url, self.superuser_token)
+            self.assertEqual(response.status_code, 200)
+            page = response.json()
+            codes.update(row["code"] for row in page["results"])
+            url = page["next"]
+        return codes
+
     def test_scope_filter_store(self):
         # Compared against the database's own STORE-scope rows, not a
         # hardcoded exact set - a hardcoded set breaks every time any
@@ -615,8 +626,7 @@ class PermissionCatalogScopeFilterTests(TestCase):
         # about the *filtering behaviour* this test exists to check has
         # changed. See test_scope_filter_company below for the same
         # reasoning applied to COMPANY scope.
-        response = get_json(self.client_, "/api/v1/permissions/?scope=STORE", self.superuser_token)
-        codes = {row["code"] for row in response.json()["results"]}
+        codes = self._permission_codes("STORE")
         expected_codes = set(PermissionDefinition.objects.filter(scope="STORE").values_list("code", flat=True))
         self.assertEqual(codes, expected_codes)
         self.assertTrue(codes)  # sanity: the STORE scope is not accidentally empty in this test's own setup
@@ -635,8 +645,7 @@ class PermissionCatalogScopeFilterTests(TestCase):
         # "does ?scope=COMPANY return exactly the COMPANY-scope rows,
         # and nothing from STORE" - without needing to be told about
         # every individual permission code that will ever exist.
-        response = get_json(self.client_, "/api/v1/permissions/?scope=COMPANY", self.superuser_token)
-        codes = {row["code"] for row in response.json()["results"]}
+        codes = self._permission_codes("COMPANY")
         expected_codes = set(PermissionDefinition.objects.filter(scope="COMPANY").values_list("code", flat=True))
         self.assertEqual(codes, expected_codes)
         self.assertTrue(codes)  # sanity: not accidentally empty

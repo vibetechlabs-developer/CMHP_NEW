@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
-import { createUser } from '../usersApiService'
+import { assignUserMembership, createUser } from '../usersApiService'
 import UserAccessTab from './UserAccessTab'
 
 vi.mock('../../../hooks/useAuth', () => ({ default: () => ({ user: null }) }))
@@ -15,17 +15,13 @@ vi.mock('../usersApiService', async (importOriginal) => ({
   ...await importOriginal(),
   listUsers: vi.fn().mockResolvedValue([]),
   listCompanies: vi.fn().mockResolvedValue([]),
-  listCompanyRoles: vi.fn().mockResolvedValue([
-    { id: 10, name: 'Store', is_active: true },
-    { id: 20, name: 'Production', is_active: true },
-    { id: 30, name: 'Archived', is_active: false },
-  ]),
+  assignUserMembership: vi.fn().mockResolvedValue({}),
   createUser: vi.fn().mockResolvedValue({ id: 42 }),
 }))
 
 afterEach(cleanup)
 
-it('creates a user with both roles selected for the active company', async () => {
+it('creates a user with the selected role and assigns active-company membership', async () => {
   render(<UserAccessTab />)
   fireEvent.click(screen.getByRole('button', { name: /add user/i }))
   fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'new_user' } })
@@ -33,19 +29,15 @@ it('creates a user with both roles selected for the active company', async () =>
   fireEvent.change(screen.getByLabelText(/first name/i), { target: { value: 'New' } })
   fireEvent.change(screen.getByLabelText(/email/i), { target: { value: 'new@example.com' } })
 
-  fireEvent.click(screen.getByText('Select roles'))
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Store' }))
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Production' }))
-  expect(screen.queryByRole('checkbox', { name: 'Archived' })).toBeNull()
-  expect(screen.getByText('2 selected')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText(/^role$/i), { target: { value: 'PRODUCTION' } })
 
   fireEvent.click(screen.getByRole('button', { name: 'Create user' }))
   await waitFor(() => {
     expect(createUser).toHaveBeenCalledWith(expect.objectContaining({
       username: 'new_user',
-      company_id: 7,
-      role_ids: [10, 20],
+      role: 'PRODUCTION',
     }))
   })
-  expect(await screen.findByText(/roles assigned/i)).toBeTruthy()
+  expect(assignUserMembership).toHaveBeenCalledWith(42, 7)
+  expect(await screen.findByText(/active company assigned/i)).toBeTruthy()
 })

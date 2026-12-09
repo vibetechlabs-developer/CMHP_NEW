@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -577,6 +578,13 @@ class ProductListTests(ProductAccessTestCase):
         codes = [row["code"] for row in response.json()["results"]]
         self.assertEqual(codes, ["BETA"])
 
+    def test_dosage_filter_is_applied_before_pagination(self):
+        url = products_url(self.company.id) + "?dosage=capsule&page_size=1"
+        response = get_json(self.client_, url, self.token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+        self.assertEqual(response.json()["results"][0]["code"], "GAMMA")
+
     def test_is_active_filter_true(self):
         response = get_json(self.client_, products_url(self.company.id) + "?is_active=true", self.token)
         codes = {row["code"] for row in response.json()["results"]}
@@ -926,8 +934,7 @@ class ProductAdminTests(TestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentProductTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentProductTests(SerializedPostgresTestCase):
 
     def test_concurrent_update_produces_exactly_one_winner(self):
         superuser = make_superuser("concurrentprodadmin")

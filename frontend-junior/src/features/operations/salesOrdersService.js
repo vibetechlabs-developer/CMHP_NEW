@@ -24,6 +24,13 @@ export async function listSalesOrders(companyId, { page, pageSize, search, custo
   return response.data // {count, next, previous, results}
 }
 
+export async function getSalesOrderSummary(companyId, { from, to } = {}) {
+  const response = await api.get(`${basePath(companyId)}/`, {
+    params: { summary: true, order_date_from: from || undefined, order_date_to: to || undefined },
+  })
+  return response.data
+}
+
 async function readSalesOrderPages(companyId, productionCompleted) {
   const orders = []
   for (let page = 1; ; page += 1) {

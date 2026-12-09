@@ -215,7 +215,7 @@ class Material(models.Model):
     def __str__(self):
         return self.code
 
-    def clean(self):
+    def clean(self, *, check_code_uniqueness=True):
         self.code = normalize_code(self.code)
         self.name = (self.name or "").strip()
         self.description = (self.description or "").strip()
@@ -235,7 +235,7 @@ class Material(models.Model):
             errors["base_unit"] = "Base unit is required."
         if self.alcohol_percentage is not None and (self.alcohol_percentage < 0 or self.alcohol_percentage > 100):
             errors["alcohol_percentage"] = "Alcohol percentage must be between 0 and 100."
-        if self.code and Material.objects.filter(code=self.code).exclude(pk=self.pk).exists():
+        if check_code_uniqueness and self.code and Material.objects.filter(code=self.code).exclude(pk=self.pk).exists():
             errors["code"] = "A material with this code already exists."
         if errors:
             raise ValidationError(errors)

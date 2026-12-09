@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -1018,8 +1019,7 @@ class AdminTests(TestCase):
             self.assertFalse(instance.has_change_permission(None))
 
 
-class ConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix):
         superuser = make_superuser(f"cfadmin{suffix}")

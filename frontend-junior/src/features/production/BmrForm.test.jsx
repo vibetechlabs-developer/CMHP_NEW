@@ -6,6 +6,7 @@ import { productionService } from './productionService'
 import BmrForm from './BmrForm'
 
 vi.mock('react-redux', () => ({ useSelector: () => 'cmhp' }))
+vi.mock('../../components/DocumentScaleWrapper', () => ({ default: ({ children }) => children }))
 vi.mock('../manufacturing/batchPlansService', () => ({ listBatchPlans: vi.fn() }))
 vi.mock('./productionService', () => ({
   productionService: { getOrderById: vi.fn(), getBmr: vi.fn(), getOrders: vi.fn() },

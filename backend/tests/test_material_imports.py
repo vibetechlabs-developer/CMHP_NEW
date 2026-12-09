@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
@@ -411,8 +412,7 @@ class AccessTests(MaterialImportTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentCommitTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentCommitTests(SerializedPostgresTestCase):
 
     def test_concurrent_commit_of_the_same_batch_never_duplicates_materials(self):
         superuser = make_superuser("ccmadmin")

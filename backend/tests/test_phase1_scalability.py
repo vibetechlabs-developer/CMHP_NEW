@@ -24,6 +24,7 @@ from apps.stock_movements.services import (
     compute_returned_balances,
     compute_stock_balances,
     create_material_issue,
+    material_stock_summary,
     net_recorded_balances,
     post_material_issue,
 )
@@ -208,6 +209,13 @@ class Phase1ScalabilityTestCase(TestCase):
         self.assertEqual(bal[0]["net_quantity"], Decimal("0.000"))
         self.assertEqual(bal[0]["book_quantity"], Decimal("15.000"))
 
+        self._create_receipt_movement(self.material_b, self.unit_gm, "100.000")
+        self._create_receipt_movement(
+            self.material_c, self.unit_gm, "100.000", status=LotQualityStatus.Status.UNDER_TEST,
+        )
+        summary = material_stock_summary(store=self.store, accessible_companies=[self.company])
+        self.assertEqual(summary["in_stock"], 0)
+
         # Release to usable
         ret.disposition = "RELEASED_USABLE"
         ret.save()
@@ -215,6 +223,8 @@ class Phase1ScalabilityTestCase(TestCase):
             store=self.store, accessible_companies=[self.company], material_id=self.material_a.id
         )
         self.assertEqual(bal[0]["net_quantity"], Decimal("15.000"))
+        summary = material_stock_summary(store=self.store, accessible_companies=[self.company])
+        self.assertEqual(summary["in_stock"], 1)
 
     def test_multiple_materials_in_one_issue_batched(self):
         """6. Multiple materials in one multi-line issue slip."""

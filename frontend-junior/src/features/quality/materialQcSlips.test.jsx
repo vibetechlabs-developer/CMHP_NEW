@@ -55,12 +55,12 @@ describe('Material QC Slips & Registry', () => {
     expect(sypFp.isImplemented).toBe(false)
   })
 
-  it('resolves other types (e.g. Drops, Capsule) as placeholders', () => {
+  it('resolves implemented Drops slips and the Capsule placeholder', () => {
     const dropsBr = resolveQcSlip('bulkRelease', 'drops')
-    expect(dropsBr.isImplemented).toBe(false)
+    expect(dropsBr.isImplemented).toBe(true)
 
     const dropsTr = resolveQcSlip('testRequestBulk', 'drops')
-    expect(dropsTr.isImplemented).toBe(false)
+    expect(dropsTr.isImplemented).toBe(true)
 
     const capBr = resolveQcSlip('bulkRelease', 'capsule')
     expect(capBr.isImplemented).toBe(false)
@@ -137,9 +137,9 @@ describe('Material QC Slips & Registry', () => {
 
   it('shows placeholder and disables buttons when product type has no implemented slip', () => {
     render(
-      <BulkReleaseSlipEditor productType="drops" initialData={{ batch_no: 'DRP-01' }} />
+      <BulkReleaseSlipEditor productType="capsule" initialData={{ batch_no: 'CAP-01' }} />
     )
-    expect(screen.getByText('Attachment-3 (Bulk Release Slip) for Drops will be attached soon.')).toBeTruthy()
+    expect(screen.getByText('Attachment-3 (Bulk Release Slip) for Capsule will be attached soon.')).toBeTruthy()
 
     const saveBtn = screen.getByRole('button', { name: /save slip/i })
     expect(saveBtn.disabled).toBe(true)

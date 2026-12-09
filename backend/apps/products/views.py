@@ -88,6 +88,19 @@ class ProductListCreateView(generics.ListCreateAPIView):
             .filter(company=company)
         )
 
+        dosage = self.request.query_params.get("dosage", "").strip().lower()
+        if dosage:
+            aliases = {
+                "drops": ("drop",),
+                "mother tincture": ("mother", "tincture", "mt"),
+                "tablet": ("tab",),
+                "capsule": ("cap",),
+            }
+            dosage_match = Q()
+            for term in aliases.get(dosage, (dosage,)):
+                dosage_match |= Q(product_type__icontains=term) | Q(name__icontains=term)
+            queryset = queryset.filter(dosage_match)
+
         search = self.request.query_params.get("search", "").strip()
         if search:
             queryset = queryset.filter(Q(code__icontains=search) | Q(name__icontains=search))

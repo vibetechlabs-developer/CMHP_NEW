@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -12,7 +12,7 @@ from apps.audit.services import record
 from apps.common.errors import Conflict
 from apps.companies.models import Company
 from apps.companies.services import active_companies_for_user
-from apps.catalog.models import Material, UnitOfMeasure
+from apps.catalog.models import Material, MaterialReorderSetting, UnitOfMeasure
 from apps.permissions.services import user_has_permission
 from apps.stock_movements.models import (
     AnalyticalReportSequence,
@@ -135,6 +135,15 @@ def stock_movements_queryset(*, store, accessible_companies):
     )
 
 
+def _issue_eligible_receipts(queryset):
+    blocked = (
+        LotQualityStatus.Status.UNDER_TEST,
+        LotQualityStatus.Status.ON_HOLD,
+        LotQualityStatus.Status.REJECTED,
+    )
+    return queryset.exclude(quality_status__status__in=blocked)
+
+
 def compute_stock_balances(*, store, accessible_companies, material_id=None, material_ids=None, posted_from=None, posted_to=None, issue_eligible_only=False, movement_filter=None):
     """Recorded-receipt totals, grouped by (material, unit, source_company)
     - NEVER just (material), so two lines for the same material recorded
@@ -160,8 +169,6 @@ def compute_stock_balances(*, store, accessible_companies, material_id=None, mat
     apps.stock_movements.views for the coverage metadata every response
     carries alongside it.
     """
-    from django.db.models import Q
-
     queryset = stock_movements_queryset(store=store, accessible_companies=accessible_companies)
     if movement_filter is not None:
         queryset = queryset.filter(movement_filter)
@@ -174,14 +181,7 @@ def compute_stock_balances(*, store, accessible_companies, material_id=None, mat
     if posted_to is not None:
         queryset = queryset.filter(posted_at__date__lte=posted_to)
     if issue_eligible_only:
-        blocked = (
-            LotQualityStatus.Status.UNDER_TEST,
-            LotQualityStatus.Status.ON_HOLD,
-            LotQualityStatus.Status.REJECTED,
-        )
-        queryset = queryset.filter(
-            Q(quality_status__isnull=True) | ~Q(quality_status__status__in=blocked)
-        )
+        queryset = _issue_eligible_receipts(queryset)
 
     return (
         queryset.values(
@@ -403,6 +403,39 @@ def compute_returned_balances(*, store, accessible_companies, material_id=None, 
         .annotate(recorded_returned_quantity=Sum("quantity"))
         .order_by("material__code", "unit__code", "source_company__code")
     )
+
+
+def material_stock_summary(*, store, accessible_companies):
+    """Count active materials with issue-eligible stock in their base unit."""
+    stock_scope = {
+        "store": store,
+        "source_company__in": accessible_companies,
+        "material__is_active": True,
+        "unit_id": F("material__base_unit_id"),
+    }
+    receipts = _issue_eligible_receipts(StockMovement.objects.filter(**stock_scope))
+    issues = MaterialIssueMovement.objects.filter(**stock_scope)
+    released_returns = MaterialReturn.objects.filter(**stock_scope, disposition="RELEASED_USABLE")
+
+    quantities = {}
+    for movements, sign in ((receipts, 1), (issues, -1), (released_returns, 1)):
+        totals = movements.order_by().values("material_id").annotate(total=Sum("quantity"))
+        for material_id, quantity in totals.values_list("material_id", "total"):
+            quantities[material_id] = quantities.get(material_id, 0) + sign * quantity
+
+    reorder_levels = dict(
+        MaterialReorderSetting.objects.filter(store=store, material__is_active=True)
+        .values_list("material_id", "reorder_level")
+    )
+    in_stock = sum(quantity > 0 for quantity in quantities.values())
+    return {
+        "in_stock": in_stock,
+        "low_stock": sum(
+            0 < quantities.get(material_id, 0) <= level
+            for material_id, level in reorder_levels.items()
+        ) if reorder_levels else None,
+        "out_of_stock": Material.objects.filter(is_active=True).count() - in_stock,
+    }
 
 
 def batch_net_recorded_balances(*, store, accessible_companies, material_ids):

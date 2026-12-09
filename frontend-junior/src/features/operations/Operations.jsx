@@ -1727,7 +1727,6 @@ export default function Operations({
       await operationsService.createOrder({
         ...orderForm,
         number: finalOrderNumber,
-        batch_no: finalBatchNo,
         delivery_deadline: deliveryDeadline,
         planned_mfg_date: deliveryDeadline,
         total_amount: qty * unitRate,

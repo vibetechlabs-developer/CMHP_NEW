@@ -470,12 +470,22 @@ class SupplierDetailTests(SupplierTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["display_name"], "")
 
-    def test_patch_rejects_code(self):
+    def test_only_superuser_can_change_supplier_code(self):
+        from apps.permissions.models import UserPageAccess
+
         supplier = make_supplier("ACME")
-        response = patch_json(
-            self.client_, supplier_url(supplier.id), {"code": "OTHER"}, self.superuser_token
-        )
-        self.assertEqual(response.status_code, 400)
+        editor = make_user("supplier_editor")
+        editor.page_access_configured = True
+        editor.save(update_fields=["page_access_configured"])
+        UserPageAccess.objects.create(user=editor, page_key="materials_suppliers", can_view=True, can_edit=True)
+        denied = patch_json(self.client_, supplier_url(supplier.id), {"code": "OTHER"}, access_token_for(editor))
+        self.assertEqual(denied.status_code, 400)
+        supplier.refresh_from_db()
+        self.assertEqual(supplier.code, "ACME")
+
+        response = patch_json(self.client_, supplier_url(supplier.id), {"code": "OTHER"}, self.superuser_token)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["code"], "OTHER")
 
     def test_patch_rejects_is_active(self):
         supplier = make_supplier("ACME")

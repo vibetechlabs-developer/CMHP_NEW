@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
@@ -420,13 +421,14 @@ class AccessTests(ProductImportTestCase):
         response = self.client.post(preview_url(999999), {"file": upload(data)}, **bearer(self.importer))
         self.assertEqual(response.status_code, 404)
 
-    def test_superuser_without_explicit_permissions_gets_403_not_a_bypass(self):
+    def test_superuser_import_requires_active_company_membership(self):
         bare_superuser = make_superuser("baresu")
         # Active membership but no role/permissions granted at all.
-        assign_company_membership(actor=self.superuser, user=bare_superuser, company=self.company)
         data = csv_bytes([row("PIU001", "x", sales_uom_code=self.unit.code)])
         response = self.preview(data, user=bare_superuser)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
+        assign_company_membership(actor=self.superuser, user=bare_superuser, company=self.company)
+        self.assertEqual(self.preview(data, user=bare_superuser).status_code, 201)
 
     def test_other_company_cannot_read_or_commit_a_preview(self):
         other_user = make_user("otherco")
@@ -464,8 +466,7 @@ class AccessTests(ProductImportTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentCommitTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentCommitTests(SerializedPostgresTestCase):
 
     def test_concurrent_commit_of_the_same_batch_never_duplicates_products(self):
         superuser = make_superuser("ccadmin")

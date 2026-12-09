@@ -176,26 +176,22 @@ export default function CommonMaterialsTab({ storeId, storeName } = {}) {
     setExporting(true)
     setError('')
     try {
-      const EXPORT_PAGE_SIZE = 200
-      const EXPORT_MAX_PAGES = 25 // 5,000 rows - a generous, explicit cap, never silent truncation without saying so
-      let allRows = []
-      let exportedPage = 1
-      let totalCount = 0
-      for (; exportedPage <= EXPORT_MAX_PAGES; exportedPage += 1) {
-        const result = await listMaterials({
-          search, kind, rawMaterialType, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol,
-          page: exportedPage, pageSize: EXPORT_PAGE_SIZE,
-        })
-        totalCount = result.count
-        allRows = allRows.concat(result.results)
-        if (allRows.length >= result.count) break
+      const pageSize = 100
+      const filters = { search, kind, rawMaterialType, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol }
+      const firstPage = await listMaterials({ ...filters, page: 1, pageSize })
+      const allRows = [...firstPage.results]
+      const totalPages = Math.ceil(firstPage.count / pageSize)
+      for (let page = 2; page <= totalPages; page += 1) {
+        const { results } = await listMaterials({ ...filters, page, pageSize })
+        allRows.push(...results)
       }
-      const truncated = allRows.length < totalCount
+      if (allRows.length !== firstPage.count || new Set(allRows.map((material) => material.id)).size !== firstPage.count) {
+        throw new Error('The material list changed during export. Please retry.')
+      }
       const headers = ['Material Code', 'Material Name', 'Type', 'Raw Material Type', 'Base Unit', 'Default Container', 'Status']
       const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
       const lines = [
         hasActiveFilters ? 'Coverage: all materials matching the current filters.' : 'Coverage: all materials in the shared catalog.',
-        truncated ? `Truncated to the first ${allRows.length} of ${totalCount} matching materials (export cap reached).` : '',
         '',
         headers.map(csvEscape).join(','),
         ...allRows.map((m) => [

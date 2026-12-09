@@ -119,3 +119,37 @@ See [backend/.env.example](backend/.env.example) for the full list. Loaded
 from `backend/.env` via `django-environ`; if that file is absent, real
 process environment variables are used instead (e.g. on the client's
 server, injected by the deployment platform rather than a checked-in file).
+
+## CMHP production release
+
+Deploy the backend and `frontend-junior` build from the same revision. The
+dashboard summary and BMR product filters require the matching backend API.
+
+- Verify the CMHP HTTPS hostname and certificate before enabling the production
+  cookie and redirect settings in `backend/.env.example`. Configure the CMHP
+  reverse proxy to set `X-Forwarded-Proto` to the incoming scheme. Apply TLS
+  settings to the CMHP hostname so unrelated virtual hosts keep their own
+  configuration.
+- Back up the CMHP PostgreSQL database and uploaded media. Verify that the
+  backup restores in staging and retain the current release and built assets
+  for rollback.
+- Run the following in staging with the production dependency versions. Use the
+  service's deployed Python interpreter and environment for Django checks.
+
+```bash
+cd /var/www/CMHP_NEW/backend
+../venv/bin/python manage.py check --deploy --settings=config.settings.production
+../venv/bin/python manage.py migrate --check --settings=config.settings.production
+
+cd ../frontend-junior
+npm ci
+npm run build
+```
+
+- Test sign-in over HTTPS, both company workspaces, product and material search,
+  CSV import/export, and the purchase receipt through stock issue, BMR, QC and
+  invoice workflow in staging. Confirm that a user with access to one company
+  cannot read or change the other company's records.
+- After promoting the matching frontend and backend, restart `cmhp.service`
+  and check the CMHP health endpoint and API through its public HTTPS hostname.
+  Validate any CMHP Nginx changes with `nginx -t` before applying them.

@@ -7,7 +7,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -674,6 +675,25 @@ class ListTests(SalesOrderBase):
         self.assertEqual(response.status_code, 200, response.content)
         return [row["id"] for row in response.json()["results"]]
 
+    def test_summary_uses_all_matching_orders_regardless_of_page_size(self):
+        response = get_json(
+            self.client_,
+            sales_orders_url(self.company.id)
+            + "?summary=true&page_size=1&order_date_from=2026-01-01&order_date_to=2026-02-28",
+            self.token,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        summary = response.json()
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["pending"], 2)
+        self.assertEqual(Decimal(summary["confirmed_value"]), 0)
+        expected = sum(
+            Decimal(line["line_amount"])
+            for order in (self.q1, self.q2)
+            for line in order["lines"]
+        )
+        self.assertEqual(Decimal(summary["order_value"]), expected)
+
     def test_list_and_detail_return_the_linked_customer_gst_number(self):
         self.customer.gst_number = "27AAAAA0000A1Z5"
         self.customer.save(update_fields=["gst_number"])
@@ -777,8 +797,7 @@ class AdminTests(TestCase):
             self.assertFalse(instance.has_change_permission(None))
 
 
-class ConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix):
         superuser = make_superuser(f"csadmin{suffix}")

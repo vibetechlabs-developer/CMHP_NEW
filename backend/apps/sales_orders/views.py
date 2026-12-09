@@ -1,7 +1,7 @@
 import datetime
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import CharField, Exists, OuterRef, Prefetch, Q, Value
+from django.db.models import CharField, Count, Exists, OuterRef, Prefetch, Q, Sum, Value
 from django.db.models.functions import Cast, Coalesce, NullIf
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -31,7 +31,7 @@ from apps.sales_orders.serializers import (
 )
 from apps.common.permissions import IsActiveSuperuser
 from apps.companies.models import Company
-from apps.sales_orders.confirmation import policy_status
+from apps.sales_orders.confirmation import business_today, policy_status
 from apps.sales_orders.models import SalesOrderConfirmationPolicy
 from apps.sales_orders.preview import build_confirmation_preview
 from apps.sales_orders.services import (
@@ -169,7 +169,8 @@ class SalesOrderListCreateView(generics.ListCreateAPIView):
     List filters: `?search=` (order reference, customer name or customer order reference), `?customer=<id>`,
     `?order_date_from=YYYY-MM-DD`, `?order_date_to=YYYY-MM-DD`
     (inclusive; `from` after `to` is 400). Ordering: newest first
-    (`-created_at`, `-id`).
+    (`-created_at`, `-id`). Use `?summary=true` for aggregate counts and order
+    INR values across the filtered queryset, independent of pagination.
     """
 
     permission_classes = [IsAuthenticated]
@@ -191,6 +192,23 @@ class SalesOrderListCreateView(generics.ListCreateAPIView):
         return context
 
     def list(self, request, *args, **kwargs):
+        if request.query_params.get("summary") == "true":
+            orders = self.get_queryset().order_by()
+            open_order = ~Q(workflow_stage__in=("DISPATCHED", "COMPLETED"))
+            counts = orders.aggregate(
+                total=Count("id"),
+                pending=Count("id", filter=open_order),
+                overdue=Count("id", filter=open_order & Q(requested_delivery_date__lt=business_today())),
+            )
+            amounts = SalesOrderLine.objects.filter(
+                sales_order_id__in=orders.filter(currency="INR").values("pk"),
+            ).aggregate(
+                order_value=Sum("line_amount", default=0),
+                confirmed_value=Sum(
+                    "line_amount", filter=Q(sales_order__status=SalesOrder.Status.CONFIRMED), default=0,
+                ),
+            )
+            return Response({**counts, **{key: str(value) for key, value in amounts.items()}})
         response = super().list(request, *args, **kwargs)
         company = _get_company_for_action(request, self.kwargs["company_id"], SALES_ORDERS_VIEW)
         results = response.data.get("results") if isinstance(response.data, dict) else None

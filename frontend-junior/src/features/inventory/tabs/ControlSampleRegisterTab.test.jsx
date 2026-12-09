@@ -8,6 +8,10 @@ vi.mock('../../../hooks/useSelectedCompany', () => ({
   default: () => ({ companies: [{ id: 2, name: 'CMHP' }], companiesReady: true, companyId: 2 }),
 }))
 
+vi.mock('../../../hooks/usePageAccess', () => ({
+  usePageAccess: () => ({ canEdit: (page) => page === 'control_samples' }),
+}))
+
 vi.mock('../controlSamplesService', () => ({
   controlSamplesService: {
     listPendingBatches: vi.fn(), listSamplePage: vi.fn(), logSample: vi.fn(),
@@ -15,7 +19,10 @@ vi.mock('../controlSamplesService', () => ({
   },
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.resetAllMocks()
+})
 
 it('logs the actual sample data and discards an expired retention sample with the entered remarks', async () => {
   const sample = { id: 9, batchNo: 'AH2602', productName: 'Sample product', sampleQty: 3, unit: 'strips', status: 'DUE_DISPOSAL' }
@@ -23,11 +30,11 @@ it('logs the actual sample data and discards an expired retention sample with th
   controlSamplesService.listPendingBatches.mockResolvedValue(page([
     { id: 17, batchNo: sample.batchNo, productName: sample.productName, productCode: 'P-1', packSize: '1 strip' },
   ]))
-  controlSamplesService.listSamplePage
-    .mockResolvedValueOnce(page([sample]))
-    .mockResolvedValueOnce(page([{ ...sample, status: 'DISPOSED' }]))
+  controlSamplesService.listSamplePage.mockResolvedValue(page([sample]))
   controlSamplesService.logSample.mockResolvedValue(sample)
-  controlSamplesService.disposeSample.mockResolvedValue(sample)
+  controlSamplesService.disposeSample.mockImplementation(async () => {
+    controlSamplesService.listSamplePage.mockResolvedValue(page([{ ...sample, status: 'DISPOSED' }]))
+  })
 
   render(<MemoryRouter><ControlSampleRegisterTab /></MemoryRouter>)
   fireEvent.click(await screen.findByRole('button', { name: 'Record sample' }))

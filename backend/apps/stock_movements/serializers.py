@@ -45,9 +45,9 @@ COVERAGE_NOTICE = {
         "outward totals reflect only posted material issues recorded since the issue feature was installed. "
         "Historical receipts/issues from before either feature existed are not backfilled. Opening stock is "
         "not included. Production-floor returns, defect classifications and authorized disposals ARE tracked "
-        "(see production custody) and 'book_quantity' below reflects returned-but-unassessed material; "
-        "reservations and QC release are still NOT tracked anywhere in this system. The net ledger balance "
-        "('net_quantity') is NOT complete physical stock and is never a QC-released or usable-stock claim - a "
+        "(see production custody) and 'book_quantity' below reflects returned-but-unassessed material. "
+        "Receipt lots show their QC status when a quality record exists. The net ledger balance "
+        "('net_quantity') is NOT complete physical stock and is never a usable-stock claim. A "
         "returned quantity is never automatically re-issuable. See 'net_quantity' (issue-eligible, received "
         "minus issued only) vs 'book_quantity' (additionally includes returns) below."
     ),
@@ -57,8 +57,8 @@ COVERAGE_NOTICE = {
 class StockMovementSerializer(serializers.ModelSerializer):
     """Read-only. `source_company` is labeled exactly that — never
     `owning_company` — to avoid implying a legal-ownership answer this
-    task does not provide. `release_status` is always the literal string
-    "Not tracked", never a computed zero.
+    task does not provide. `release_status` describes the receipt lot's QC
+    record when one exists.
     """
 
     source_goods_receipt_id = serializers.IntegerField(source="source_goods_receipt.id", read_only=True)
@@ -177,9 +177,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
 
     def get_release_status(self, obj):
         row = self._quality_row(obj)
-        if row is None:
-            return "APPROVED"
-        return row.status
+        return row.status if row is not None else "Not tracked"
 
     def get_quality_status(self, obj):
         row = self._quality_row(obj)

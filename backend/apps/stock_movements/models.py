@@ -22,10 +22,9 @@ class StockMovement(models.Model):
       claim.** This mirrors `GoodsReceipt.company`'s own documented caveat exactly ("purchasing company" only).
       Legal stock ownership, cross-company allocation, and any transfer-of-ownership concept are UNIMPLEMENTED —
       see `docs/shared-store-inventory-plan.md` §2.
-    - **No QC/release/hold field exists anywhere on this model.** `IncomingInspection` submission does not, and
-      must never be read to, change anything here. Release status must be described as "Not tracked" at the API
-      layer — never as a computed `0`, never as "held," never as "rejected." Modelling a fake zero would imply a
-      release concept exists; it does not.
+    - **Lot QC status is tracked separately.** The ledger movement stays
+      immutable. A related LotQualityStatus row records the current state
+      and controls whether the receipt quantity is eligible for issue.
     - **No reservation, issue, consumption, return, or requisition-fulfilment concept exists anywhere here.**
       A `MaterialRequisition`/`BatchPlan` is never referenced by this model at all in this task.
     - **No location field.** `GoodsReceiptLine` (the source of every field below) does not capture a

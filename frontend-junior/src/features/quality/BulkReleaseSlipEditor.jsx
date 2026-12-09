@@ -286,14 +286,6 @@ export default function BulkReleaseSlipEditor({
     }
   }
 
-  const handleLoadFromHistory = (entry) => {
-    if (entry?.data) {
-      setData({ ...INITIAL_SLIP_DATA, ...entry.data })
-      setFeedback(`Loaded slip for batch: ${entry.batch_no}`)
-      setTimeout(() => setFeedback(''), 3000)
-    }
-  }
-
   const handleReset = () => {
     if (isPlaceholder) return
     if (window.confirm('Reset all fields to default blank slip?')) {

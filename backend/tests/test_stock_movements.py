@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -384,8 +385,7 @@ class PostingIntegrationTests(StockMovementTestCase):
         self.assertEqual(before, after)
 
 
-class ConcurrentPostingMovementTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentPostingMovementTests(SerializedPostgresTestCase):
 
     def test_concurrent_posting_cannot_duplicate_movements(self):
         """Two DIFFERENT receipts (60 each against a 100-unit line),
@@ -644,9 +644,20 @@ class ReadOnlySurfaceTests(StockMovementTestCase):
             self.assertFalse(body["coverage"]["returns_reservations_release_tracked"])
 
         movement_res = get_json(self.client_, stock_movements_url(self.store.id), self.token)
-        self.assertEqual(movement_res.json()["results"][0]["release_status"], "Not tracked")
+        self.assertEqual(movement_res.json()["results"][0]["release_status"], "UNDER_TEST")
         balance_res = get_json(self.client_, stock_balances_url(self.store.id), self.token)
         self.assertEqual(balance_res.json()["results"][0]["release_status"], "Not tracked")
+
+    def test_legacy_receipt_without_a_qc_record_does_not_claim_approval(self):
+        po = self._issued_po(quantity=Decimal("100"))
+        self._create_and_post_receipt(po, quantity=Decimal("60"), actor=self.receiver)
+        LotQualityStatus.objects.filter(stock_movement__store=self.store).delete()
+
+        response = get_json(self.client_, stock_movements_url(self.store.id), self.token)
+        self.assertEqual(response.status_code, 200)
+        row = response.json()["results"][0]
+        self.assertEqual(row["release_status"], "Not tracked")
+        self.assertIsNone(row["quality_status"])
 
     def test_no_mutation_of_requisitions_or_inspections(self):
         """Posting a receipt (and its resulting StockMovement) touches
@@ -739,7 +750,7 @@ class EndToEndReceiptLedgerIntegrationTest(StockMovementTestCase):
         self.assertEqual(movement["material_id"], self.material.id)
         self.assertEqual(movement["unit_code_snapshot"], self.unit.code)
         self.assertEqual(movement["source_company_id"], self.company.id)
-        self.assertEqual(movement["release_status"], "Not tracked")
+        self.assertEqual(movement["release_status"], "UNDER_TEST")
 
         self.assertEqual(balance["recorded_receipt_quantity"], "60.000")
         self.assertEqual(balance["material_id"], self.material.id)

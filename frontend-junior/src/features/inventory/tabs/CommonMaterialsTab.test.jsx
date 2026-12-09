@@ -78,11 +78,16 @@ describe('stock status is honestly unavailable, never fabricated', () => {
 })
 
 describe('export CSV', () => {
-  it('fetches every page under the current filters, not just the loaded page', async () => {
+  it('exports all 10,000 matching materials at the API page-size limit', async () => {
     listMaterials
-      .mockResolvedValueOnce({ count: 1, results: [MATERIAL] }) // initial list load
-      .mockResolvedValueOnce({ count: 250, results: Array.from({ length: 200 }, (_, i) => ({ ...MATERIAL, id: i, code: `M${i}` })) })
-      .mockResolvedValueOnce({ count: 250, results: Array.from({ length: 50 }, (_, i) => ({ ...MATERIAL, id: 200 + i, code: `M${200 + i}` })) })
+      .mockResolvedValueOnce({ count: 1, results: [MATERIAL] })
+      .mockImplementation(async ({ page, pageSize }) => ({
+        count: 10000,
+        results: Array.from({ length: pageSize }, (_, index) => {
+          const id = (page - 1) * pageSize + index
+          return { ...MATERIAL, id, code: `M${id}` }
+        }),
+      }))
 
     renderTab()
     await waitFor(() => expect(listMaterials).toHaveBeenCalledTimes(1))
@@ -95,8 +100,8 @@ describe('export CSV', () => {
       await act(async () => {
         fireEvent.click(screen.getByText(/Export CSV/))
       })
-      await waitFor(() => expect(listMaterials).toHaveBeenCalledTimes(3))
-      expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 200 }))
+      await waitFor(() => expect(listMaterials).toHaveBeenCalledTimes(101))
+      expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({ page: 100, pageSize: 100 }))
     } finally {
       URL.createObjectURL = originalCreateObjectURL
       URL.revokeObjectURL = originalRevokeObjectURL

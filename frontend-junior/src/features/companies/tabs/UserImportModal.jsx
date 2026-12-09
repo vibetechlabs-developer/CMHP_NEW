@@ -12,7 +12,7 @@ import {
   listCompanies,
   listCompanyRoles,
 } from '../usersApiService'
-import { USER_CSV_TEMPLATE, buildUserImportRows } from '../usersCsv'
+import { USER_CSV_COLUMNS, USER_CSV_TEMPLATE, buildUserImportRows } from '../usersCsv'
 
 function serverErrorText(error) {
   const data = error?.response?.data
