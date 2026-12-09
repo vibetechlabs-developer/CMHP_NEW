@@ -288,6 +288,22 @@
   background: #f8fbfd;
 }
 
+.sof-confirmation-warning {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sof-confirmation-warning p {
+  margin: 0;
+}
+
+.sof-confirmation-warning a {
+  justify-self: start;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
 .sof-subtotal {
   margin: 0;
   font-size: 13px;

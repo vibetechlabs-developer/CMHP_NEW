@@ -75,6 +75,10 @@ export default function ProtectedRoute() {
     return <Outlet />
   }
 
+  if (location.pathname.replace(/\/$/, '') === '/organization-setup') {
+    return <Outlet />
+  }
+
   const workspace = getCurrentWorkspace(user)
 
   if (requiresWorkspaceSelection(user) && !workspace) {

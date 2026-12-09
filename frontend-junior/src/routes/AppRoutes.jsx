@@ -113,6 +113,7 @@ import NotFound
   from '../components/NotFound'
 
 
+const OrganizationSetupPage = lazy(() => import('../features/organizationSetup/OrganizationSetupPage'))
 const Dashboard = lazy(() => import('../features/dashboard/Dashboard'))
 const Inventory = lazy(() => import('../features/inventory/Inventory'))
 
@@ -228,6 +229,15 @@ export default function AppRoutes() {
             }
           />
 
+
+          <Route
+            path="/organization-setup"
+            element={
+              <Suspense fallback={<p role="status">Loading organization settings…</p>}>
+                <OrganizationSetupPage />
+              </Suspense>
+            }
+          />
 
           {/* =================================================
               INVENTORY

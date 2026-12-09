@@ -1658,17 +1658,24 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
                   <div className="sof-section-label">Confirmation eligibility</div>
                   {preview.confirmation.policy.status !== 'CONFIGURED' ? (
                     <Alert type="error">
-                      <strong>Set up the company confirmation rules first.</strong>
-                      {' '}
-                      {canManageOrgSetup ? (
-                        <a href={`/organization-setup?tab=confirmation-policy&company=${encodeURIComponent(realCompanyId)}`} target="_blank" rel="noopener noreferrer">Open confirmation settings (new tab)</a>
-                      ) : (
-                        'Ask your administrator to set up the rules in Organization Setup.'
-                      )}
-                      <p>After the rules are saved, return here and click Review order again.</p>
-                      {preview.lines.some((line) => Number(line.unit_price) === 0) && (
-                        <p>This order has a zero-price line. Check whether that price is intentional.</p>
-                      )}
+                      <div className="sof-confirmation-warning">
+                        <strong>Set up the company confirmation rules first.</strong>
+                        {canManageOrgSetup ? (
+                          <a
+                            href={`/organization-setup?tab=confirmation-policy&company=${encodeURIComponent(realCompanyId)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Open confirmation settings (new tab)
+                          </a>
+                        ) : (
+                          <p>Ask your administrator to set up the rules in Organization Setup.</p>
+                        )}
+                        <p>After saving the rules, return here and click Review order again.</p>
+                        {preview.lines.some((line) => Number(line.unit_price) === 0) && (
+                          <p>This order has a zero-price line. Check whether that price is intentional.</p>
+                        )}
+                      </div>
                     </Alert>
                   ) : (
                     <p className="field-muted">

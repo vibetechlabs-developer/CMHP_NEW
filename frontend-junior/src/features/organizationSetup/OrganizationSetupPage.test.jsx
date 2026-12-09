@@ -10,9 +10,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
 import OrganizationSetupPage from './OrganizationSetupPage'
+import AppRoutes from '../../routes/AppRoutes'
 
 afterEach(cleanup)
 
+vi.mock('../../Layouts/MainLayout', async () => {
+  const { Outlet } = await import('react-router-dom')
+  return { default: Outlet }
+})
+vi.mock('../../hooks/usePageAccess', () => ({
+  usePageAccess: () => ({ loaded: true, hasInventoryAccess: false }),
+}))
 vi.mock('../../hooks/useAuth', () => ({ default: vi.fn() }))
 vi.mock('./tabs/OrgCompaniesTab', () => ({ default: () => <div>companies-tab-stub</div> }))
 vi.mock('./tabs/OrgStoresTab', () => ({ default: () => <div>stores-tab-stub</div> }))
@@ -56,14 +64,14 @@ describe('OrganizationSetupPage access gating', () => {
     expect(screen.getByText('units-tab-stub')).toBeTruthy()
     expect(screen.queryByText('companies-tab-stub')).toBeNull()
   })
-  it('opens confirmation settings for the company in the order link', () => {
-    useAuth.mockReturnValue({ user: { capabilities: { can_manage_organization_setup: true } } })
+  it('opens confirmation settings for the company in the order link', async () => {
+    useAuth.mockReturnValue({ isAuthenticated: true, user: { capabilities: { can_manage_organization_setup: true } } })
     render(
       <MemoryRouter initialEntries={['/organization-setup?tab=confirmation-policy&company=42']}>
-        <OrganizationSetupPage />
+        <AppRoutes />
       </MemoryRouter>
     )
-    expect(screen.getByText('Policy company 42')).toBeTruthy()
+    expect(await screen.findByText('Policy company 42')).toBeTruthy()
   })
 
 })
