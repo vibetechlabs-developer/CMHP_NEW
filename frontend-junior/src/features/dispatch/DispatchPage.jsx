@@ -6,6 +6,7 @@ import api from '../../api/axios'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
 import PharmaHeroBanner from '../../components/PharmaHeroBanner'
 import SharedFilterBar from '../../components/SharedFilterBar'
+import { gateDispatchProgress } from './dispatchProgress'
 import './DispatchPage.css'
 
 function formatDateDDMMYYYY(dateStr) {
@@ -78,7 +79,7 @@ function CompanyDispatch({ companyId }) {
         const res = await api.get('/dispatch/tracking/', { params })
         const payload = res.data
         const items = Array.isArray(payload) ? payload : payload?.results || []
-        setTrackingOrders(items)
+        setTrackingOrders(items.map(gateDispatchProgress))
         setLastRefreshed(new Date())
         setTrackingError('')
       } catch (err) {
@@ -222,7 +223,7 @@ function CompanyDispatch({ companyId }) {
   }
 
   const handleConfirmDispatchSubmit = async () => {
-    if (!confirmModalOrder) return
+    if (!confirmModalOrder?.can_confirm_dispatch) return
     setConfirming(true)
     setConfirmError('')
     try {
