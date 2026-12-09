@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import Alert from '../../components/Alert'
 import useAuth from '../../hooks/useAuth'
@@ -28,7 +28,11 @@ const TABS = [
 // `can_manage_material_catalog`.
 export default function OrganizationSetupPage() {
   const { user } = useAuth()
-  const [activeTab, setActiveTab] = useState(TABS[0].key)
+  const [params, setParams] = useSearchParams()
+  const selectedTab = TABS.find((tab) => tab.key === params.get('tab')) || TABS[0]
+  const activeTab = selectedTab.key
+  const requestedCompany = params.get('company') || ''
+  const companyId = /^[1-9][0-9]*$/.test(requestedCompany) ? requestedCompany : ''
 
   const authorized = user?.capabilities?.can_manage_organization_setup === true
 
@@ -44,7 +48,7 @@ export default function OrganizationSetupPage() {
     )
   }
 
-  const Active = TABS.find((t) => t.key === activeTab)?.Component || TABS[0].Component
+  const Active = selectedTab.Component
 
   return (
     <div className="org-page">
@@ -62,7 +66,11 @@ export default function OrganizationSetupPage() {
             role="tab"
             aria-selected={activeTab === tab.key}
             className={`org-tab-button ${activeTab === tab.key ? 'is-active' : ''}`}
-            onClick={() => setActiveTab(tab.key)}
+            onClick={() => setParams((current) => {
+              const next = new URLSearchParams(current)
+              next.set('tab', tab.key)
+              return next
+            })}
           >
             {tab.label}
           </button>
@@ -70,7 +78,7 @@ export default function OrganizationSetupPage() {
       </div>
 
       <div className="org-tab-panel">
-        <Active />
+        <Active initialCompanyId={companyId} key={companyId} />
       </div>
     </div>
   )

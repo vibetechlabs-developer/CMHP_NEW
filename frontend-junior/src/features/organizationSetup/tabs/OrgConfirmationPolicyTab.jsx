@@ -52,9 +52,9 @@ function TriStateField({ field, value, touched, onChange }) {
   )
 }
 
-export default function OrgConfirmationPolicyTab() {
+export default function OrgConfirmationPolicyTab({ initialCompanyId = '' }) {
   const [companies, setCompanies] = useState([])
-  const [companyId, setCompanyId] = useState('')
+  const [companyId, setCompanyId] = useState(initialCompanyId)
   const [companiesError, setCompaniesError] = useState('')
 
   const [policy, setPolicy] = useState(null)
@@ -132,8 +132,7 @@ export default function OrgConfirmationPolicyTab() {
         <div>
           <h3>Sales order confirmation policy</h3>
           <p className="field-muted">
-            Decides which company-specific rules apply when a sales order is confirmed. Configuring this does not, by
-            itself, let anyone confirm orders - that still requires the separate "confirm sales orders" permission.
+            Answer all three rules and save. Then return to your order and click Review order again.
           </p>
         </div>
       </div>
@@ -142,7 +141,7 @@ export default function OrgConfirmationPolicyTab() {
 
       <div className="field">
         <label className="field-label" htmlFor="org-policy-company">Company</label>
-        <select id="org-policy-company" className="field-input" value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
+        <select id="org-policy-company" className="field-input" value={companyId} disabled={loading || saving} onChange={(e) => setCompanyId(e.target.value)}>
           <option value="">Select a company…</option>
           {companies.map((c) => (
             <option key={c.id} value={c.id}>{c.code} · {c.display_name || c.legal_name}</option>
@@ -176,7 +175,7 @@ export default function OrgConfirmationPolicyTab() {
             ))}
 
             <div className="org-permission-actions">
-              <Button onClick={save} disabled={!dirty || saving} loading={saving}>Save changes</Button>
+              <Button onClick={save} disabled={!dirty || saving} loading={saving}>Save confirmation rules</Button>
               {dirty && <span className="field-muted">Unsaved answers. Only the fields you changed will be sent.</span>}
             </div>
           </>

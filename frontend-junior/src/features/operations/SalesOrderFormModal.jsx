@@ -208,7 +208,9 @@ function ReasonsList({ reasons, tone = 'blocking' }) {
     <ul className={`sof-reasons sof-reasons-${tone}`}>
       {reasons.map((reason, index) => (
         <li key={`${reason.code || index}-${reason.line_number ?? ''}`}>
-          {reason.message}
+          {reason.code === 'ZERO_PRICE_LINE'
+            ? 'Enter a unit price above zero, save the order, and review it again.'
+            : reason.message}
           {reason.line_number != null && ` (line ${reason.line_number})`}
         </li>
       ))}
@@ -1623,7 +1625,7 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
                 </Button>
                 {preview && (
                   <span className="field-muted">
-                    Reviewed just now, against order version {preview.order.version}. {preview.preview.notice}
+                    Review complete
                   </span>
                 )}
               </div>
@@ -1653,6 +1655,46 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
 
               {preview && (
                 <div className="sof-review">
+                  <div className="sof-section-label">Confirmation eligibility</div>
+                  {preview.confirmation.policy.status !== 'CONFIGURED' ? (
+                    <Alert type="error">
+                      <strong>Set up the company confirmation rules first.</strong>
+                      {' '}
+                      {canManageOrgSetup ? (
+                        <a href={`/organization-setup?tab=confirmation-policy&company=${encodeURIComponent(realCompanyId)}`} target="_blank" rel="noopener noreferrer">Open confirmation settings (new tab)</a>
+                      ) : (
+                        'Ask your administrator to set up the rules in Organization Setup.'
+                      )}
+                      <p>After the rules are saved, return here and click Review order again.</p>
+                      {preview.lines.some((line) => Number(line.unit_price) === 0) && (
+                        <p>This order has a zero-price line. Check whether that price is intentional.</p>
+                      )}
+                    </Alert>
+                  ) : (
+                    <p className="field-muted">
+                      Company policy (version {preview.confirmation.policy.version}): self-confirmation{' '}
+                      {preview.confirmation.policy.allow_self_confirmation ? 'allowed' : 'not allowed'}; zero-price lines{' '}
+                      {preview.confirmation.policy.allow_zero_price_lines ? 'allowed' : 'not allowed'}; past delivery dates{' '}
+                      {preview.confirmation.policy.allow_past_requested_delivery_dates ? 'allowed' : 'not allowed'}.
+                    </p>
+                  )}
+
+                  <ReasonsList
+                    reasons={preview.confirmation.blocking_reasons?.filter((reason) => reason.category !== 'POLICY_NOT_CONFIGURED')}
+                    tone="blocking"
+                  />
+                  <ReasonsList reasons={preview.confirmation.informational_observations} tone="info" />
+
+                  {preview.order.status === 'DRAFT' && (
+                    permissions.canConfirmOrder ? (
+                      <Button onClick={handleConfirm} disabled={!preview.confirmation.ready_to_attempt || orderDirty || confirmBusy} loading={confirmBusy}>
+                        Confirm order
+                      </Button>
+                    ) : (
+                      <p className="field-muted">You can review this order, but confirming it requires additional permission.</p>
+                    )
+                  )}
+
                   <div className="inv-form-grid">
                     <ReadOnly label="Reference" value={preview.order.reference} />
                     <ReadOnly label="Customer" value={`${preview.customer.code} · ${preview.customer.name}`} />
@@ -1689,38 +1731,7 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
                     Subtotal: <strong>{preview.subtotal} {preview.order.currency}</strong> (server-calculated)
                   </p>
 
-                  <div className="sof-section-label">Confirmation eligibility</div>
-                  {preview.confirmation.policy.status !== 'CONFIGURED' ? (
-                    <Alert type="error">
-                      {preview.confirmation.policy_message}
-                      {' '}
-                      {canManageOrgSetup ? (
-                        <a href="/organization-setup">Configure the confirmation policy</a>
-                      ) : (
-                        'Ask an administrator to configure it in Organization Setup.'
-                      )}
-                    </Alert>
-                  ) : (
-                    <p className="field-muted">
-                      Company policy (version {preview.confirmation.policy.version}): self-confirmation{' '}
-                      {preview.confirmation.policy.allow_self_confirmation ? 'allowed' : 'not allowed'}; zero-price lines{' '}
-                      {preview.confirmation.policy.allow_zero_price_lines ? 'allowed' : 'not allowed'}; past delivery dates{' '}
-                      {preview.confirmation.policy.allow_past_requested_delivery_dates ? 'allowed' : 'not allowed'}.
-                    </p>
-                  )}
 
-                  <ReasonsList reasons={preview.confirmation.blocking_reasons} tone="blocking" />
-                  <ReasonsList reasons={preview.confirmation.informational_observations} tone="info" />
-
-                  {preview.order.status === 'DRAFT' && (
-                    permissions.canConfirmOrder ? (
-                      <Button onClick={handleConfirm} disabled={!preview.confirmation.ready_to_attempt || confirmBusy} loading={confirmBusy}>
-                        Confirm order
-                      </Button>
-                    ) : (
-                      <p className="field-muted">You can review this order, but confirming it requires additional permission.</p>
-                    )
-                  )}
                 </div>
               )}
             </section>

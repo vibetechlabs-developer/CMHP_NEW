@@ -7,6 +7,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { MemoryRouter } from 'react-router-dom'
+
 import OrganizationSetupPage from './OrganizationSetupPage'
 
 afterEach(cleanup)
@@ -17,14 +19,14 @@ vi.mock('./tabs/OrgStoresTab', () => ({ default: () => <div>stores-tab-stub</div
 vi.mock('./tabs/OrgCompanyAccessTab', () => ({ default: () => <div>company-access-tab-stub</div> }))
 vi.mock('./tabs/OrgStoreAccessTab', () => ({ default: () => <div>store-access-tab-stub</div> }))
 vi.mock('./tabs/OrgUnitsTab', () => ({ default: () => <div>units-tab-stub</div> }))
-vi.mock('./tabs/OrgConfirmationPolicyTab', () => ({ default: () => <div>policy-tab-stub</div> }))
+vi.mock('./tabs/OrgConfirmationPolicyTab', () => ({ default: ({ initialCompanyId }) => <div>Policy company {initialCompanyId}</div> }))
 
 import useAuth from '../../hooks/useAuth'
 
 describe('OrganizationSetupPage access gating', () => {
   it('denies an ordinary user with no capability, without rendering any setup form', () => {
     useAuth.mockReturnValue({ user: { id: 1, capabilities: {} } })
-    render(<OrganizationSetupPage />)
+    render(<MemoryRouter><OrganizationSetupPage /></MemoryRouter>)
     expect(screen.getByText(/Access unavailable/)).toBeTruthy()
     expect(screen.queryByText('companies-tab-stub')).toBeNull()
   })
@@ -33,7 +35,7 @@ describe('OrganizationSetupPage access gating', () => {
     // The whole point of this capability: holding operational permissions
     // elsewhere is not the same as being an active superuser.
     useAuth.mockReturnValue({ user: { id: 2, is_superuser: false, profile: { role: 'SUPER_ADMIN' }, capabilities: { can_manage_material_catalog: true } } })
-    render(<OrganizationSetupPage />)
+    render(<MemoryRouter><OrganizationSetupPage /></MemoryRouter>)
     expect(screen.getByText(/Access unavailable/)).toBeTruthy()
   })
 
@@ -41,7 +43,7 @@ describe('OrganizationSetupPage access gating', () => {
     // No `profile.real_companies`, no `profile.companies` - this user has
     // no workspace at all, which must not block access.
     useAuth.mockReturnValue({ user: { id: 3, capabilities: { can_manage_organization_setup: true } } })
-    render(<OrganizationSetupPage />)
+    render(<MemoryRouter><OrganizationSetupPage /></MemoryRouter>)
     expect(screen.queryByText(/Access unavailable/)).toBeNull()
     expect(screen.getByText('Organization Setup')).toBeTruthy()
     expect(screen.getByText('companies-tab-stub')).toBeTruthy()
@@ -49,9 +51,19 @@ describe('OrganizationSetupPage access gating', () => {
 
   it('switches tabs without losing the authorized gate', () => {
     useAuth.mockReturnValue({ user: { id: 3, capabilities: { can_manage_organization_setup: true } } })
-    render(<OrganizationSetupPage />)
+    render(<MemoryRouter><OrganizationSetupPage /></MemoryRouter>)
     fireEvent.click(screen.getByRole('tab', { name: 'Units of measure' }))
     expect(screen.getByText('units-tab-stub')).toBeTruthy()
     expect(screen.queryByText('companies-tab-stub')).toBeNull()
   })
+  it('opens confirmation settings for the company in the order link', () => {
+    useAuth.mockReturnValue({ user: { capabilities: { can_manage_organization_setup: true } } })
+    render(
+      <MemoryRouter initialEntries={['/organization-setup?tab=confirmation-policy&company=42']}>
+        <OrganizationSetupPage />
+      </MemoryRouter>
+    )
+    expect(screen.getByText('Policy company 42')).toBeTruthy()
+  })
+
 })
