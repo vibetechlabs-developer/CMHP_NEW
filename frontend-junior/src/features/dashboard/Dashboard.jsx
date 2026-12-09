@@ -177,7 +177,6 @@ export default function Dashboard() {
   }, [realCompanies, targetCompanyId])
 
   const isCompanyB = targetCompanyId === 3 || activeWorkspace?.id === 'company_b'
-  const compKey = isCompanyB ? 'tej' : 'cmhp'
 
   const { canView, hasInventoryAccess, loaded: pageAccessLoaded } = usePageAccess()
   const role = String(user?.profile?.role || user?.role || '').toUpperCase()
@@ -218,7 +217,8 @@ export default function Dashboard() {
   // Live Backend Data
   const [orderData, setOrderData] = useState(null)
   const [productData, setProductData] = useState(null)
-  const [orderSummary, setOrderSummary] = useState(null)
+  const [orderSummaryData, setOrderSummary] = useState(null)
+  const [invoiceData, setInvoiceData] = useState(null)
   const [realUsers, setRealUsers] = useState(null)
   const [realStoreSummary, setRealStoreSummary] = useState(null)
   const [purchaseOrderCount, setPurchaseOrderCount] = useState(null)
@@ -238,6 +238,7 @@ export default function Dashboard() {
     let active = true
     setLoadingData(true)
     setPurchaseOrderCount(null)
+    setRealStoreSummary(null)
 
     const tasks = []
 
@@ -299,7 +300,7 @@ export default function Dashboard() {
           .then(async (stores) => {
             if (stores && stores.length > 0) {
               const sum = await getStoreSummary(stores[0].id)
-              setRealStoreSummary(sum)
+              if (active) setRealStoreSummary(sum)
             }
           })
           .catch(() => {})
@@ -349,10 +350,23 @@ export default function Dashboard() {
 
     let active = true
     getSalesOrderSummary(targetCompanyId, bounds)
-      .then((summary) => { if (active) setOrderSummary(summary) })
+      .then((summary) => { if (active) setOrderSummary({ companyId: targetCompanyId, summary }) })
       .catch(() => { if (active) setOrderSummary(null) })
     return () => { active = false }
   }, [targetCompanyId, canViewOrders, dateRange, customStart, customEnd])
+
+  useEffect(() => {
+    if (!targetCompanyId || !canViewInvoices) return
+    const controller = new AbortController()
+    api.get(`/v1/companies/${targetCompanyId}/invoice-history/`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted && Array.isArray(data?.results)) {
+          setInvoiceData({ companyId: targetCompanyId, rows: data.results })
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setInvoiceData(null) })
+    return () => controller.abort()
+  }, [targetCompanyId, canViewInvoices])
 
   /* =========================================================
      COMPANY DATA EXTRACTION (Strict Company Separation)
@@ -371,10 +385,19 @@ export default function Dashboard() {
     [canViewOrders, orderData, targetCompanyId],
   )
 
-  const companyInvoices = useMemo(() => {
-    const list = erpState.byCompany?.[compKey]?.invoices || erpState.invoices || []
-    return list.filter((i) => !i.company || Number(i.company) === targetCompanyId)
-  }, [erpState, compKey, targetCompanyId])
+  const companyInvoices = canViewInvoices && invoiceData?.companyId === targetCompanyId ? invoiceData.rows : null
+
+  const totalInvoiced = useMemo(() => {
+    if (!companyInvoices) return null
+    const { from, to } = orderDateBounds(dateRange, customStart, customEnd)
+    return companyInvoices.reduce((total, invoice) => {
+      if (!invoice.has_sheet || !invoice.number || (invoice.status && invoice.status !== 'COMPLETED')) return total
+      const date = String(invoice.date || '').replace(/^(\d{2})[.\/-](\d{2})[.\/-](\d{4})$/, '$3-$2-$1').slice(0, 10)
+      if ((from && date < from) || (to && date > to)) return total
+      const value = Number(invoice.total)
+      return Number.isFinite(value) ? total + Math.round(value * 100) : total
+    }, 0) / 100
+  }, [companyInvoices, dateRange, customStart, customEnd])
 
   const companyEmployees = useMemo(() => {
     return Array.isArray(realUsers) ? realUsers : []
@@ -402,12 +425,19 @@ export default function Dashboard() {
     )
   }, [companyOrders, dateRange, customStart, customEnd])
 
+  const orderSummary = canViewOrders && orderSummaryData?.companyId === targetCompanyId
+    ? orderSummaryData.summary
+    : null
+
   // KPI Metrics
   const kpiData = useMemo(() => {
     const totalOrders = orderSummary?.total ?? null
     const pendingOrders = orderSummary?.pending ?? null
     const overdueOrders = orderSummary?.overdue ?? null
-    const lowStockProducts = realStoreSummary?.low_stock ?? realStoreSummary?.low_stock_items?.length ?? null
+    const stockFeature = realStoreSummary?.features?.low_stock
+    const lowStockProducts = stockFeature?.configured
+      ? stockFeature.low_stock_count
+      : (realStoreSummary?.low_stock ?? realStoreSummary?.low_stock_items?.length ?? null)
     const totalRevenue = orderSummary ? Number(orderSummary.order_value) : null
     const confirmedValue = orderSummary ? Number(orderSummary.confirmed_value) : null
     const draftValue = orderSummary ? totalRevenue - confirmedValue : null
@@ -422,7 +452,6 @@ export default function Dashboard() {
       overdueOrders,
       totalProducts,
       lowStockProducts,
-      totalRevenue,
       confirmedValue,
       draftValue,
       totalEmployees,
@@ -973,7 +1002,7 @@ export default function Dashboard() {
               </div>
               <div className="dash-kpi-title">Low Stock Items</div>
               <div className="dash-kpi-footer">
-                <span style={{ color: '#ea580c', fontWeight: 600 }}>At/below reorder</span>
+                <span style={{ color: '#ea580c', fontWeight: 600 }}>{realStoreSummary?.features?.low_stock?.configured === false ? 'Set reorder levels' : 'At/below reorder'}</span>
                 <span>Replenish →</span>
               </div>
             </Link>
@@ -990,7 +1019,7 @@ export default function Dashboard() {
                 </span>
               </div>
               <div className="dash-kpi-val" style={{ color: '#7c3aed', fontSize: 20 }}>
-                {kpiData.totalRevenue === null ? '—' : `₹${kpiData.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+                {totalInvoiced === null ? '—' : `₹${totalInvoiced.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}
               </div>
               <div className="dash-kpi-title">Total Invoiced</div>
               <div className="dash-kpi-footer">
@@ -999,8 +1028,13 @@ export default function Dashboard() {
               </div>
             </Link>
 
+          </>
+        )}
+
+        {canViewOrders && (
+          <>
             {/* Card 7: Confirmed Order Value */}
-            <Link to="/invoices" className="dash-kpi-link">
+            <Link to="/orders" className="dash-kpi-link">
               <div className="dash-kpi-head">
                 <span className="dash-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
                   💵
@@ -1017,7 +1051,7 @@ export default function Dashboard() {
             </Link>
 
             {/* Card 8: Outstanding Balance */}
-            <Link to="/invoices" className="dash-kpi-link">
+            <Link to="/orders" className="dash-kpi-link">
               <div className="dash-kpi-head">
                 <span className="dash-kpi-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>
                   🧾
@@ -1455,7 +1489,7 @@ export default function Dashboard() {
               <div className="dash-module-info">
                 <span className="dash-module-name">Invoicing &amp; GST</span>
                 <span className="dash-module-desc">Tax Invoices, E-Way &amp; Collections</span>
-                <span className="dash-module-count">{companyInvoices.length} invoices</span>
+                <span className="dash-module-count">{companyInvoices?.length ?? '—'} invoices</span>
               </div>
             </Link>
           )}

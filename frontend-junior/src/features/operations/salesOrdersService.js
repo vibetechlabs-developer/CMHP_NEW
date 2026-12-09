@@ -28,7 +28,40 @@ export async function getSalesOrderSummary(companyId, { from, to } = {}) {
   const response = await api.get(`${basePath(companyId)}/`, {
     params: { summary: true, order_date_from: from || undefined, order_date_to: to || undefined },
   })
-  return response.data
+  const summary = response.data
+  if (!Array.isArray(summary?.results)) {
+    const fields = ['total', 'pending', 'overdue', 'order_value', 'confirmed_value']
+    if (fields.some((field) => summary?.[field] == null || !Number.isFinite(Number(summary[field])))) {
+      throw new Error('The sales order summary is unavailable.')
+    }
+    return summary
+  }
+
+  // Earlier backends return the regular paginated list for summary=true.
+  const totals = { total: 0, pending: 0, overdue: 0, order_value: 0, confirmed_value: 0 }
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  let data = summary
+  for (let page = 1; ; page += 1) {
+    if (!Array.isArray(data?.results)) throw new Error('The sales orders API returned an unexpected response.')
+    for (const order of data.results) {
+      totals.total += 1
+      if (!['DISPATCHED', 'COMPLETED'].includes(order.workflow_stage)) {
+        totals.pending += 1
+        if (order.requested_delivery_date && order.requested_delivery_date < today) totals.overdue += 1
+      }
+      if (order.currency === 'INR') {
+        const cents = Math.round(Number(order.subtotal) * 100)
+        if (order.subtotal == null || !Number.isFinite(cents)) {
+          throw new Error('An order is missing its subtotal.')
+        }
+        totals.order_value += cents
+        if (order.status === 'CONFIRMED') totals.confirmed_value += cents
+      }
+    }
+    if (!data.next) break
+    data = await listSalesOrders(companyId, { page: page + 1, orderDateFrom: from, orderDateTo: to })
+  }
+  return { ...totals, order_value: totals.order_value / 100, confirmed_value: totals.confirmed_value / 100 }
 }
 
 async function readSalesOrderPages(companyId, productionCompleted) {

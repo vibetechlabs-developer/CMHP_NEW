@@ -1325,7 +1325,7 @@ class InvoiceHistoryView(APIView):
                 raise exceptions.NotFound("No saved invoice sheet is available.")
             return Response(sheet)
 
-        rows = list(documents.order_by("-created_at", "-id").values("id", "order_id", "order_reference", "created_at", "data"))
+        rows = list(documents.order_by("-created_at", "-id").values("id", "order_id", "order_reference", "created_at", "status", "data"))
         order_ids = {
             int(row["order_id"])
             for row in rows
@@ -1349,6 +1349,7 @@ class InvoiceHistoryView(APIView):
                 "customer": sheet.get("consignee_name") or sheet.get("buyer_name"),
                 "date": sheet.get("invoice_date") or row["created_at"].date().isoformat(),
                 "total": data.get("total"),
+                "status": row["status"],
                 "has_sheet": bool(sheet),
             })
         return Response({"results": results})
