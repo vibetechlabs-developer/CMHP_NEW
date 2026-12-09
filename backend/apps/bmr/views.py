@@ -1832,6 +1832,13 @@ class DispatchTrackingListView(APIView):
             ("stock", "Allocated Stock", stock_ready, any(line.pk in allocations for line in lines)),
             ("invoice", "Invoice", has_invoice, False),
         ]
+        if not confirmed:
+            stages = [
+                {"key": key, "label": label, "status": "yellow" if key == "order_created" and so else "white"}
+                for key, label, _, _ in readiness
+            ]
+            return stages, 0, "Confirm the sales order before proceeding with dispatch."
+
         stages = [
             {"key": key, "label": label, "status": "green" if ready else ("yellow" if started else "white")}
             for key, label, ready, started in readiness

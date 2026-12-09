@@ -401,6 +401,7 @@ function CompanyDispatch({ companyId }) {
                       const canConfirm = Boolean(item.can_confirm_dispatch)
                       const blockingReason = item.blocking_stage || 'Complete all stages to confirm dispatch'
                       const nextStage = stages.find(stage => stage.status !== 'green')
+                      const awaitingConfirmation = nextStage?.key === 'order_created'
 
                       return (
                         <tr key={item.order_id}>
@@ -451,7 +452,9 @@ function CompanyDispatch({ companyId }) {
                                 {stages.map((stage, idx) => {
                                   const status = stage.status || 'white'
                                   const isNext = stage === nextStage
-                                  const statusLabel = { green: 'Completed', yellow: 'In progress', white: isNext ? 'Up next' : 'Pending' }[status]
+                                  const statusLabel = stage.key === 'order_created' && awaitingConfirmation
+                                    ? 'Awaiting confirmation'
+                                    : { green: 'Completed', yellow: 'In progress', white: isNext ? 'Up next' : 'Pending' }[status]
                                   const connected = idx > 0 && stages[idx - 1].status === 'green' && status !== 'white'
 
                                   return (
@@ -480,9 +483,11 @@ function CompanyDispatch({ companyId }) {
                                   <span className="disp-tracker-summary" title={canConfirm ? undefined : blockingReason}>
                                     {canConfirm
                                       ? 'Ready to dispatch'
-                                      : nextStage
-                                        ? `${nextStage.status === 'yellow' ? 'In progress' : 'Up next'} · ${nextStage.label}`
-                                        : item.blocking_stage}
+                                      : awaitingConfirmation
+                                        ? 'Confirm the sales order to continue'
+                                        : nextStage
+                                          ? `${nextStage.status === 'yellow' ? 'In progress' : 'Up next'} · ${nextStage.label}`
+                                          : item.blocking_stage}
                                   </span>
                                 )}
                               </div>

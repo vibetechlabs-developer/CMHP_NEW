@@ -35,6 +35,21 @@ class DispatchReadinessTests(SimpleTestCase):
         self.assertEqual(completed, len(stages))
         self.assertEqual(blocking, "")
 
+    def test_draft_order_keeps_all_later_stages_pending_even_with_saved_progress(self):
+        self.order.status = "DRAFT"
+        stages, completed, blocking = self.readiness()
+
+        self.assertEqual(stages[0]["key"], "order_created")
+        self.assertEqual(stages[0]["status"], "yellow")
+        self.assertTrue(all(stage["status"] == "white" for stage in stages[1:]))
+        self.assertEqual(completed, 0)
+        self.assertIn("Confirm the sales order", blocking)
+
+        self.order.status = "CONFIRMED"
+        stages, completed, blocking = self.readiness()
+        self.assertEqual(completed, len(stages))
+        self.assertEqual(blocking, "")
+
     def test_invoice_cannot_complete_other_stages(self):
         self.production.production_status = "In Progress"
         self.production.coa_returned = True
