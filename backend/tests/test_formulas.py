@@ -160,6 +160,34 @@ class Base(TestCase):
         return formula, response.json()
 
 
+class FormulaAlcoholSettingsTests(Base):
+    def test_saves_revision_alcohol_settings_without_replacing_the_rm_slip(self):
+        formula = self.make_formula()
+        revision_id = self.rev(formula)["id"]
+        url = f"/api/v1/companies/{self.company.id}/formula-slips/"
+        identity = {"product_id": self.product.id, "revision_id": revision_id}
+        saved = post_json(
+            self.client_, url,
+            {**identity, "slip_type": "RM", "data": {"compositions": [{"name": "Existing"}]}},
+            self.token,
+        )
+        self.assertEqual(saved.status_code, 200, saved.content)
+        settings = {
+            "alcCalcMode": "AUTO", "targetAlcoholPct": 0, "alcoholStrengthPct": 96,
+            "manualGrossAlcohol": None, "manualGrossAlcoholUnit": "lit",
+        }
+        response = patch_json(self.client_, url, {**identity, **settings}, self.token)
+        self.assertEqual(response.status_code, 200, response.content)
+
+        query = f"?product_id={self.product.id}&revision_id={revision_id}&slip_type=RM"
+        reloaded = get_json(self.client_, url + query, self.token)
+        self.assertEqual(reloaded.json()["data"], {"compositions": [{"name": "Existing"}], **settings})
+
+        invalid = patch_json(self.client_, url, {**identity, **settings, "alcoholStrengthPct": 0}, self.token)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(get_json(self.client_, url + query, self.token).json()["data"]["alcoholStrengthPct"], 96)
+
+
 class AccessTests(Base):
     def test_anonymous(self):
         self.assertEqual(self.client_.get(formulas_url(self.company.id)).status_code, 401)

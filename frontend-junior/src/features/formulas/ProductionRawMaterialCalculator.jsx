@@ -109,6 +109,11 @@ export default function ProductionRawMaterialCalculator({
   const [targetAlcoholPct, setTargetAlcoholPct] = useState('10.00')
   const [alcoholStrengthPct, setAlcoholStrengthPct] = useState('96.00')
 
+  const [alcoholLoading, setAlcoholLoading] = useState(true)
+  const [savingAlcohol, setSavingAlcohol] = useState(false)
+  const [alcoholError, setAlcoholError] = useState('')
+  const [alcoholNotice, setAlcoholNotice] = useState('')
+
   // Batch Metadata matching Excel
   const [companyName, setCompanyName] = useState('SVL HOMOEO VET')
   const [companyCode, setCompanyCode] = useState('SVL')
@@ -412,7 +417,7 @@ export default function ProductionRawMaterialCalculator({
   const scaleMultiplier = (baseVol > 0 ? targetVol / baseVol : 1) || 1
 
   // Alcohol & Water Vehicle Calculation
-  const alcPct = parseFloat(targetAlcoholPct) || 10.0
+  const alcPct = targetAlcoholPct === '' ? 10 : Number(targetAlcoholPct)
   const alcStrength = parseFloat(alcoholStrengthPct) || 96.0
 
   // 1. Auto-calculated theoretical gross alcohol
@@ -631,11 +636,6 @@ export default function ProductionRawMaterialCalculator({
             setPreservatives(d.preservatives)
           }
           if (d.baseBatchLtr) setBaseBatchLtr(String(d.baseBatchLtr))
-          if (d.targetAlcoholPct) setTargetAlcoholPct(String(d.targetAlcoholPct))
-          if (d.alcoholStrengthPct) setAlcoholStrengthPct(String(d.alcoholStrengthPct))
-          if (d.alcCalcMode) setAlcCalcMode(d.alcCalcMode)
-          if (d.manualGrossAlcohol) setManualGrossAlcohol(String(d.manualGrossAlcohol))
-          if (d.manualGrossAlcoholUnit) setManualGrossAlcoholUnit(d.manualGrossAlcoholUnit)
         }
       })
       .catch(() => {})
@@ -654,6 +654,86 @@ export default function ProductionRawMaterialCalculator({
       cancelled = true
     }
   }, [companyId, product?.id, formula?.product])
+
+  const calculatorProductId = product?.id || formula?.product?.id || formula?.product
+  const revisionId = revision?.id
+  useEffect(() => {
+    let cancelled = false
+    setAlcoholError('')
+    setAlcoholNotice('')
+    setAlcoholLoading(Boolean(companyId && calculatorProductId))
+
+    const load = async () => {
+      const params = { product_id: calculatorProductId, slip_type: 'RM' }
+      const url = `/v1/companies/${companyId}/formula-slips/`
+      let settings = {}
+      try {
+        if (companyId && calculatorProductId) {
+          const scoped = await api.get(url, { params: { ...params, revision_id: revisionId } })
+          settings = scoped.data?.data || {}
+          if (revisionId && settings.targetAlcoholPct == null) {
+            const legacy = await api.get(url, { params })
+            settings = { ...legacy.data?.data, ...settings }
+          }
+        }
+      } catch (err) {
+        if (!cancelled) setAlcoholError(getErrorMessage(err))
+      }
+      if (cancelled) return
+      if (formulaStorageKey && settings.targetAlcoholPct == null) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(formulaStorageKey) || '{}')
+          settings = { ...cached, ...settings }
+        } catch {
+          // The calculator defaults are usable when the previous cache is unavailable.
+        }
+      }
+      setTargetAlcoholPct(String(settings.targetAlcoholPct ?? '10.00'))
+      setAlcoholStrengthPct(String(settings.alcoholStrengthPct ?? '96.00'))
+      setAlcCalcMode(settings.alcCalcMode ?? 'AUTO')
+      setManualGrossAlcohol(String(settings.manualGrossAlcohol ?? ''))
+      setManualGrossAlcoholUnit(settings.manualGrossAlcoholUnit ?? 'lit')
+      setAlcoholLoading(false)
+    }
+
+    load()
+    return () => { cancelled = true }
+  }, [companyId, calculatorProductId, revisionId, formulaStorageKey])
+
+  const saveAlcoholSettings = async () => {
+    if (savingAlcohol || alcoholLoading || !companyId || !calculatorProductId) return
+    setAlcoholNotice('')
+    const target = Number(targetAlcoholPct)
+    const strength = Number(alcoholStrengthPct)
+    const gross = manualGrossAlcohol === '' ? null : Number(manualGrossAlcohol)
+    if (targetAlcoholPct === '' || !Number.isFinite(target) || target < 0 || target > 100 ||
+        !Number.isFinite(strength) || strength <= 0 || strength > 100) {
+      setAlcoholError('Enter target alcohol from 0 to 100 and ENA strength greater than 0 up to 100.')
+      return
+    }
+    if ((alcCalcMode === 'MANUAL' && gross === null) || (gross !== null && (!Number.isFinite(gross) || gross < 0))) {
+      setAlcoholError('Enter a non-negative manual gross alcohol amount.')
+      return
+    }
+    setSavingAlcohol(true)
+    setAlcoholError('')
+    try {
+      await api.patch(`/v1/companies/${companyId}/formula-slips/`, {
+        product_id: calculatorProductId,
+        revision_id: revisionId ?? null,
+        alcCalcMode,
+        targetAlcoholPct: target,
+        alcoholStrengthPct: strength,
+        manualGrossAlcohol: gross,
+        manualGrossAlcoholUnit,
+      })
+      setAlcoholNotice('Alcohol settings saved.')
+    } catch (err) {
+      setAlcoholError(getErrorMessage(err))
+    } finally {
+      setSavingAlcohol(false)
+    }
+  }
 
   // Track issued batches to prevent duplicate issues/deductions for the same batch
   const [issuedBatches, setIssuedBatches] = useState(() => {
@@ -1466,6 +1546,7 @@ export default function ProductionRawMaterialCalculator({
 
   // Save this actual formula into the revision BOM lines in the database
   const handleSaveToRevision = async () => {
+    if (savingAlcohol || alcoholLoading) return
     if (!companyId) {
       setRevisionError('No active company selected.')
       return
@@ -2159,7 +2240,7 @@ export default function ProductionRawMaterialCalculator({
               type="button"
               className="prc-btn-action prc-btn-action-save"
               onClick={handleSaveToRevision}
-              disabled={savingRevision}
+              disabled={savingRevision || savingAlcohol || alcoholLoading}
               title="Permanently save these quantities into Revision Bill of Materials"
             >
               {savingRevision ? 'Saving…' : '💾 Save to Master Revision'}
@@ -2337,12 +2418,12 @@ export default function ProductionRawMaterialCalculator({
             </div>
           </div>
 
-          <div className="prc-vh-controls">
+          <fieldset className="prc-vh-controls" disabled={alcoholLoading || savingAlcohol} onChange={() => setAlcoholNotice('')}>
             <div className="prc-vh-mode-toggle">
               <button
                 type="button"
                 className={`prc-vh-mode-btn ${alcCalcMode === 'AUTO' ? 'active' : ''}`}
-                onClick={() => setAlcCalcMode('AUTO')}
+                onClick={() => { setAlcCalcMode('AUTO'); setAlcoholNotice('') }}
               >
                 ⚡ Auto (% v/v Target)
               </button>
@@ -2351,7 +2432,11 @@ export default function ProductionRawMaterialCalculator({
                 className={`prc-vh-mode-btn ${alcCalcMode === 'MANUAL' ? 'active' : ''}`}
                 onClick={() => {
                   setAlcCalcMode('MANUAL')
-                  if (!manualGrossAlcohol) setManualGrossAlcohol(String(autoGrossAlcoholLtr))
+                  setAlcoholNotice('')
+                  if (!manualGrossAlcohol) {
+                    setManualGrossAlcohol(String(autoGrossAlcoholLtr))
+                    setManualGrossAlcoholUnit('lit')
+                  }
                 }}
               >
                 ✍️ Manual Gross Alcohol
@@ -2366,6 +2451,7 @@ export default function ProductionRawMaterialCalculator({
                     type="number"
                     step="any"
                     className="prc-param-num-input"
+                    aria-label="Target alcohol percentage"
                     value={targetAlcoholPct}
                     onChange={(e) => setTargetAlcoholPct(e.target.value)}
                   />
@@ -2377,6 +2463,7 @@ export default function ProductionRawMaterialCalculator({
                     type="number"
                     step="any"
                     className="prc-param-num-input"
+                    aria-label="ENA strength percentage"
                     value={alcoholStrengthPct}
                     onChange={(e) => setAlcoholStrengthPct(e.target.value)}
                   />
@@ -2392,6 +2479,7 @@ export default function ProductionRawMaterialCalculator({
                     step="any"
                     min="0"
                     className="prc-param-num-input"
+                    aria-label="Manual gross alcohol"
                     value={manualGrossAlcohol}
                     onChange={(e) => setManualGrossAlcohol(e.target.value)}
                     placeholder="0.00"
@@ -2410,6 +2498,7 @@ export default function ProductionRawMaterialCalculator({
                   type="button"
                   className="prc-btn-reset-param"
                   onClick={() => {
+                    setAlcoholNotice('')
                     setManualGrossAlcohol(String(autoGrossAlcoholLtr))
                     setManualGrossAlcoholUnit('lit')
                   }}
@@ -2418,7 +2507,17 @@ export default function ProductionRawMaterialCalculator({
                 </button>
               </div>
             )}
-          </div>
+            <Button
+              type="button"
+              onClick={saveAlcoholSettings}
+              loading={savingAlcohol}
+              disabled={savingRevision || !companyId || !calculatorProductId}
+            >
+              Save alcohol settings
+            </Button>
+          </fieldset>
+          {alcoholError && <Alert type="error">{alcoholError}</Alert>}
+          {alcoholNotice && <p role="status">{alcoholNotice}</p>}
         </div>
 
         {/* 4 BALANCED HORIZONTAL PROCESS STEPS */}
@@ -2527,7 +2626,7 @@ export default function ProductionRawMaterialCalculator({
               type="button"
               className="prc-btn-pill prc-btn-pill-emerald"
               onClick={handleSaveToRevision}
-              disabled={savingRevision}
+              disabled={savingRevision || savingAlcohol || alcoholLoading}
               style={{
                 fontWeight: 700,
                 background: '#059669',
@@ -3799,7 +3898,7 @@ export default function ProductionRawMaterialCalculator({
             type="button"
             className="prc-btn-slip prc-btn-save-rev"
             onClick={handleSaveToRevision}
-            disabled={savingRevision}
+            disabled={savingRevision || savingAlcohol || alcoholLoading}
           >
             {savingRevision ? 'Saving…' : '💾 Save Formula to Revision'}
           </button>

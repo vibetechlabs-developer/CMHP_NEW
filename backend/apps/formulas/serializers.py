@@ -1,4 +1,5 @@
 from decimal import Decimal
+from math import isfinite
 
 from rest_framework import serializers
 
@@ -336,3 +337,24 @@ class ProductFormulaSlipSerializer(serializers.ModelSerializer):
             return obj.updated_by.get_full_name() or obj.updated_by.username
         return None
 
+
+
+class FormulaAlcoholSettingsSerializer(serializers.Serializer):
+    product_id = serializers.IntegerField(min_value=1)
+    revision_id = serializers.IntegerField(min_value=1, required=False, allow_null=True)
+    alcCalcMode = serializers.ChoiceField(choices=["AUTO", "MANUAL"])
+    targetAlcoholPct = serializers.FloatField(min_value=0, max_value=100)
+    alcoholStrengthPct = serializers.FloatField(min_value=0, max_value=100)
+    manualGrossAlcohol = serializers.FloatField(min_value=0, allow_null=True)
+    manualGrossAlcoholUnit = serializers.ChoiceField(choices=["lit", "ML"])
+
+    def validate(self, attrs):
+        for field in ("targetAlcoholPct", "alcoholStrengthPct", "manualGrossAlcohol"):
+            value = attrs[field]
+            if value is not None and not isfinite(value):
+                raise serializers.ValidationError({field: "Enter a finite number."})
+        if attrs["alcoholStrengthPct"] == 0:
+            raise serializers.ValidationError({"alcoholStrengthPct": "ENA strength must be greater than zero."})
+        if attrs["alcCalcMode"] == "MANUAL" and attrs["manualGrossAlcohol"] is None:
+            raise serializers.ValidationError({"manualGrossAlcohol": "Enter the manual gross alcohol amount."})
+        return attrs

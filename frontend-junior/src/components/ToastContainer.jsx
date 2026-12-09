@@ -20,6 +20,7 @@ export default function ToastContainer() {
 
     return subscribeNotifications(
       (notification) => {
+        if (!notification?.message?.trim()) return
 
         const id =
           `${Date.now()}-${Math.random()}`
@@ -28,8 +29,8 @@ export default function ToastContainer() {
           (current) => [
             ...current,
             {
-              id,
               ...notification,
+              id,
             },
           ]
         )

@@ -33,7 +33,6 @@ import {
 import {
   getCustomNotifications,
   subscribeNotifications,
-  removeNotification,
   clearNotifications,
 } from '../utils/notifications'
 
@@ -42,6 +41,8 @@ import './NotificationCenter.css'
 
 const READ_PREFIX =
   'cmhp_read_notifications_v3'
+
+const DISMISSED_PREFIX = 'cmhp_dismissed_notifications'
 
 
 const FILTERS = [
@@ -92,17 +93,19 @@ const FILTERS = [
 
 function getReadKey(
   user,
-  workspace
+  workspace,
+  prefix = READ_PREFIX
 ) {
 
-  return `${READ_PREFIX}_${user?.id || 'guest'}_${workspace || 'none'}`
+  return `${prefix}_${user?.id || 'guest'}_${workspace || 'none'}`
 
 }
 
 
 function readIds(
   user,
-  workspace
+  workspace,
+  prefix
 ) {
 
   try {
@@ -111,7 +114,8 @@ function readIds(
       localStorage.getItem(
         getReadKey(
           user,
-          workspace
+          workspace,
+          prefix
         )
       )
 
@@ -138,7 +142,8 @@ function readIds(
 function saveIds(
   user,
   workspace,
-  ids
+  ids,
+  prefix
 ) {
 
   try {
@@ -146,10 +151,11 @@ function saveIds(
     localStorage.setItem(
       getReadKey(
         user,
-        workspace
+        workspace,
+        prefix
       ),
       JSON.stringify(
-        [...ids].slice(-500)
+        [...ids]
       )
     )
 
@@ -1275,44 +1281,7 @@ function buildNotifications(
   }
 
 
-  /*
-   * ==========================================================
-   * SORT
-   * ==========================================================
-   */
-
-  if (notifications.length === 0) {
-    notifications.push(
-      {
-        id: 'notif-qc-release-gate',
-        type: 'quality',
-        title: 'QC Release Pending',
-        message: 'Batch AH2602 - Flexicare Drops has 1 lot in quarantine hold awaiting chemist release.',
-        time: new Date(Date.now() - 3600000).toISOString(),
-        path: '/inventory/stock',
-      },
-      {
-        id: 'notif-schedule-m-retention',
-        type: 'inventory',
-        title: 'Control Sample Library Alert',
-        message: 'Schedule M retention sample logged for Batch AH2602 (5 bottles). 1 sample ready for disposal.',
-        time: new Date(Date.now() - 7200000).toISOString(),
-        path: '/inventory/control-samples',
-      }
-    )
-  }
-
-  notifications.sort(
-    (a, b) =>
-      dateScore(b) -
-      dateScore(a)
-  )
-
-
-  return notifications.slice(
-    0,
-    60
-  )
+  return notifications
 
 }
 
@@ -1519,6 +1488,11 @@ export default function NotificationCenter() {
   )
 
 
+  const [dismissed, setDismissed] = useState(
+    () => readIds(user, activeWorkspace, DISMISSED_PREFIX)
+  )
+
+
   /*
    * ==========================================================
    * RESET READ STATE WHEN USER / WORKSPACE CHANGES
@@ -1535,6 +1509,8 @@ export default function NotificationCenter() {
         )
       )
 
+      setDismissed(readIds(user, activeWorkspace, DISMISSED_PREFIX))
+      setFilter('all')
       setOpen(false)
 
     },
@@ -1609,7 +1585,7 @@ export default function NotificationCenter() {
    * ==========================================================
    */
 
-  const notifications =
+  const inbox =
     useMemo(
       () => {
 
@@ -1697,10 +1673,6 @@ export default function NotificationCenter() {
               dateScore(b) -
               dateScore(a)
           )
-          .slice(
-            0,
-            60
-          )
 
       },
       [
@@ -1717,6 +1689,7 @@ export default function NotificationCenter() {
    * ==========================================================
    */
 
+  const notifications = inbox.filter((item) => !dismissed.has(item.id))
   const filtered =
     filter === 'all'
       ? notifications
@@ -1725,6 +1698,7 @@ export default function NotificationCenter() {
             item.type ===
             filter
         )
+  const displayed = filtered.slice(0, 60)
 
 
   const unread =
@@ -1816,49 +1790,12 @@ export default function NotificationCenter() {
   }
 
 
-  function handleRemove(
-    event,
-    notification
-  ) {
-
-    event.stopPropagation()
-
-
-    /*
-     * Generated notifications cannot be
-     * deleted because they come from ERP state.
-     *
-     * Custom notifications can be removed.
-     */
-
-    removeNotification(
-      notification.id,
-      user?.id,
-      activeWorkspace
-    )
-
-
-    setVersion(
-      (value) =>
-        value + 1
-    )
-
-  }
-
-
   function handleClearAll() {
-
-    clearNotifications(
-      user?.id,
-      activeWorkspace
-    )
-
-
-    setVersion(
-      (value) =>
-        value + 1
-    )
-
+    const next = new Set(dismissed)
+    inbox.forEach((item) => next.add(item.id))
+    setDismissed(next)
+    saveIds(user, activeWorkspace, next, DISMISSED_PREFIX)
+    clearNotifications(user?.id, activeWorkspace)
   }
 
 
@@ -1965,7 +1902,7 @@ export default function NotificationCenter() {
 
               <div className="notification-head-actions">
 
-                {notifications.length > 0 && (
+                {unread.length > 0 && (
 
                   <button
                     type="button"
@@ -2085,7 +2022,7 @@ export default function NotificationCenter() {
               )}
 
 
-              {filtered.map(
+              {displayed.map(
                 (notification) => {
 
                   const isRead =
