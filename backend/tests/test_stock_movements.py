@@ -244,12 +244,13 @@ class PostingIntegrationTests(StockMovementTestCase):
     def test_inward_ar_numbers_are_editable_and_independent_per_material_lot(self):
         receipt_url = goods_receipts_url(self.store.id)
         lines = [
-            {"material_id": self.material.id, "received_quantity": "5", "lot_reference": lot, "ar_no": ar_no}
+            {"material_id": self.material.id, "received_quantity": "5", "lot_reference": lot, "ar_no": ar_no,
+             "expiry_date": (timezone.localdate() + timedelta(days=30)).isoformat()}
             for lot, ar_no in (("LOT-A", "AR-A"), ("LOT-B", "AR-B"))
         ]
         created = post_json(
             self.client_, receipt_url,
-            {"company_id": self.company.id, "arrived_at": timezone.now().isoformat(), "lines": lines},
+            {"company_id": self.company.id, "supplier_name": "Synthetic supplier", "arrived_at": timezone.now().isoformat(), "lines": lines},
             self.receiver_token,
         )
         self.assertEqual(created.status_code, 201, created.content)
@@ -281,6 +282,18 @@ class PostingIntegrationTests(StockMovementTestCase):
         self.assertEqual(first.quality_status.status, LotQualityStatus.Status.UNDER_TEST)
         self.assertEqual(first.quality_status.ar_no, "AR-A-CORRECTED")
 
+        denied = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
+        self.assertEqual(denied.status_code, 403)
+        from apps.quality.services import create_incoming_inspection, submit_incoming_inspection
+        qc = make_user("lotqc")
+        grant_company_permission(self.superuser, qc, self.company, "purchase_orders.view")
+        grant_store_permission(self.superuser, qc, self.store, "stock.view", "incoming_qc.decide")
+        self.token = access_token_for(qc)
+        missing = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
+        self.assertEqual(missing.status_code, 400)
+        inspection = create_incoming_inspection(actor=qc, receipt_line_id=first.source_receipt_line_id,
+                                                observations=[{"parameter_name": "Identity", "result": "Pass"}])
+        submit_incoming_inspection(actor=qc, inspection_id=inspection.pk, expected_version=inspection.version)
         approved = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
         self.assertEqual(approved.status_code, 200, approved.content)
         self.assertEqual(approved.json()["ar_no"], "AR-A-CORRECTED")

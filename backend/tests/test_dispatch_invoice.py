@@ -139,7 +139,7 @@ class DispatchInvoicePostgreSQLTests(TestCase):
             confirmed_at=timezone.now(), confirmed_by=actor,
         )
         line = fixture(
-            SalesOrderLine, sales_order=order, line_number=1, product=product, quantity=10,
+            SalesOrderLine, sales_order=order, line_number=1, product=product, quantity=10, unit_price=10,
             product_type_snapshot="Tablet", sales_uom_code_snapshot=unit.code, product_name_snapshot=product.name,
         )
         formula = fixture(Formula, company=a, product=product, code="F12", name="Synthetic formula", created_by=actor)
@@ -156,9 +156,24 @@ class DispatchInvoicePostgreSQLTests(TestCase):
             qc_status="APPROVED", qa_release_status="APPROVED", packaging_complete=True,
             packaging_qa_status="APPROVED", created_by=actor,
         )
+        from apps.quality.models import BatchQualityDecision
+        from apps.bmr.models import BMRDocument
+        qa = User.objects.create_user(username="qa12", email="qa12@audit.invalid")
+        for kind, signer in (("BATCH_QC", actor), ("QA_RELEASE", qa), ("COA", qa), ("PACKAGING_QA", qa)):
+            fixture(BatchQualityDecision, quality_case=case, decision_type=kind, outcome="APPROVED",
+                    new_status="APPROVED", decided_by=signer, document_reference="CERT12" if kind=="COA" else "")
+        case.coa_status = "APPROVED"
+        case.coa_document_reference = "CERT12"
+        case.packaging_complete_by = actor
+        case.packaging_complete_at = timezone.now()
+        case.fg_posted = True
+        case.save()
+        document = fixture(BMRDocument, company=a, order_id=str(order.pk), batch_no="B12",
+                           is_draft=False, data={"verified_packed_quantity": 10})
         stock = fixture(
             FinishedGoodsStock, company=a, quality_case=case, batch_plan=plan, product=product,
-            batch_number="B12", quantity=10, unit=unit, unit_code_snapshot=unit.code, posted_by=actor, posted_at=timezone.now(),
+            batch_number="B12", quantity=10, verified_packed_quantity=10,
+            reconciliation_document_ref=f"BMR #{document.pk} (B12)", unit=unit, unit_code_snapshot=unit.code, posted_by=actor, posted_at=timezone.now(),
         )
         fixture(FinishedGoodsAllocation, stock=stock, sales_order_line=line, quantity=10, allocated_by=actor, request_id=uuid4())
         cls.production = fixture(
@@ -195,6 +210,46 @@ class DispatchInvoicePostgreSQLTests(TestCase):
             DispatchRecord.objects.count(), OrderDispatchAuditLog.objects.count(),
         )
 
+    def test_same_price_different_product_cannot_ship(self):
+        for override in ({"description": "Unrelated product"}, {"product_id": -1}):
+            self.invoice.data = saved_invoice()
+            self.invoice.data["sheetData"]["lines"][0].update(override)
+            self.invoice.save()
+            self.assertEqual(self.confirm().status_code, 400)
+            self.assertFalse(DispatchRecord.objects.exists())
+
+    def test_all_dispatch_aliases_deny_nonmember(self):
+        outsider = User.objects.create_user(username="outside", email="outside@example.invalid")
+        for prefix in ("api/v1/companies", "api/v1/bmr", "api/v1", "api"):
+            path = f"/{prefix}/{self.company.pk}/orders/{self.order.pk}/dispatch-confirm/"
+            match = resolve(path)
+            request = APIRequestFactory().post(path, {}, format="json")
+            force_authenticate(request, outsider)
+            self.assertIn(match.func(request, **match.kwargs).status_code, (403, 404))
+        self.assertFalse(DispatchRecord.objects.exists())
+
+    def test_audit_guards_on_migrated_postgres(self):
+        from django.db import connection, DatabaseError
+        from apps.audit.models import AuditLog
+        event = AuditLog.objects.create(actor=self.actor, action="test.audit", target_type="SalesOrder",
+                                        target_id=self.order.pk, company=self.company)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) FROM pg_trigger WHERE tgname='cmhp_history_guard' AND tgenabled='O'")
+            self.assertEqual(cursor.fetchone()[0], 8)
+            for sql in ("UPDATE audit_auditlog SET action='changed' WHERE id=%s",
+                        "DELETE FROM audit_auditlog WHERE id=%s"):
+                with self.assertRaisesRegex(DatabaseError, "Append-only history"), transaction.atomic():
+                    cursor.execute(sql, [event.pk])
+        event.refresh_from_db()
+        self.assertEqual(event.action, "test.audit")
+
+    def test_no_certificate_fallback_for_completed_order(self):
+        # Order-level metadata cannot issue an approved file for this batch.
+        response = self.request("get", f"orders/{self.order.pk}/documents/COA/")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data["found"])
+        self.assertNotIn("file_url", response.data)
+
     def test_rejected_invoice_leaves_every_dispatch_record_unchanged(self):
         cases = [(name, data, "COMPLETED") for name, data in invalid_invoices()]
         cases.append(("pending valid sheet", saved_invoice(), "PENDING"))
@@ -214,11 +269,13 @@ class DispatchInvoicePostgreSQLTests(TestCase):
     def test_valid_invoice_allows_dispatch_without_creating_or_editing_invoice(self):
         self.assert_saved_invoice_dispatches()
 
-    def test_editor_compatibility_invoices_allow_dispatch(self):
+    def test_editor_compatibility_does_not_override_order_terms(self):
         for name, data in editor_compatibility_invoices():
             with self.subTest(name=name), transaction.atomic():
                 OrderDocumentRecord.objects.filter(pk=self.invoice.pk).update(data=data)
-                self.assert_saved_invoice_dispatches()
+                self.assertTrue(valid_dispatch_invoice(data))
+                self.assertEqual(self.confirm().status_code, 400)
+                self.assertFalse(DispatchRecord.objects.exists())
                 transaction.set_rollback(True)
 
     def assert_saved_invoice_dispatches(self):
@@ -228,3 +285,83 @@ class DispatchInvoicePostgreSQLTests(TestCase):
         self.assertEqual(DispatchRecord.objects.filter(company=self.company, order_id=str(self.order.pk)).count(), 1)
         self.assertEqual(OrderDispatchAuditLog.objects.filter(company=self.company, order_id=str(self.order.pk)).count(), 1)
         self.assertEqual(list(OrderDocumentRecord.objects.values()), before)
+
+    def test_missing_coa_draft_bmr_and_draft_order_block_confirmation(self):
+        from apps.bmr.models import BMRDocument
+        for model, changes in [(BatchQualityCase, {"coa_status": "PENDING"}),
+                               (BMRDocument, {"is_draft": True}),
+                               (SalesOrder, {"status": "DRAFT", "confirmed_by": None, "confirmed_at": None})]:
+            with self.subTest(model=model), transaction.atomic():
+                model.objects.all().update(**changes)
+                self.assertEqual(self.confirm().status_code, 400)
+                self.assertFalse(DispatchRecord.objects.exists())
+                transaction.set_rollback(True)
+
+    def test_retry_links_allocation_only_once(self):
+        self.assertEqual(self.confirm().status_code, 200)
+        self.assertEqual(self.confirm().status_code, 200)
+        record = DispatchRecord.objects.get()
+        self.assertEqual(record.batch_no, "B12")
+        from apps.bmr.models import DocumentRevision
+        frozen = DocumentRevision.objects.get(kind="invoice")
+        self.assertEqual(frozen.payload["data"], self.invoice.data)
+        self.assertEqual(frozen.payload["dispatch_id"], record.pk)
+        self.assertEqual(OrderDispatchAuditLog.objects.get().metadata["invoice_snapshot_id"], frozen.pk)
+        self.assertEqual(record.lines.get().quantity, 10)
+        self.assertEqual(record.lines.get().allocation.stock.batch_number, "B12")
+        self.assertEqual(OrderDispatchAuditLog.objects.count(), 1)
+
+    def send(self, suffix, data):
+        path = f"/api/v1/companies/{self.company.pk}/{suffix}"
+        request = APIRequestFactory().post(path, data, format="json")
+        force_authenticate(request, self.actor)
+        match = resolve(path)
+        return match.func(request, **match.kwargs)
+
+    def test_zero_total_and_dispatched_replacement_are_rejected(self):
+        invoice = saved_invoice()
+        invoice["sheetData"]["rounding_off_override"] = "-106"
+        invoice["total"] = 0
+        self.assertFalse(valid_dispatch_invoice(invoice))
+        target = f"orders/{self.order.pk}/documents/"
+        self.assertEqual(self.send(target, {"doc_type": "INVOICE", "data": invoice}).status_code, 400)
+        self.assertEqual(self.confirm().status_code, 200)
+        resp = self.send(target, {"doc_type": "INVOICE", "data": saved_invoice(),
+                                  "expected_version": 1, "amendment_reason": "Replacement"})
+        self.assertEqual(resp.status_code, 403)
+        self.invoice.refresh_from_db()
+        self.assertEqual(self.invoice.version, 1)
+
+    def test_controlled_cancellation_keeps_snapshot(self):
+        from apps.bmr.models import DocumentRevision
+        target = f"orders/{self.order.pk}/documents/"
+        data = {"doc_type": "INVOICE", "status": "CANCELLED", "expected_version": 1}
+        self.assertEqual(self.send(target, data).status_code, 400)
+        data["amendment_reason"] = "Incorrect wording"
+        self.assertEqual(self.send(target, data).status_code, 200)
+        self.assertEqual(DocumentRevision.objects.get().payload["data"], saved_invoice())
+        self.assertEqual(self.confirm().status_code, 400)
+
+    def test_released_bmr_cannot_be_reopened_or_shadowed(self):
+        from apps.bmr.models import BMRDocument
+        doc = BMRDocument.objects.get()
+        data = {"orderId": doc.order_id, "batchNo": doc.batch_no, "bmrType": doc.bmr_type,
+                "isDraft": True, "data": {"count": 1}, "expected_version": doc.version,
+                "amendment_reason": "Recheck"}
+        self.assertEqual(self.send("bmr-documents/", data).status_code, 403)
+        data["bmrType"] = "other"
+        self.assertEqual(self.send("bmr-documents/", data).status_code, 400)
+        self.assertEqual(BMRDocument.objects.count(), 1)
+
+    def test_final_bmr_requires_explicit_revision_and_blocks_stale_save(self):
+        from apps.bmr.models import DocumentRevision, BMRDocument
+        data = {"orderId": "TEST", "batchNo": "REV", "isDraft": False, "data": {"count": 1}}
+        url = "bmr-documents/"
+        self.assertEqual(self.send(url, data).status_code, 200)
+        data.update(isDraft=True, data={"count": 2}, expected_version=1)
+        self.assertEqual(self.send(url, data).status_code, 400)
+        data["amendment_reason"] = "Correct recorded count"
+        self.assertEqual(self.send(url, data).status_code, 200)
+        self.assertEqual(self.send(url, data).status_code, 409)
+        self.assertEqual(DocumentRevision.objects.get().payload["data"], {"count": 1})
+        self.assertEqual(BMRDocument.objects.get(order_id="TEST").version, 2)

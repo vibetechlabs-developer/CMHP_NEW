@@ -1,14 +1,14 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import resolve
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.bmr.views import DispatchTrackingListView, _dispatch_bulk_slips, _dispatch_invoices
 
 
-class DispatchReadinessTests(SimpleTestCase):
+class DispatchReadinessTests(TestCase):
     def setUp(self):
         self.views = DispatchTrackingListView()
         self.line = SimpleNamespace(pk=7, quantity=10, product_type_snapshot="Tablet")
@@ -20,7 +20,7 @@ class DispatchReadinessTests(SimpleTestCase):
         )
         self.quality = dict(
             qc_status="APPROVED", qa_release_status="APPROVED",
-            packaging_complete=True, packaging_qa_status="APPROVED",
+            packaging_complete=True, packaging_qa_status="APPROVED", coa_status="APPROVED", coa_document_reference="CERT",
         )
 
     def readiness(self, *, invoice=True, quality=None, allocations=None):
@@ -95,19 +95,24 @@ class DispatchReadinessTests(SimpleTestCase):
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True))
         with (
             patch("apps.bmr.views._get_company_for_action_any"),
+            patch("apps.bmr.views.get_object_or_404", return_value=self.order),
             patch("apps.bmr.views.SalesOrder.objects") as orders,
             patch("apps.bmr.views.ProductionOrderStatus.objects") as production,
             patch("apps.bmr.views._dispatch_bulk_slips") as slips,
             patch("apps.bmr.views.BMRDocument.objects"),
             patch("apps.bmr.views.OrderDocumentRecord.objects.create") as save_invoice,
+            patch("apps.bmr.views.DispatchRecord.objects.filter") as dispatch_lookup,
             patch("apps.bmr.views.DispatchRecord.objects.create") as save_dispatch,
             patch("apps.bmr.views._dispatch_invoices") as invoices,
             patch("apps.bmr.views._dispatch_stock", return_value=({}, {})),
             patch("apps.bmr.views._dispatch_quality_cases", return_value={}),
         ):
-            orders.filter.return_value.prefetch_related.return_value.first.return_value = self.order
+            dispatch_lookup.return_value.first.return_value = None
+            self.order.workflow_stage = "READY_TO_INVOICE"
+            orders.select_for_update.return_value.get.return_value = self.order
+            production.select_for_update.return_value.filter.return_value.first.return_value = None
             production.filter.return_value.first.return_value = None
-            invoices.return_value.filter.return_value.values_list.return_value.iterator.return_value = iter([])
+            invoices.return_value.select_for_update.return_value.filter.return_value.values_list.return_value.iterator.return_value = iter([])
             slips.return_value.filter.return_value = []
             response = resolver.func(request, **resolver.kwargs)
         self.assertEqual(response.status_code, 400)

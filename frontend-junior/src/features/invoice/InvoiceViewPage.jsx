@@ -987,6 +987,7 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
   const isNew = Boolean(isNewProp || id === 'new' || !id)
   const [createdId, setCreatedId] = useState(null)
   const [savingHistory, setSavingHistory] = useState(false)
+  const invoiceVersions = useRef(new Map())
   const historySaveInProgress = useRef(false)
   const newInvoiceId = useRef(null)
 
@@ -1297,7 +1298,8 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
 
       return {
         id: item.id || `line-${Date.now()}-${idx}`,
-        description: item.description || item.product_name || prod?.name || '',
+        product_id: item.product_id ?? prod?.id ?? null,
+        description: item.product_name_snapshot || item.product_name || item.description || prod?.name || '',
         pkg,
         hsn,
         batch_no: batchNo,
@@ -1721,10 +1723,15 @@ function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
         historySaveInProgress.current = true
         setSavingHistory(true)
         try {
-          await api.post(`/v1/companies/${compId}/orders/${key}/documents/`, {
+          const version = invoiceVersions.current.get(key) ?? currentInvoice?.version
+          const reason = version ? window.prompt('Reason for invoice amendment')?.trim() : undefined
+          if (version && !reason) return false
+          const response = await api.post(`/v1/companies/${compId}/orders/${key}/documents/`, {
+            ...(version ? { expected_version: version, amendment_reason: reason } : {}),
             doc_type: 'INVOICE',
             data: { invoice_no: savedSheet.invoice_no, total: finalTotal, sheetData: savedSheet },
           })
+          if (response?.data?.document?.version) invoiceVersions.current.set(key, response.data.document.version)
           return true
         } catch (err) {
           setValidationError(getErrorMessage(err))

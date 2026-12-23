@@ -37,6 +37,7 @@ _counter = itertools.count()
 
 ALL_BATCH_QUALITY_PERMS = (
     "batch_quality.view",
+    "finished_goods.post",
     "batch_quality.qc_decide",
     "batch_quality.qa_release",
     "batch_quality.coa_record",
@@ -124,7 +125,7 @@ class BatchQualityTestCase(TestCase):
             customer_id=self.customer.id,
             currency="INR",
             order_date=datetime.date(2026, 11, 1),
-            lines=[{"product_id": self.product.id, "quantity": Decimal("100"), "unit_price": Decimal("20")}],
+            lines=[{"product_id": self.product.id, "quantity": Decimal(getattr(self, "order_quantity", "100")), "unit_price": Decimal("20")}],
         )
         self.line = self.order.lines.first()
 
@@ -177,6 +178,8 @@ class BatchQualityTestCase(TestCase):
         self.operator = make_user("qcop")
         grant(self.superuser, self.operator, self.company, *ALL_BATCH_QUALITY_PERMS)
 
+        self.qa_signer = make_user("qa_signer")
+        grant(self.superuser, self.qa_signer, self.company, "batch_quality.qa_release")
         self.unauthorized_user = make_user("noaccess")
         grant(self.superuser, self.unauthorized_user, self.company)  # member with no perms
 
@@ -240,7 +243,7 @@ class BatchQualityTestCase(TestCase):
         # QA release while QC is still PENDING -> blocked
         with self.assertRaises(DjangoValidationError):
             record_qa_release(
-                user=self.operator,
+                user=self.qa_signer,
                 quality_case_id=case.id,
                 expected_version=case.version,
                 outcome=BatchQualityDecision.Outcome.APPROVED,
@@ -259,7 +262,7 @@ class BatchQualityTestCase(TestCase):
         # QA release while QC is REJECTED -> blocked
         with self.assertRaises(DjangoValidationError):
             record_qa_release(
-                user=self.operator,
+                user=self.qa_signer,
                 quality_case_id=case.id,
                 expected_version=case.version,
                 outcome=BatchQualityDecision.Outcome.APPROVED,
@@ -277,7 +280,7 @@ class BatchQualityTestCase(TestCase):
 
         # QA Release now succeeds
         case, qa_rel = record_qa_release(
-            user=self.operator,
+            user=self.qa_signer,
             quality_case_id=case.id,
             expected_version=case.version,
             outcome=BatchQualityDecision.Outcome.APPROVED,
@@ -289,7 +292,7 @@ class BatchQualityTestCase(TestCase):
         # Second release attempt on already-released case -> blocked
         with self.assertRaises(DjangoValidationError):
             record_qa_release(
-                user=self.operator,
+                user=self.qa_signer,
                 quality_case_id=case.id,
                 expected_version=case.version,
                 outcome=BatchQualityDecision.Outcome.APPROVED,
@@ -312,7 +315,7 @@ class BatchQualityTestCase(TestCase):
         )
         # QA release approved
         case, _ = record_qa_release(
-            user=self.operator,
+            user=self.qa_signer,
             quality_case_id=case.id,
             expected_version=case.version,
             outcome=BatchQualityDecision.Outcome.APPROVED,
@@ -375,7 +378,7 @@ class BatchQualityTestCase(TestCase):
             outcome=BatchQualityDecision.Outcome.APPROVED, remarks="QC passed",
         )
         case, _ = record_qa_release(
-            user=self.operator, quality_case_id=case.id, expected_version=case.version,
+            user=self.qa_signer, quality_case_id=case.id, expected_version=case.version,
             outcome=BatchQualityDecision.Outcome.APPROVED, remarks="QA released",
         )
 
@@ -461,7 +464,7 @@ class BatchQualityTestCase(TestCase):
             qa_url,
             {"expected_version": 2, "outcome": "APPROVED", "remarks": "QA release approved"},
             content_type="application/json",
-            **bearer(self.operator),
+            **bearer(self.qa_signer),
         )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["stage_status"], "QA_RELEASED")
@@ -615,7 +618,7 @@ class BatchQualityTestCase(TestCase):
         case1 = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=self.plan.id)
         case1, _ = record_qc_decision(user=self.operator, quality_case_id=case1.id, expected_version=case1.version,
                                        outcome=BatchQualityDecision.Outcome.APPROVED)
-        case1, _ = record_qa_release(user=self.operator, quality_case_id=case1.id, expected_version=case1.version,
+        case1, _ = record_qa_release(user=self.qa_signer, quality_case_id=case1.id, expected_version=case1.version,
                                       outcome=BatchQualityDecision.Outcome.APPROVED)
         case1, _ = open_coa_case(user=self.operator, quality_case_id=case1.id, expected_version=case1.version)
         case1, _ = record_coa_decision(user=self.operator, quality_case_id=case1.id, expected_version=case1.version,
@@ -643,7 +646,7 @@ class BatchQualityTestCase(TestCase):
         case2 = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=plan2.id)
         case2, _ = record_qc_decision(user=self.operator, quality_case_id=case2.id, expected_version=case2.version,
                                        outcome=BatchQualityDecision.Outcome.APPROVED)
-        case2, _ = record_qa_release(user=self.operator, quality_case_id=case2.id, expected_version=case2.version,
+        case2, _ = record_qa_release(user=self.qa_signer, quality_case_id=case2.id, expected_version=case2.version,
                                       outcome=BatchQualityDecision.Outcome.APPROVED)
         case2, _ = open_coa_case(user=self.operator, quality_case_id=case2.id, expected_version=case2.version)
         with self.assertRaises(DjangoValidationError):
@@ -656,7 +659,7 @@ class BatchQualityTestCase(TestCase):
         case = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=self.plan.id)
         case, _ = record_qc_decision(user=self.operator, quality_case_id=case.id, expected_version=case.version,
                                       outcome=BatchQualityDecision.Outcome.APPROVED)
-        case, _ = record_qa_release(user=self.operator, quality_case_id=case.id, expected_version=case.version,
+        case, _ = record_qa_release(user=self.qa_signer, quality_case_id=case.id, expected_version=case.version,
                                      outcome=BatchQualityDecision.Outcome.APPROVED)
         case, _ = open_coa_case(user=self.operator, quality_case_id=case.id, expected_version=case.version)
         case, _ = record_coa_decision(user=self.operator, quality_case_id=case.id, expected_version=case.version,
@@ -684,7 +687,7 @@ class BatchQualityTestCase(TestCase):
         case = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=self.plan.id)
         case, _ = record_qc_decision(user=self.operator, quality_case_id=case.id, expected_version=case.version,
                                       outcome=BatchQualityDecision.Outcome.APPROVED)
-        case, _ = record_qa_release(user=self.operator, quality_case_id=case.id, expected_version=case.version,
+        case, _ = record_qa_release(user=self.qa_signer, quality_case_id=case.id, expected_version=case.version,
                                      outcome=BatchQualityDecision.Outcome.APPROVED)
         case = mark_packaging_complete(user=self.operator, quality_case_id=case.id,
                                        expected_version=case.version, remarks="Packed")
@@ -715,7 +718,7 @@ class BatchQualityTestCase(TestCase):
                            content_type="application/json", **bearer(coa_gen_user))
         self.client_.post(f"{detail_url}qa-release/",
                            {"expected_version": 2, "outcome": "APPROVED"},
-                           content_type="application/json", **bearer(coa_gen_user))
+                           content_type="application/json", **bearer(self.qa_signer))
         self.client_.post(f"{detail_url}coa/",
                            {"expected_version": 3, "remarks": "COA requested"},
                            content_type="application/json", **bearer(coa_gen_user))
@@ -750,7 +753,7 @@ class BatchQualityTestCase(TestCase):
                            content_type="application/json", **bearer(pack_qa_user))
         self.client_.post(f"{detail_url}qa-release/",
                            {"expected_version": 2, "outcome": "APPROVED"},
-                           content_type="application/json", **bearer(pack_qa_user))
+                           content_type="application/json", **bearer(self.qa_signer))
 
         # packaging-complete must be blocked without production.packaging_complete
         resp = self.client_.post(
@@ -760,3 +763,100 @@ class BatchQualityTestCase(TestCase):
             **bearer(pack_qa_user),
         )
         self.assertEqual(resp.status_code, 403)
+
+    def test_independent_release_retest_and_finished_stock(self):
+        from apps.bmr.models import BMRDocument
+        from apps.quality.batch_quality_services import post_finished_goods_stock, require_release
+        from apps.quality.models import FinishedGoodsStock
+        from apps.quality.finished_goods_views import serialize_stock
+        case = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=self.plan.pk)
+
+        def approve(fn, actor, **kwargs):
+            return fn(user=actor, quality_case_id=case.pk, expected_version=case.version,
+                      outcome="APPROVED", **kwargs)[0]
+
+        def post():
+            return post_finished_goods_stock(user=self.operator, company=self.company,
+                                             quality_case_id=case.pk, expected_version=case.version)
+
+        case = approve(record_qc_decision, self.operator)
+        with self.assertRaises(DjangoValidationError):
+            approve(record_qa_release, self.operator)
+        case = approve(record_qa_release, self.qa_signer)
+        with self.assertRaises(DjangoValidationError):
+            post()
+        case = approve(record_coa_decision, self.operator, document_reference="CERT-TEST")
+        case = mark_packaging_complete(user=self.operator, quality_case_id=case.pk, expected_version=case.version)
+        case = approve(record_packaging_decision, self.operator)
+        doc = BMRDocument.objects.create(company=self.company, order_id=str(self.order.pk),
+                                         batch_no=case.batch_number_snapshot, is_draft=True,
+                                         data={"verified_packed_quantity": "50"})
+        with self.assertRaises(DjangoValidationError):
+            post()
+        self.assertFalse(FinishedGoodsStock.objects.exists())
+        doc.is_draft = False
+        doc.save()
+        stock = post()
+        self.assertEqual(stock.quantity, Decimal("50"))
+        case.refresh_from_db()
+        case, _ = record_qc_decision(user=self.operator, quality_case_id=case.pk,
+                                     expected_version=case.version, outcome="REJECTED", remarks="Retest")
+        self.assertEqual(case.qa_release_status, "PENDING")
+        self.assertFalse(case.packaging_complete)
+        self.assertEqual(case.packaging_qa_status, "PENDING")
+        self.assertEqual(case.coa_status, "PENDING")
+        self.assertEqual(case.decisions.count(), 5)
+        with self.assertRaises(DjangoValidationError):
+            require_release(case, packaged=True)
+        stock.refresh_from_db()
+        self.assertEqual(serialize_stock(stock)["availableBufferQty"], 0)
+        self.assertEqual(FinishedGoodsStock.objects.count(), 1)
+
+    def test_attachment_requires_prior_independent_release(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from tempfile import TemporaryDirectory
+        from apps.quality.document_services import upload_coa_document, approve_coa_document
+        case = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=self.plan.pk)
+        with TemporaryDirectory() as folder, override_settings(MEDIA_ROOT=folder):
+            coa = upload_coa_document(self.operator, self.company, quality_case_id=case.pk,
+                                      coa_number="SYN-1", file_obj=SimpleUploadedFile("sample.pdf", b"sample"))
+            with self.assertRaises(DjangoValidationError):
+                approve_coa_document(self.operator, self.company, coa.pk)
+            coa.refresh_from_db()
+            self.assertEqual(coa.qc_status, "PENDING")
+            self.assertEqual(coa.status, "PENDING_APPROVAL")
+            case.refresh_from_db()
+            self.assertEqual(case.coa_status, "PENDING")
+
+    def test_order_release_needs_all_batch_decisions_and_records_actor(self):
+        from apps.audit.models import AuditLog
+        from apps.bmr.models import ProductionOrderStatus
+        self.order.status = "CONFIRMED"
+        self.order.confirmed_by = self.superuser
+        self.order.confirmed_at = timezone.now()
+        self.order.save()
+        path = f"/api/v1/companies/{self.company.pk}/production-statuses/{self.order.pk}/qa-release/"
+
+        def submit(data):
+            return self.client_.post(path, data, content_type="application/json", **bearer(self.qa_signer))
+
+        proof = {"outcome": "RELEASED", "remarks": "Independent review of batch evidence"}
+        self.assertEqual(submit({}).status_code, 400)
+        self.assertEqual(submit(proof).status_code, 400)
+        case = open_batch_quality_case(user=self.operator, company=self.company, batch_plan_id=self.plan.pk)
+        self.assertEqual(submit(proof).status_code, 400)
+        case, _ = record_qc_decision(user=self.operator, quality_case_id=case.pk,
+                                     expected_version=case.version, outcome="APPROVED")
+        case, _ = record_qa_release(user=self.qa_signer, quality_case_id=case.pk,
+                                    expected_version=case.version, outcome="APPROVED")
+        self.assertEqual(submit(proof).status_code, 200)
+        status = ProductionOrderStatus.objects.get(company=self.company, order_id=str(self.order.pk))
+        self.assertEqual(status.qa_status, "RELEASED")
+        self.assertTrue(AuditLog.objects.filter(action="production_order.qa_release", actor=self.qa_signer,
+                                                target_id=status.pk).exists())
+        record_qc_decision(user=self.operator, quality_case_id=case.pk,
+                           expected_version=case.version, outcome="REJECTED", remarks="Retest failed")
+        status.refresh_from_db()
+        self.assertEqual(status.qa_status, "HOLD")
+        self.assertEqual(submit(proof).status_code, 400)

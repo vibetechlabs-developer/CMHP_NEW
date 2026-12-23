@@ -1,0 +1,52 @@
+<!doctype html><body>starting<script type="module">
+    import {exerciseDispatch} from '/ui.js'
+    import {gateDispatchProgress} from '/progress.js'
+    const f=await (await fetch('/fixture')).json()
+    const csrf=(await (await fetch('/api/v1/auth/csrf/')).json()).csrfToken
+    let token=''
+    let events=[]
+    async function call(url, body, expected=200){
+        const headers={'Content-Type':'application/json','X-CSRFToken':csrf}
+        if(token) headers.Authorization='Bearer '+token
+        const r=await fetch('/api/v1/'+url,{method:body?'POST':'GET',headers,body:JSON.stringify(body)})
+        events.push(r.status)
+        if(r.status!==expected) throw Error(url+' expected '+expected+' got '+r.status)
+        return r.json()
+    }
+    async function login(user){token='';token=(await call('auth/login/',user)).access}
+    try {
+        await login(f.warehouse)
+        const issue='stores/'+f.store+'/material-issues/'+f.issue+'/post/'
+        const posted=await call(issue,{expected_version:f.version})
+        await call(issue,{expected_version:f.version},409)
+        await call(issue,{expected_version:posted.version})
+        await login(f.qc)
+        const base='companies/'+f.company+'/batch-quality/'
+        await call('companies/'+f.other+'/batch-quality/',undefined,404)
+        const entry=await call(base,{batch_plan_id:f.plan},201)
+        const path=base+entry.id+'/'
+        await call(path+'qa-release/',{expected_version:1,outcome:'APPROVED'},400)
+        await call(path+'qc-decisions/',{expected_version:1,outcome:'APPROVED',remarks:'Synthetic evidence'})
+        await call(path+'qa-release/',{expected_version:2,outcome:'APPROVED'},400)
+        await login(f.qa)
+        await call(path+'qa-release/',{expected_version:2,outcome:'APPROVED',remarks:'Independent review'})
+        await login(f.dispatch)
+        const orders='companies/'+f.shipment+'/'
+        const bmr=orders+'bmr-documents/'
+        const original={orderId:'QA-HISTORY',batchNo:'R1',isDraft:false,data:{count:1}}
+        const saved=await call(bmr,original)
+        const amendment={...original,isDraft:true,data:{count:2},expected_version:1,amendment_reason:'Check recorded count'}
+        await call(bmr,amendment)
+        await call(bmr,amendment,409)
+        const history=await call(orders+'revisions/bmr/'+saved.document.id+'/')
+        if(history.length!==1 || history[0].payload.data.count!==1)throw Error('Lost history')
+        const page=await call(orders+'dispatch/tracking/?page=1&page_size=10')
+        if (!gateDispatchProgress(page.results[0]).can_confirm_dispatch) throw Error('UI gate')
+        const confirm=orders+'orders/'+f.order+'/dispatch-confirm/'
+        await exerciseDispatch(token,f.shipment)
+        await call(confirm,{notes:'Retry'})
+        const final=await call(orders+'dispatch/tracking/')
+        if(final.count!==0)throw Error('dispatch still live')
+        document.body.textContent='PASS '+events.join(',')
+    }catch(err){document.body.textContent='FAIL '+err.message+' '+events.join(',')}
+    </script></body>

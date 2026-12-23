@@ -22,6 +22,7 @@ import BulkReleaseSlipEditor from './BulkReleaseSlipEditor'
 import TestRequestSlipEditor from './TestRequestSlipEditor'
 import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import CoaDocumentTab from './CoaDocumentTab'
+import QualityFoldersTab from './QualityFoldersTab'
 import CoaUploadModal from './CoaUploadModal'
 import DocumentPreviewModal from './DocumentPreviewModal'
 import DocumentVersionsModal from './DocumentVersionsModal'
@@ -104,6 +105,7 @@ export default function MaterialQC() {
   const { user } = useAuth()
   const { canEdit } = usePageAccess()
   const canEditQc = canEdit('quality_control')
+  const canManageQualityFolders = canEditQc || canEdit('quality_assurance')
   const workspace = getCurrentWorkspaceObject(user)
   const companyName = workspace?.shortName || workspace?.name || 'Company'
   const { companyId } = useSelectedCompany()
@@ -112,7 +114,7 @@ export default function MaterialQC() {
   const [records, setRecords] = useState([])
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [search, setSearch] = useState('')
-  const [activeTab, setActiveTab] = useState('inward_qc') // 'inward_qc' | 'coa_documents' | 'bulk_slip' | 'test_request'
+  const [activeTab, setActiveTab] = useState('inward_qc') // 'inward_qc' | 'coa_documents' | 'bulk_slip' | 'test_request' | 'folders'
   const [productType, setProductType] = useState('tablet')
   const [slipInitialData, setSlipInitialData] = useState(null)
   const [testReqInitialData, setTestReqInitialData] = useState(null)
@@ -578,6 +580,7 @@ export default function MaterialQC() {
             if (activeTab === 'bulk_slip') loadQcOrders('bulk_release')
             else if (activeTab === 'test_request') loadQcOrders('test_request')
             else if (activeTab === 'coa_documents') setCoaRefresh((value) => value + 1)
+            else if (activeTab === 'folders') setCoaRefresh((value) => value + 1)
             else loadIncomingLots()
           } }}
         />
@@ -696,9 +699,39 @@ export default function MaterialQC() {
             <div className="qc-nav-card-subtitle">Official QC gate documents &amp; test certificates</div>
           </div>
         </button>
+
+        {/* Shared company folders for supporting QC documents */}
+        <button
+          type="button"
+          role="tab"
+          id="qc-tab-folders"
+          aria-selected={activeTab === 'folders'}
+          aria-controls="qc-panel-folders"
+          className={`qc-nav-card${activeTab === 'folders' ? ' active' : ''}`}
+          onClick={() => { setActiveTab('folders'); setActiveOrder(null); }}
+        >
+          <div className="qc-nav-card-header">
+            <div className="qc-nav-card-icon-wrap" aria-hidden="true">📁</div>
+            <span className="qc-nav-card-badge" style={{ background: activeTab === 'folders' ? '#2563eb' : '#e2e8f0', color: activeTab === 'folders' ? '#ffffff' : '#334155' }}>
+              Shared files
+            </span>
+          </div>
+          <div className="qc-nav-card-body">
+            <div className="qc-nav-card-title">Folders</div>
+            <div className="qc-nav-card-subtitle">Create folders and upload or download QC files</div>
+          </div>
+        </button>
       </div>
 
-      {activeTab === 'coa_documents' ? (
+      {activeTab === 'folders' ? (
+        <div id="qc-panel-folders" role="tabpanel" aria-labelledby="qc-tab-folders" style={{ marginTop: 10 }}>
+          <QualityFoldersTab
+            companyId={effectiveCompanyId}
+            canEdit={canManageQualityFolders}
+            refreshVersion={coaRefresh}
+          />
+        </div>
+      ) : activeTab === 'coa_documents' ? (
         <div style={{ marginTop: 10 }}>
           <CoaDocumentTab
             refreshVersion={coaRefresh}

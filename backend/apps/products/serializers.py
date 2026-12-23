@@ -48,6 +48,8 @@ class ProductSerializer(serializers.ModelSerializer):
     qa_approval_status = serializers.SerializerMethodField()
 
     def get_qa_approval_status(self, obj):
+        if hasattr(obj, "list_qa_status"):
+            return obj.list_qa_status
         try:
             revisions = [rev for formula in obj.formulas.all() for rev in formula.revisions.all()]
             if not revisions:

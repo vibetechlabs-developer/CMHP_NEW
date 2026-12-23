@@ -410,10 +410,10 @@
   justify-content: center;
 }
 
-/* Top 4 Navigation Cards Grid (Task 2) */
+/* Quality Control section navigation cards */
 .qc-nav-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 22px;
 }

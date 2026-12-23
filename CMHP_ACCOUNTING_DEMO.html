@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'">
+<title>CMHP PHARMA TEST · Accounting practice</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f8;color:#18304a;font:16px/1.6 'Nirmala UI',system-ui,sans-serif}
+header{background:#122c43;color:white;padding:20px 5%;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header strong{letter-spacing:1px}header span{font-size:13px;background:#ffe5ad;color:#654000;padding:4px 12px;border-radius:20px}
+main{max-width:1050px;margin:auto;padding:20px}h1,h2,p{margin:0 0 12px}h1{font-size:26px}h2{font-size:20px}
+section{background:white;padding:20px;border:1px solid #d9e3e9;border-radius:14px;margin:15px 0;overflow:auto}
+nav,.flex{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.flex{justify-content:space-between}
+button,select{font:inherit;cursor:pointer;border:1px solid #bbcbd7;background:white;color:#163958;padding:8px 14px;border-radius:8px;max-width:100%}
+button:hover{border-color:#067a70}button.active,#post{background:#04695e;color:white;border-color:#04695e}button:disabled{opacity:.55;cursor:default}
+small,#help{color:#49647c}#help{margin-top:12px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;margin:15px 0}
+td,th{padding:9px;text-align:right;border-bottom:1px solid #e5ebee}td:first-child,th:first-child{text-align:left}th{background:#edf3f7;font-size:14px}
+tfoot{font-weight:bold;color:#04695e}#notice{color:#04695e;font-weight:bold}summary{cursor:pointer}details{padding:8px 0;border-bottom:1px solid #e5ebee}
+@media(max-width:560px){main,section{padding:12px}td,th{padding:6px;font-size:14px}button{font-size:14px}}
+</style>
+<header><strong>CMHP PHARMA TEST</strong><span>OFFLINE DEMO · 01 APR 2026</span></header>
+<main><h1>Accounting Vouchers</h1>
+<p>Select a sample voucher, check the amounts and add it to the demo Day Book. This page works offline and sends nothing to Tally.</p>
+<nav id="tabs"></nav><section>
+<div class="flex"><h2 id="title"></h2><select id="cases" aria-label="Sample voucher"></select></div>
+<small id="ref"></small><p id="help"></p><div id="lines"></div>
+<div class="flex"><button id="post">Add to demo Day Book</button><span id="notice" role="status"></span></div>
+</section>
+<section><div class="flex"><h2 id="count">Day Book</h2><button id="reset">Start over</button></div>
+<div id="book"></div></section>
+<section><h2>Ledger balances</h2><div id="balances"></div></section>
+<small>All amounts are fictional. Closing or refreshing this page clears the demo entries. Your inventory, bank and ERP records stay unchanged.</small></main>
+<script>
+const bills=[
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-S18",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1180",
+    "taxable": "1000",
+    "cgst": "90",
+    "sgst": "90",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1180.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "1000.00"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "90.00"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "90.00"
+      }
+    ]
+  },
+  {
+    "kind": "Purchase",
+    "reference": "CMHP-QA3-P18",
+    "party": "QA Supplier",
+    "date": "2026-04-01",
+    "total": "1180",
+    "taxable": "1000",
+    "cgst": "90",
+    "sgst": "90",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Supplier",
+        "amount": "1180.00"
+      },
+      {
+        "role": "purchase",
+        "ledger": "QA Purchase",
+        "amount": "-1000.00"
+      },
+      {
+        "role": "input_cgst",
+        "ledger": "QA Input CGST",
+        "amount": "-90.00"
+      },
+      {
+        "role": "input_sgst",
+        "ledger": "QA Input SGST",
+        "amount": "-90.00"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-IG",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1180",
+    "taxable": "1000",
+    "cgst": "0",
+    "sgst": "0",
+    "igst": "180",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1180.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "1000.00"
+      },
+      {
+        "role": "igst",
+        "ledger": "QA Output IGST",
+        "amount": "180.00"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-MIX",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1085",
+    "taxable": "1000",
+    "cgst": "42.50",
+    "sgst": "42.50",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1085.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "1000.00"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "42.50"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "42.50"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-DISC",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1062",
+    "taxable": "900",
+    "cgst": "81",
+    "sgst": "81",
+    "igst": "0",
+    "discount": "100",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1062.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "900.00"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "81.00"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "81.00"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-ROUND",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "119",
+    "taxable": "101",
+    "cgst": "9.09",
+    "sgst": "9.09",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "-0.18",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-119.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "101.00"
+      },
+      {
+        "role": "rounding",
+        "ledger": "QA Round Off",
+        "amount": "-0.18"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "9.09"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "9.09"
+      }
+    ]
+  }
+];
+const $=id=>document.getElementById(id);
+const bank=[
+ {kind:'Receipt',party:'QA Buyer',reference:'DEMO-RECEIPT',total:'1180',entries:[{ledger:'QA Bank',amount:'-1180'},{ledger:'QA Buyer',amount:'1180'}]},
+ {kind:'Payment',party:'QA Supplier',reference:'DEMO-PAYMENT',total:'1180',entries:[{ledger:'QA Supplier',amount:'-1180'},{ledger:'QA Bank',amount:'1180'}]},
+ {kind:'Contra',party:'QA Cash',reference:'DEMO-CONTRA',total:'500',entries:[{ledger:'QA Cash',amount:'-500'},{ledger:'QA Bank',amount:'500'}]}
+];
+const groups=[['Purchase',bills.filter(b=>b.kind==='Purchase')],['Sales',bills.filter(b=>b.kind==='Sales')],['Bank',bank]];
+const names={'S18':'Local sale · 18%','P18':'Local purchase · 18%','IG':'IGST · 18%','MIX':'Mixed rates · 5% and 12%','DISC':'Discount · 10%','ROUND':'Round-off · −₹0.18','RECEIPT':'Receipt · Customer payment received','PAYMENT':'Payment · Payment to supplier','CONTRA':'Contra · Cash withdrawal'};
+const money=n=>'₹'+(n/100).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const paise=x=>Math.round(Number(x)*100);
+const saved=new Map();let group=0,current;
+function ledger(entries){
+ let dr=0,cr=0,rows='';
+ for(const [name,n] of entries){dr+=Math.max(0,-n);cr+=Math.max(0,n);rows+='<tr><td>'+name+'</td><td>'+(n<0?money(-n):'—')+'</td><td>'+(n>0?money(n):'—')+'</td></tr>'}
+ if(dr!==cr)throw Error('Unbalanced demo');
+ return '<table><thead><tr><th>Ledger</th><th>Debit</th><th>Credit</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td>Total</td><td>'+money(dr)+'</td><td>'+money(cr)+'</td></tr></tfoot></table>';
+}
+const lines=b=>b.entries.map(e=>[e.ledger,paise(e.amount)]);
+function render(){
+ const b=current=groups[group][1][$('cases').selectedIndex];
+ $('title').textContent=b.kind+' · As Voucher';
+ $('ref').textContent=b.reference+'  /  '+b.party;
+ $('help').textContent=group===2?'Sample bank entry for practice. No bank statement is imported.':
+ 'Taxable amount '+money(paise(b.taxable))+'  ·  GST '+money(paise(b.cgst)+paise(b.sgst)+paise(b.igst))+'  ·  Total '+money(paise(b.total));
+ $('lines').innerHTML=ledger(lines(b));
+ $('post').disabled=saved.has(b.reference);
+ $('notice').textContent=$('post').disabled?'This entry is already in the demo Day Book.':'';
+ $('count').textContent='Day Book · '+saved.size;
+ const net=new Map();let html='';
+ for(const row of saved.values()){
+  html+='<details><summary>'+row.kind+' · '+row.reference+' · '+money(paise(row.total))+'</summary>'+ledger(lines(row))+'</details>';
+  for(const [k,n] of lines(row))net.set(k,(net.get(k)||0)+n);
+ }
+ $('book').innerHTML=html||'No entries yet.';
+ $('balances').innerHTML=net.size?ledger(net):'All balances are zero.';
+}
+function choose(i){
+ group=i;Array.from($('tabs').children).forEach((b,j)=>b.className=i===j?'active':'');
+ $('cases').replaceChildren(...groups[i][1].map(b=>new Option(names[b.reference.split('-').pop()],b.reference)));
+ $('cases').selectedIndex=0;render();
+}
+groups.forEach(([name],i)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>choose(i);$('tabs').append(b)});
+$('cases').onchange=render;
+$('post').onclick=()=>{if(saved.has(current.reference))return;saved.set(current.reference,current);render();$('notice').textContent='Added to demo Day Book · '+current.reference};
+$('reset').onclick=()=>{saved.clear();choose(0)};choose(0);
+</script></html>

@@ -256,6 +256,8 @@ class GoodsReceiptLine(models.Model):
     unit = models.ForeignKey(UnitOfMeasure, on_delete=models.PROTECT, related_name="goods_receipt_lines")
     received_quantity = models.DecimalField(max_digits=14, decimal_places=3)
     lot_reference = models.CharField(max_length=100, blank=True)
+    expiry_date = models.DateField(null=True, blank=True)
+    retest_date = models.DateField(null=True, blank=True)
     ar_no = models.CharField(max_length=100, blank=True, default="")
     container_type = models.ForeignKey(ContainerType, on_delete=models.PROTECT, null=True, blank=True, related_name="goods_receipt_lines")
     container_quantity = models.PositiveIntegerField(null=True, blank=True)

@@ -530,14 +530,14 @@ class UserUpdateTests(UserManagementTestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_patch_noop_creates_no_audit_entry(self):
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(
             self.client_,
             user_url(self.target.id),
             {"first_name": self.target.first_name},
             self.superuser_token,
         )
-        self.assertEqual(AuditLog.objects.filter(target_type="user", target_id=self.target.id).count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="user", target_id=self.target.id).count(), 0)
 
     def test_patch_creates_audit_entry_with_before_after(self):
         patch_json(

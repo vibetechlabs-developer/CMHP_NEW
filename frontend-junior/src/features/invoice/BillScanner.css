@@ -1,0 +1,25 @@
+.inv-modal.bill-scan{width:100%;color:#163852;font-size:14px;line-height:1.55}
+.bill-scan .scan-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:20px}
+.bill-scan aside{background:#eff6fc;padding:16px;border-radius:12px;max-height:57vh;overflow:auto}
+.bill-scan aside img{width:100%;margin-bottom:8px}
+.bill-scan pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.bill-scan .scan-tools,.bill-scan .scan-footer,.bill-scan .scan-totals,.bill-scan .scan-history button{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bill-scan .scan-tools{margin-bottom:14px}
+.bill-scan fieldset{border:0;padding:0;min-width:0;margin:0}
+.bill-scan .scan-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.bill-scan label,.bill-scan th{font-size:13px;font-weight:600;color:#34506c;text-align:left}
+.bill-scan .scan-fields input,.bill-scan select,.bill-scan td input{display:block;width:100%;box-sizing:border-box;padding:9px 7px;border-radius:7px;border:1px solid #cad9e8;background:white;font:14px system-ui;color:#143451}
+.bill-scan .scan-lines{overflow:auto}
+.bill-scan table{min-width:900px;table-layout:fixed;width:100%}
+.bill-scan th:first-child{width:36%}
+.bill-scan th:last-child{width:30px}
+.bill-scan .scan-link,.bill-scan td button{cursor:pointer;border:0;padding:10px 4px;color:#1262c8;background:none;font-weight:600}
+.bill-scan .scan-totals,.bill-scan .scan-preview{background:#ebf8f4;color:#095f52;justify-content:space-between;padding:12px;border-radius:9px;margin:12px 0}
+.bill-scan .scan-footer{width:100%;justify-content:flex-end}
+.bill-scan .scan-footer [role=status]{flex:1;min-width:160px;font-size:13px;overflow-wrap:anywhere}
+.bill-scan .scan-history-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px;background:#f6faff;border:1px solid #dae6ef;border-radius:8px;justify-content:space-between;margin-bottom:8px}
+.bill-scan .scan-history-row small{flex-basis:100%;color:#744509}
+.bill-scan .scan-pilot{background:#fff6df;color:#714200;padding:10px 14px;border-radius:9px;margin:0 0 14px}
+.bill-scan label.scan-verify{display:flex;align-items:center;gap:10px}
+.bill-scan .scan-verify input[type=checkbox]{width:17px;height:17px;min-height:0;flex:none;margin:0}
+@media(max-width:840px){.bill-scan .scan-layout{grid-template-columns:minmax(0,1fr)}.bill-scan aside{max-height:32vh}}

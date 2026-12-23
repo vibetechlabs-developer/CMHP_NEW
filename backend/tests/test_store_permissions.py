@@ -502,7 +502,7 @@ class StoreRolePermissionsReplaceApiTests(StoreRoleManagementTestCase):
 
     def test_replace_identical_is_noop_no_audit(self):
         self.role.permissions.set([self.view_perm])
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = put_json(
             self.client_,
             role_permissions_url(self.store.id, self.role.id),
@@ -511,7 +511,7 @@ class StoreRolePermissionsReplaceApiTests(StoreRoleManagementTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(
+            AuditLog.objects.filter(pk__gt=audit_start).filter(
                 target_type="store_role", target_id=self.role.id, action="store_role.permissions_replaced"
             ).count(),
             0,

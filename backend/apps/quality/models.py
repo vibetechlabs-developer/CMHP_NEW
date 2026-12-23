@@ -1109,6 +1109,86 @@ class COADocumentAttachment(models.Model):
         return "ATTACHED"
 
 
+def quality_folder_upload_path(instance, filename):
+    """Store generic QC files under opaque names, while retaining folder scope."""
+    import os
+    import uuid
+
+    suffix = os.path.splitext(filename)[1].lower()
+    return f"quality_folders/{instance.folder.company_id}/{instance.folder_id}/{uuid.uuid4().hex}{suffix}"
+
+
+class QualityDocumentFolder(models.Model):
+    """Company-scoped folder tree for user-managed QC supporting documents."""
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="quality_document_folders")
+    parent = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="children"
+    )
+    name = models.CharField(max_length=100)
+    name_key = models.CharField(max_length=200, editable=False)
+    parent_scope_id = models.PositiveBigIntegerField(default=0, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="quality_document_folders_created"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "parent_scope_id", "name_key"],
+                name="quality_folder_company_parent_name_ci_uniq",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        self.name = (self.name or "").strip()
+        self.name_key = self.name.casefold()
+        self.parent_scope_id = self.parent_id or 0
+        if self.parent_id and not QualityDocumentFolder.objects.filter(
+            pk=self.parent_id, company_id=self.company_id
+        ).exists():
+            raise ValidationError({"parent": "Parent folder must belong to the same company."})
+        super().save(*args, **kwargs)
+
+
+class QualityDocumentFile(models.Model):
+    """Uploaded file held in a company-owned quality folder."""
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT, related_name="quality_document_files")
+    folder = models.ForeignKey(QualityDocumentFolder, on_delete=models.PROTECT, related_name="files")
+    original_name = models.CharField(max_length=255)
+    file = models.FileField(upload_to=quality_folder_upload_path)
+    file_size = models.PositiveBigIntegerField(default=0)
+    mime_type = models.CharField(max_length=100, blank=True)
+    sha256_checksum = models.CharField(max_length=64, db_index=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="quality_documents_uploaded"
+    )
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-uploaded_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["folder", "sha256_checksum"], name="quality_folder_duplicate_file_uniq"
+            ),
+        ]
+
+    def __str__(self):
+        return self.original_name
+
+    def save(self, *args, **kwargs):
+        if self.folder_id and self.company_id != self.folder.company_id:
+            raise ValidationError({"folder": "Folder must belong to the same company."})
+        super().save(*args, **kwargs)
+
+
 class QcSlipRecord(models.Model):
     """Stores order-wise, type-wise QC slip records (Bulk Release, Test Request)
     with persistence in PostgreSQL database. Keyed by company, order_id, product_type, slip_kind, sub_kind.

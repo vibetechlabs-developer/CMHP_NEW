@@ -72,7 +72,7 @@ def _valid_sheet_total(data, sheet):
     postage = _optional_amount(sheet.get("postage_packing"))
     rounding = _optional_amount(sheet.get("rounding_off_override"))
     lines = sheet.get("lines")
-    if (total is None or total < 0 or postage is None or postage < 0 or rounding is None
+    if (total is None or total <= 0 or postage is None or postage < 0 or rounding is None
             or not isinstance(lines, list) or not lines):
         return False
 
@@ -109,8 +109,35 @@ def _valid_sheet_total(data, sheet):
     exact = _editor_round2(taxable_total + float(postage) + _editor_round2(cgst_total + sgst_total))
     override = sheet.get("rounding_off_override")
     round_off = _editor_round2(_editor_round(exact) - exact) if override is None or override == "" else float(rounding)
+    if abs(round_off) > 0.5 or (override not in (None, "") and
+                               rounding != Decimal(str(_editor_round2(_editor_round(exact) - exact)))):
+        return False
     adjusted = exact + round_off
     if adjusted >= 0 and total == _editor_round(_editor_round2(adjusted)):
         return True
     # Production's initial snapshot rounds its aggregate rather than each line.
     return postage == rounding == 0 and total == raw_total.quantize(Decimal(1), rounding=ROUND_HALF_UP)
+
+
+def matches_order(data, order):
+    """Only confirmed order terms can substantiate a shipment invoice."""
+    if not valid_dispatch_invoice(data):
+        return False
+    from collections import Counter
+    rows = list(order.lines.all())
+    terms = Counter((row.product_id, row.quantity, row.unit_price) for row in rows)
+    billed = Counter()
+    for line in data["sheetData"]["lines"]:
+        if not _text(line.get("description")):
+            continue
+        # Old editor sheets carry just the name. Never guess between namesakes.
+        label = line["description"].strip().casefold()
+        candidates = {row.product_id for row in rows
+                      if row.product_name_snapshot.strip().casefold() == label}
+        product_id = line.get("product_id")
+        if product_id is not None:
+            candidates = {pk for pk in candidates if str(pk) == str(product_id)}
+        if len(candidates) != 1:
+            return False
+        billed[(candidates.pop(), _amount(line["qty"]), _amount(line["rate"]))] += 1
+    return bool(terms) and terms == billed

@@ -4,6 +4,8 @@ import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/compa
 import { computeSheetGrandTotal, resolveDueDate } from './invoiceService'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import api from '../../api/axios'
+import TallyDemo from './TallyDemo'
+import BillScanner from './BillScanner'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -141,7 +143,7 @@ function statusTone(status) {
 
 export default function Invoice() {
   const { user } = useAuth()
-  const { canEdit } = usePageAccess()
+  const { canEdit, isSuperuser } = usePageAccess()
   const canEditInvoice = canEdit('invoices')
   const location = useLocation()
   const navigate = useNavigate()
@@ -926,6 +928,8 @@ export default function Invoice() {
             <Button variant="secondary" onClick={() => setShowHistory((visible) => !visible)} aria-expanded={showHistory}>
               {showHistory ? 'Hide Invoice History' : 'Invoice History'}
             </Button>
+            {canEditInvoice && compId && <BillScanner key={'scan-' + compId} companyId={compId} />}
+            {canEditInvoice && compId && <TallyDemo key={compId} companyId={compId} admin={isSuperuser} />}
             {canEditInvoice && <Button onClick={openCreate}>+ Create Invoice</Button>}
           </div>
         </div>

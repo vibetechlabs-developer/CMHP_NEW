@@ -498,10 +498,10 @@ class MetadataTests(Base):
     def test_no_op_and_blank_name(self):
         formula = self.make_formula()
         url = formula_url(self.company.id, formula["id"])
-        AuditLog.objects.filter(action="formula.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(self.client_, url, {"expected_version": 1, "name": "  Tonic formula ", "notes": ""}, self.token)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(action="formula.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="formula.updated").count(), 0)
         self.assertEqual(patch_json(self.client_, url, {"expected_version": 1, "name": "  "}, self.token).status_code, 400)
 
     def test_audit_failure_rolls_back(self):
@@ -819,7 +819,7 @@ class RevisionEditTests(Base):
     def test_stale_and_no_op(self):
         formula, revision = self.formula_with_lines()
         self.assertEqual(self.edit_rev(formula, revision, {"expected_version": 1, "notes": "x"}).status_code, 409)
-        AuditLog.objects.filter(action="formula_revision.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         line_entries = [
             {"id": l["id"], "material_id": l["material_id"], "quantity": l["quantity"], "notes": l["notes"]}
             for l in revision["lines"]
@@ -829,7 +829,7 @@ class RevisionEditTests(Base):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 2)
-        self.assertEqual(AuditLog.objects.filter(action="formula_revision.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="formula_revision.updated").count(), 0)
 
     def test_revision_version_independent_of_formula_version(self):
         formula, revision = self.formula_with_lines()

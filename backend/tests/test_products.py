@@ -559,6 +559,22 @@ class ProductListTests(ProductAccessTestCase):
         self.p3.is_active = False
         self.p3.save(update_fields=["is_active"])
 
+    def test_list_qa_filter_matches_display_with_multiple_revisions(self):
+        from apps.formulas.models import Formula, FormulaRevision
+        from django.utils import timezone
+        formula = Formula.objects.create(company=self.company, product=self.p1, created_by=self.user,
+                                         code="QA1", name="List test")
+        for n, status in enumerate(["DRAFT", "SUBMITTED", "APPROVED"], start=1):
+            approval = {"approved_by": self.superuser, "approved_at": timezone.now()} if status == "APPROVED" else {}
+            FormulaRevision.objects.create(formula=formula, revision_number=n, status=status, **approval,
+                                           base_output_quantity=1, output_uom=self.unit, created_by=self.user)
+            suffix = "PENDING" if status == "SUBMITTED" else status
+            response = get_json(self.client_, products_url(self.company.pk) + "?qa_status=" + suffix, self.token)
+            self.assertEqual([(row["id"], row["qa_approval_status"]) for row in response.json()["results"]],
+                             [(self.p1.pk, status)])
+        response = get_json(self.client_, products_url(self.company.pk) + "?qa_status=DRAFT", self.token)
+        self.assertEqual(response.json()["count"], 0)
+
     def test_list_default_ordering_and_pagination_envelope(self):
         response = get_json(self.client_, products_url(self.company.id), self.token)
         self.assertEqual(response.status_code, 200)
@@ -690,7 +706,7 @@ class ProductUpdateTests(ProductAccessTestCase):
         self.assertIn("sales_uom_id", response.json())
 
     def test_no_op_update_does_not_bump_version_or_audit(self):
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             product_url(self.company.id, self.product.id),
@@ -699,10 +715,10 @@ class ProductUpdateTests(ProductAccessTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(target_type="product", action="product.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="product", action="product.updated").count(), 0)
 
     def test_whitespace_only_change_treated_as_no_op(self):
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             product_url(self.company.id, self.product.id),
@@ -711,7 +727,7 @@ class ProductUpdateTests(ProductAccessTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(target_type="product", action="product.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="product", action="product.updated").count(), 0)
 
     def test_can_clear_description_with_empty_string(self):
         product = make_product(self.company, "CLR1", self.unit, name="X", description="some notes")
@@ -734,7 +750,7 @@ class ProductUpdateTests(ProductAccessTestCase):
 
     def test_product_type_no_op_and_whitespace_only_change_do_not_bump_version_or_audit(self):
         product = make_product(self.company, "PT3", self.unit, name="X", product_type="Tablets")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         same = patch_json(
             self.client_, product_url(self.company.id, product.id), {"expected_version": 1, "product_type": "Tablets"}, self.token
         )
@@ -743,7 +759,7 @@ class ProductUpdateTests(ProductAccessTestCase):
             self.client_, product_url(self.company.id, product.id), {"expected_version": 1, "product_type": "  Tablets  "}, self.token
         )
         self.assertEqual((whitespace.status_code, whitespace.json()["version"]), (200, 1))
-        self.assertEqual(AuditLog.objects.filter(target_type="product", action="product.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="product", action="product.updated").count(), 0)
 
     def test_can_clear_product_type_with_empty_string(self):
         product = make_product(self.company, "PT4", self.unit, name="X", product_type="Tablets")
@@ -823,7 +839,7 @@ class ProductLifecycleTests(ProductAccessTestCase):
 
     def test_deactivate_idempotent_no_op_on_current_version(self):
         deactivate_product(actor=self.user, product_id=self.product.id, expected_version=1)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         self.product.refresh_from_db()
         response = post_json(
             self.client_,
@@ -833,7 +849,7 @@ class ProductLifecycleTests(ProductAccessTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], self.product.version)
-        self.assertEqual(AuditLog.objects.filter(action="product.deactivated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="product.deactivated").count(), 0)
 
     def test_deactivate_stale_version_returns_409(self):
         deactivate_product(actor=self.user, product_id=self.product.id, expected_version=1)

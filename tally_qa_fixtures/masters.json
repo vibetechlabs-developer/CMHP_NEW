@@ -1,0 +1,50 @@
+{
+  "customer": [
+    "QA Buyer",
+    "Sundry Debtors"
+  ],
+  "supplier": [
+    "QA Supplier",
+    "Sundry Creditors"
+  ],
+  "sales": [
+    "QA Sales",
+    "Sales Accounts"
+  ],
+  "purchase": [
+    "QA Purchase",
+    "Purchase Accounts"
+  ],
+  "cgst": [
+    "QA Output CGST",
+    "Duties & Taxes"
+  ],
+  "sgst": [
+    "QA Output SGST",
+    "Duties & Taxes"
+  ],
+  "igst": [
+    "QA Output IGST",
+    "Duties & Taxes"
+  ],
+  "input_cgst": [
+    "QA Input CGST",
+    "Duties & Taxes"
+  ],
+  "input_sgst": [
+    "QA Input SGST",
+    "Duties & Taxes"
+  ],
+  "input_igst": [
+    "QA Input IGST",
+    "Duties & Taxes"
+  ],
+  "discount": [
+    "QA Discount",
+    "Indirect Expenses"
+  ],
+  "rounding": [
+    "QA Round Off",
+    "Indirect Expenses"
+  ]
+}

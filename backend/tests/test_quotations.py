@@ -582,7 +582,7 @@ class UpdateTests(QuotationBase):
     def test_no_op_patch_does_not_bump_or_audit(self):
         created = self.make_quotation()
         line = created["lines"][0]
-        AuditLog.objects.filter(action="quotation.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = self.patch(
             created,
             {
@@ -595,7 +595,7 @@ class UpdateTests(QuotationBase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(action="quotation.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="quotation.updated").count(), 0)
         whitespace = self.patch(created, {"expected_version": 1, "notes": "   "})
         self.assertEqual(whitespace.json()["version"], 1)
 

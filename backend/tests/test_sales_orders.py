@@ -614,7 +614,7 @@ class UpdateTests(SalesOrderBase):
     def test_no_op_patch_does_not_bump_or_audit(self):
         created = self.make_sales_order()
         line = created["lines"][0]
-        AuditLog.objects.filter(action="sales_order.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = self.patch(
             created,
             {
@@ -627,7 +627,7 @@ class UpdateTests(SalesOrderBase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(action="sales_order.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="sales_order.updated").count(), 0)
         whitespace = self.patch(created, {"expected_version": 1, "notes": "   "})
         self.assertEqual(whitespace.json()["version"], 1)
 

@@ -147,9 +147,9 @@ class LotQualityStatus(models.Model):
     APPROVED lots are issue-eligible. UNDER_TEST / ON_HOLD / REJECTED lots
     are excluded from the posting cap used by `post_material_issue`.
     Newly posted goods receipts start as UNDER_TEST (quarantine) until
-    incoming QC approves them. Missing row is treated as APPROVED so
-    historical receipts stay issuable until an explicit quarantine/reject
-    decision is recorded.
+    incoming QC approves them. Missing decisions quarantine historical
+    balances. Approval also requires current dates, supplier lot identity
+    and submitted inspection evidence before an issue may consume stock.
     """
 
     class Status(models.TextChoices):
@@ -161,7 +161,7 @@ class LotQualityStatus(models.Model):
     stock_movement = models.OneToOneField(
         StockMovement, on_delete=models.CASCADE, related_name="quality_status"
     )
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.APPROVED)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNDER_TEST)
     ar_no = models.CharField(max_length=100, blank=True)
     chemist = models.CharField(max_length=255, blank=True)
     remarks = models.CharField(max_length=2000, blank=True)
@@ -647,3 +647,17 @@ class CutoverStockDraft(models.Model):
     def __str__(self):
         return f"CutoverStockDraft #{self.pk} for {self.material.code}: {self.quantity}"
 
+
+
+class IssueLotAllocation(models.Model):
+    """Receipt movement PK is the stable internal lot identity."""
+    issue = models.ForeignKey(MaterialIssueMovement, on_delete=models.PROTECT, related_name="lot_splits")
+    receipt = models.ForeignKey(StockMovement, on_delete=models.PROTECT, related_name="issue_splits")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["issue", "receipt"], name="unique_issue_receipt_split"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="positive_issue_split"),
+        ]

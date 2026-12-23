@@ -1,0 +1,270 @@
+.qf-panel {
+  padding: 22px;
+  border: 1px solid #dbe5ef;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgba(15, 41, 68, 0.04);
+}
+
+.qf-heading,
+.qf-section-title,
+.qf-file-row,
+.qf-folder-card {
+  display: flex;
+  align-items: center;
+}
+
+.qf-heading {
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.qf-eyebrow {
+  margin: 0 0 5px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.qf-heading h2 {
+  margin: 0;
+  color: #102f4e;
+  font-size: 22px;
+}
+
+.qf-help {
+  margin: 5px 0 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.qf-file-input {
+  display: none;
+}
+
+.qf-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-height: 42px;
+  margin: 18px 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: #f5f9fd;
+  color: #64748b;
+}
+
+.qf-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.qf-crumb button {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #2563a8;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+}
+
+.qf-crumb button:disabled {
+  color: #173b5e;
+  cursor: default;
+}
+
+.qf-crumb-separator {
+  color: #a2b1c0;
+}
+
+.qf-create-form {
+  margin: 0 0 20px;
+  padding: 15px;
+  border: 1px solid #dce8f3;
+  border-radius: 10px;
+  background: #fbfdff;
+}
+
+.qf-create-form label {
+  display: block;
+  margin-bottom: 8px;
+  color: #264560;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.qf-create-controls {
+  display: flex;
+  gap: 10px;
+}
+
+.qf-create-controls input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid #cbd9e8;
+  border-radius: 8px;
+  color: #173b5e;
+  font: inherit;
+}
+
+.qf-create-controls input:focus {
+  border-color: #4694db;
+  outline: 3px solid rgba(70, 148, 219, 0.16);
+}
+
+.qf-section-title {
+  justify-content: space-between;
+  gap: 10px;
+  margin: 4px 0 12px;
+}
+
+.qf-section-title h3 {
+  margin: 0;
+  color: #173b5e;
+  font-size: 15px;
+}
+
+.qf-section-title span {
+  color: #71839a;
+  font-size: 12px;
+}
+
+.qf-folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.qf-folder-card {
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid #dce6f0;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.qf-folder-card:hover,
+.qf-folder-card:focus-visible {
+  border-color: #75aee0;
+  background: #f7fbff;
+  outline: none;
+}
+
+.qf-folder-icon,
+.qf-file-icon {
+  flex: 0 0 auto;
+  font-size: 23px;
+}
+
+.qf-folder-info,
+.qf-file-info {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qf-folder-info strong,
+.qf-file-info strong {
+  overflow: hidden;
+  color: #1b3e5e;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qf-folder-info small,
+.qf-file-info small {
+  overflow: hidden;
+  color: #71839a;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qf-folder-open {
+  color: #7e94aa;
+  font-size: 24px;
+}
+
+.qf-file-list {
+  overflow: hidden;
+  border: 1px solid #dce6f0;
+  border-radius: 10px;
+}
+
+.qf-file-row {
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  border-bottom: 1px solid #e8eef4;
+}
+
+.qf-file-row:last-child {
+  border-bottom: 0;
+}
+
+.qf-empty {
+  display: flex;
+  min-height: 145px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 22px;
+  border: 1px dashed #cbd9e8;
+  border-radius: 10px;
+  color: #71839a;
+  text-align: center;
+  font-size: 13px;
+}
+
+.qf-empty strong {
+  color: #254765;
+  font-size: 14px;
+}
+
+.qf-empty-icon {
+  font-size: 26px;
+}
+
+.qf-file-note {
+  margin: 10px 0 0;
+  color: #71839a;
+  font-size: 12px;
+}
+
+.qf-message {
+  margin-bottom: 10px;
+}
+
+.qf-success {
+  margin: -8px 0 14px;
+  color: #067647;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .qf-panel { padding: 15px; }
+  .qf-heading { align-items: flex-start; flex-wrap: wrap; }
+  .qf-create-controls { align-items: stretch; flex-direction: column; }
+  .qf-file-row { flex-wrap: wrap; }
+  .qf-file-info { flex-basis: calc(100% - 50px); }
+}

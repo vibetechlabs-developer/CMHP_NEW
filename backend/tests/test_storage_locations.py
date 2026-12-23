@@ -348,12 +348,12 @@ class LocationDetailTests(LocationTestCase):
 
     def test_patch_noop_no_duplicate_audit(self):
         location = make_location(self.store, "A1", name="Aisle 1")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_, location_url(self.store.id, location.id), {"name": "Aisle 1"}, self.superuser_token
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="storage_location").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="storage_location").count(), 0)
 
 
 class LocationActivateDeactivateTests(LocationTestCase):
@@ -386,12 +386,12 @@ class LocationActivateDeactivateTests(LocationTestCase):
     def test_deactivate_idempotent_no_duplicate_audit(self):
         location = make_location(self.store, "A1")
         post_json(self.client_, location_deactivate_url(self.store.id, location.id), {}, self.superuser_token)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(
             self.client_, location_deactivate_url(self.store.id, location.id), {}, self.superuser_token
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="storage_location").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="storage_location").count(), 0)
 
     def test_deactivate_preserves_row_when_store_deactivated_later(self):
         location = make_location(self.store, "A1")

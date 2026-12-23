@@ -31,6 +31,7 @@ function CompanyDispatch({ companyId }) {
   const [activeTab, setActiveTab] = useState('live')
 
   // Live Tracking state
+  const [trackingCount, setTrackingCount] = useState(0)
   const [trackingOrders, setTrackingOrders] = useState([])
   const [trackingLoading, setTrackingLoading] = useState(true)
   const [trackingError, setTrackingError] = useState('')
@@ -64,7 +65,7 @@ function CompanyDispatch({ companyId }) {
     async (showSpinner = false) => {
       if (showSpinner) setRefreshing(true)
       try {
-        const params = { company_id: companyId }
+        const params = { company_id: companyId, page: currentPage, page_size: pageSize }
         if (search.trim()) params.search = search.trim()
         if (typeFilter !== 'ALL') params.product_type = typeFilter
         if (fromDate) {
@@ -79,17 +80,19 @@ function CompanyDispatch({ companyId }) {
         const res = await api.get('/dispatch/tracking/', { params })
         const payload = res.data
         const items = Array.isArray(payload) ? payload : payload?.results || []
+        setTrackingCount(payload?.count ?? items.length)
         setTrackingOrders(items.map(gateDispatchProgress))
         setLastRefreshed(new Date())
         setTrackingError('')
       } catch (err) {
+        if (err.response?.status === 404 && currentPage > 1) setCurrentPage(1)
         setTrackingError(err.response?.data?.detail || err.message || 'Failed to load live tracking')
       } finally {
         setTrackingLoading(false)
         if (showSpinner) setRefreshing(false)
       }
     },
-    [companyId, search, typeFilter, fromDate, toDate]
+    [companyId, search, typeFilter, fromDate, toDate, currentPage]
   )
 
   // 2. Fetch Dispatch Records from backend GET /api/dispatch/records/
@@ -154,31 +157,9 @@ function CompanyDispatch({ companyId }) {
     setCurrentPage(1)
   }
 
-  // Filtered live tracking list (client-side safety check)
+  // The server filters all lines and batches before paging.
   const filteredLiveOrders = useMemo(() => {
-    return trackingOrders.filter((order) => {
-      if (Number(order.company_id) !== companyId) return false
-      if (typeFilter !== 'ALL') {
-        const t = (order.product_type || '').toLowerCase()
-        if (t !== typeFilter.toLowerCase()) return false
-      }
-      if (search.trim()) {
-        const q = search.trim().toLowerCase()
-        const orderNum = String(order.order_number || '').toLowerCase()
-        const prod = String(order.product_name || '').toLowerCase()
-        const batch = [order.batch_no, ...(order.finished_goods_batches || [])].join(' ').toLowerCase()
-        const comp = String(order.company_name || '').toLowerCase()
-        if (!orderNum.includes(q) && !prod.includes(q) && !batch.includes(q) && !comp.includes(q)) {
-          return false
-        }
-      }
-      if (fromDate || toDate) {
-        const oDate = String(order.raw_order_date || order.order_date || '').slice(0, 10)
-        if (fromDate && oDate && oDate < fromDate) return false
-        if (toDate && oDate && oDate > toDate) return false
-      }
-      return true
-    })
+    return trackingOrders.filter(order => Number(order.company_id) === companyId)
   }, [trackingOrders, companyId, typeFilter, search, fromDate, toDate])
 
   // Filtered dispatch records
@@ -209,11 +190,12 @@ function CompanyDispatch({ companyId }) {
 
   // Active paginated data
   const activeDataset = activeTab === 'live' ? filteredLiveOrders : filteredRecords
-  const totalPages = Math.ceil(activeDataset.length / pageSize) || 1
+  const totalPages = Math.ceil((activeTab === 'live' ? trackingCount : activeDataset.length) / pageSize) || 1
   const paginatedData = useMemo(() => {
+    if (activeTab === 'live') return activeDataset
     const start = (currentPage - 1) * pageSize
     return activeDataset.slice(start, start + pageSize)
-  }, [activeDataset, currentPage, pageSize])
+  }, [activeDataset, currentPage, pageSize, activeTab])
 
   // Handle Dispatch Confirm Action
   const handleOpenConfirmModal = (order) => {
@@ -522,7 +504,7 @@ function CompanyDispatch({ companyId }) {
               <div className="disp-pagination">
                 <div>
                   Showing {(currentPage - 1) * pageSize + 1} to{' '}
-                  {Math.min(currentPage * pageSize, filteredLiveOrders.length)} of {filteredLiveOrders.length} orders
+                  {Math.min(currentPage * pageSize, trackingCount)} of {trackingCount} orders
                 </div>
                 <div className="disp-page-controls">
                   <button

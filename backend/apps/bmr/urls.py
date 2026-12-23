@@ -1,4 +1,8 @@
 from django.urls import path
+from .tally_views import TallySalesView, TallySettingsView
+from .scanned_invoices import ScanView
+from .tally_history import History, AdjustmentReview
+from .tally_education import EducationView, EducationSettings
 
 from apps.bmr.views import (
     BMRForPlanView,
@@ -17,12 +21,21 @@ from apps.bmr.views import (
     DispatchTrackingListView,
     DispatchRecordListView,
     InvoiceHistoryView,
+    RevisionHistoryView,
     OrderDocumentDetailView,
     OrderDocumentSaveView,
     OrderDocumentUploadView,
 )
 
 urlpatterns = [
+    path("<int:company_id>/tally-education/", EducationView.as_view(), name="tally-education"),
+    path("<int:company_id>/tally-education-settings/", EducationSettings.as_view(), name="tally-education-settings"),
+    path("<int:company_id>/tally-history/", History.as_view(), name="tally-history"),
+    path("<int:company_id>/tally-review/", AdjustmentReview.as_view(), name="tally-review"),
+    path("<int:company_id>/invoice-scanner/", ScanView.as_view(), name="invoice-scanner"),
+    path("<int:company_id>/tally-settings/", TallySettingsView.as_view(), name="tally-settings"),
+    path("<int:company_id>/tally-sales/", TallySalesView.as_view(), name="tally-sales"),
+    path("<int:company_id>/revisions/<str:kind>/<int:document_id>/", RevisionHistoryView.as_view(), name="document-revisions"),
     path("<int:company_id>/invoice-history/", InvoiceHistoryView.as_view(), name="invoice-history"),
     path("<int:company_id>/invoice-history/<int:document_id>/", InvoiceHistoryView.as_view(), name="invoice-history-detail"),
     path("<int:company_id>/batch-plans/<int:plan_id>/bmr/", BMRForPlanView.as_view(), name="bmr-for-plan"),

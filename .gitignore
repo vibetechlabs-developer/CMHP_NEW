@@ -29,3 +29,11 @@ media/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local data exports and media bundles must stay outside version control.
+*.dump
+*.sql.gz
+backup*.sql
+*.tar.gz
+media.zip
+CMHP_AUDIT_*.zip

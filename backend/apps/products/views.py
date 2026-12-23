@@ -1,5 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Q
+from django.db.models import Case, CharField, Exists, OuterRef, Q, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -82,11 +82,7 @@ class ProductListCreateView(generics.ListCreateAPIView):
 
     def get_queryset(self):
         company = _get_company_for_action(self.request, self.kwargs["company_id"], PRODUCTS_VIEW)
-        queryset = (
-            Product.objects.select_related("company", "sales_uom")
-            .prefetch_related("formulas__revisions")
-            .filter(company=company)
-        )
+        queryset = Product.objects.select_related("company", "sales_uom").filter(company=company)
 
         dosage = self.request.query_params.get("dosage", "").strip().lower()
         if dosage:
@@ -114,23 +110,37 @@ class ProductListCreateView(generics.ListCreateAPIView):
             or self.request.query_params.get("qa_status")
             or ""
         ).strip().upper()
-        if qa_status:
-            if qa_status == "APPROVED":
-                queryset = queryset.filter(formulas__revisions__status="APPROVED").distinct()
-            elif qa_status in ("SUBMITTED", "PENDING"):
-                queryset = queryset.filter(
-                    formulas__revisions__status__in=["SUBMITTED", "PENDING"]
-                ).exclude(formulas__revisions__status="APPROVED").distinct()
-            elif qa_status == "DRAFT":
-                queryset = queryset.filter(
-                    formulas__revisions__status="DRAFT"
-                ).exclude(formulas__revisions__status__in=["APPROVED", "SUBMITTED", "PENDING"]).distinct()
-            elif qa_status == "NOT_SUBMITTED":
-                queryset = queryset.exclude(
-                    formulas__revisions__status__in=["APPROVED", "SUBMITTED", "PENDING", "DRAFT"]
-                ).distinct()
+        if qa_status == "PENDING":
+            qa_status = "SUBMITTED"
+        if qa_status in ("APPROVED", "SUBMITTED", "DRAFT", "NOT_SUBMITTED"):
+            from apps.formulas.models import FormulaRevision
+            revisions = FormulaRevision.objects.filter(formula__company=company, formula__product_id=OuterRef("pk"))
+            queryset = queryset.annotate(list_qa_status=Case(
+                When(Exists(revisions.filter(status="APPROVED")), then=Value("APPROVED")),
+                When(Exists(revisions.filter(status="SUBMITTED")), then=Value("SUBMITTED")),
+                When(Exists(revisions.filter(status="DRAFT")), then=Value("DRAFT")),
+                default=Value("NOT_SUBMITTED"), output_field=CharField(),
+            )).filter(list_qa_status=qa_status)
 
         return queryset.order_by("code", "id")
+
+    def paginate_queryset(self, queryset):
+        page = super().paginate_queryset(queryset)
+        if not page or hasattr(page[0], "list_qa_status"):
+            return page
+        from apps.formulas.models import FormulaRevision
+        # Fetch only the distinct states for the visible products.
+        states = FormulaRevision.objects.filter(
+            formula__company_id=page[0].company_id, formula__product_id__in=[p.pk for p in page],
+        ).order_by().values_list("formula__product_id", "status").distinct()
+        priority = {"DRAFT": 1, "SUBMITTED": 2, "APPROVED": 3}
+        best = {}
+        for pk, state in states:
+            if priority.get(state, 0) > priority.get(best.get(pk), 0):
+                best[pk] = state
+        for product in page:
+            product.list_qa_status = best.get(product.pk, "NOT_SUBMITTED")
+        return page
 
     def create(self, request, *args, **kwargs):
         company = _get_company_for_action(request, self.kwargs["company_id"], PRODUCTS_VIEW, PRODUCTS_CREATE)

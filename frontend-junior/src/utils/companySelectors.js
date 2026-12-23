@@ -28,6 +28,8 @@ export function toCompanyKey(val) {
 }
 
 export function toCompanyId(val) {
+  // Never route a persisted company ID through a legacy two-company alias.
+  if (/^[1-9][0-9]*$/.test(String(val)) && Number.isSafeInteger(Number(val))) return Number(val)
   if (val === 3 || val === '3' || val === 'tej' || val === 'TEJ' || val === 'company_b') {
     return COMPANY_IDS.TEJ
   }

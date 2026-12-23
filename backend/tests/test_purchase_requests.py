@@ -565,13 +565,13 @@ class PurchaseRequestUpdateTests(PurchaseRequestTestCase):
 
     def test_patch_noop_does_not_increment_version_or_audit(self):
         pr = create_purchase_request(actor=self.user, company=self.company, notes="same")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_, purchase_request_url(self.company.id, pr.id), {"expected_version": 1, "notes": "same"}, self.token
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(target_type="purchase_request").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="purchase_request").count(), 0)
 
     def test_patch_stale_version_409_no_changes(self):
         pr = create_purchase_request(actor=self.user, company=self.company, notes="original")
@@ -696,14 +696,14 @@ class PurchaseRequestSubmitTests(PurchaseRequestTestCase):
         )
         first = post_json(self.client_, submit_url(self.company.id, pr.id), {"expected_version": 1}, self.token)
         new_version = first.json()["version"]
-        AuditLog.objects.filter(target_type="purchase_request", action="purchase_request.submitted").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         second = post_json(
             self.client_, submit_url(self.company.id, pr.id), {"expected_version": new_version}, self.token
         )
         self.assertEqual(second.status_code, 200)
         self.assertEqual(second.json()["version"], new_version)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="purchase_request", action="purchase_request.submitted").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="purchase_request", action="purchase_request.submitted").count(), 0
         )
 
     def test_submit_stale_version_409(self):
@@ -771,13 +771,13 @@ class PurchaseRequestCancelTests(PurchaseRequestTestCase):
             self.client_, cancel_url(self.company.id, pr.id), {"expected_version": 1, "cancellation_reason": "dup"}, self.token
         )
         new_version = first.json()["version"]
-        AuditLog.objects.filter(target_type="purchase_request", action="purchase_request.cancelled").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         second = post_json(
             self.client_, cancel_url(self.company.id, pr.id), {"expected_version": new_version, "cancellation_reason": "dup"}, self.token
         )
         self.assertEqual(second.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="purchase_request", action="purchase_request.cancelled").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="purchase_request", action="purchase_request.cancelled").count(), 0
         )
 
     def test_cancel_different_reason_while_cancelled_409(self):
@@ -1518,14 +1518,14 @@ class PurchaseRequestAuditTests(PurchaseRequestTestCase):
 
     def test_update_audit_before_after_includes_lines(self):
         pr = create_purchase_request(actor=self.user, company=self.company)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(
             self.client_,
             purchase_request_url(self.company.id, pr.id),
             {"expected_version": 1, "lines": [{"material_id": self.material.id, "quantity": "2"}]},
             self.token,
         )
-        entry = AuditLog.objects.filter(target_type="purchase_request", action="purchase_request.updated").get()
+        entry = AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="purchase_request", action="purchase_request.updated").get()
         self.assertEqual(entry.before["lines"], [])
         self.assertEqual(len(entry.after["lines"]), 1)
 

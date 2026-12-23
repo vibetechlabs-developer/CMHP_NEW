@@ -576,10 +576,10 @@ class UnitApiTests(CatalogTestCase):
     def test_deactivate_idempotent_no_duplicate_audit(self):
         unit = make_unit("KG")
         post_json(self.client_, unit_deactivate_url(unit.id), {}, self.superuser_token)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(self.client_, unit_deactivate_url(unit.id), {}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="unit_of_measure").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="unit_of_measure").count(), 0)
 
     def test_deactivate_blocked_while_active_material_references_it(self):
         unit = make_unit("KG")
@@ -851,10 +851,10 @@ class MaterialApiTests(CatalogTestCase):
 
     def test_patch_noop_creates_no_audit_entry(self):
         material = make_material("MAT1", base_unit=self.unit, name="Herb")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(self.client_, material_url(material.id), {"name": "Herb"}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="material").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="material").count(), 0)
 
     def test_kind_filter(self):
         make_material("MAT1", base_unit=self.unit, kind="RAW_MATERIAL")
@@ -939,9 +939,9 @@ class MaterialApiTests(CatalogTestCase):
 
     def test_audit_snapshot_before_after(self):
         material = make_material("MAT1", base_unit=self.unit, name="Herb")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(self.client_, material_url(material.id), {"name": "Renamed Herb"}, self.superuser_token)
-        entry = AuditLog.objects.filter(target_type="material", target_id=material.id).get()
+        entry = AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="material", target_id=material.id).get()
         self.assertEqual(entry.before["name"], "Herb")
         self.assertEqual(entry.after["name"], "Renamed Herb")
         self.assertIsNone(entry.company_id)

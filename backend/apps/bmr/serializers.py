@@ -73,6 +73,7 @@ class BMRDocumentSerializer(serializers.ModelSerializer):
     class Meta:
         model = BMRDocument
         fields = [
+            "version",
             "id",
             "company_id",
             "order_id",
@@ -136,6 +137,7 @@ class OrderDocumentRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderDocumentRecord
         fields = [
+            "version",
             "id",
             "company_id",
             "order_id",
@@ -183,9 +185,18 @@ class OrderDispatchAuditLogSerializer(serializers.ModelSerializer):
 
 
 class DispatchRecordSerializer(serializers.ModelSerializer):
+    lines = serializers.SerializerMethodField()
+
+    def get_lines(self, obj):
+        return [{"allocation_id": row.allocation_id, "batch_number": row.batch_number,
+                 "quantity": str(row.quantity), "coa_reference": row.coa_reference,
+                 "bmr_id": row.document_id, "release_version": row.release_version}
+                for row in obj.lines.all()]
+
     class Meta:
         model = DispatchRecord
         fields = [
+            "lines",
             "id",
             "company_id",
             "order_id",

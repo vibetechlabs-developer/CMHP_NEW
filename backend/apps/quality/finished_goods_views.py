@@ -2,7 +2,11 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Sum, CharField, Exists, OuterRef
+from django.db.models.functions import Cast
+from django.utils import timezone
+from apps.bmr.models import ProductionOrderStatus
+from apps.quality.models import COADocumentAttachment
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
@@ -14,7 +18,7 @@ from rest_framework.views import APIView
 from apps.audit.services import record
 from apps.common.errors import Conflict, translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
-from apps.quality.batch_quality_services import post_finished_goods_stock
+from apps.quality.batch_quality_services import post_finished_goods_stock, require_release
 from apps.companies.services import active_companies_for_user
 from apps.permissions.services import user_has_permission
 from apps.quality.models import (
@@ -49,6 +53,17 @@ class AllocationInput(serializers.Serializer):
 def serialize_stock(stock):
     allocations = list(stock.allocations.all())
     allocated = sum(row.quantity for row in allocations)
+    case = stock.quality_case
+    released = (case.qc_status == case.qa_release_status == case.coa_status ==
+                case.packaging_qa_status == "APPROVED" and case.packaging_complete)
+    if released:
+        if hasattr(stock, "release_blocked"):
+            released = not stock.release_blocked
+        else:
+            try:
+                require_release(case, packaged=True)
+            except DjangoValidationError:
+                released = False
     placement = getattr(stock, "placement", None)
     return {
         "id": stock.pk,
@@ -58,7 +73,7 @@ def serialize_stock(stock):
         "packSize": stock.product.pack_size,
         "unitCode": stock.unit_code_snapshot,
         "postedQty": stock.quantity,
-        "availableBufferQty": stock.quantity - allocated,
+        "availableBufferQty": stock.quantity - allocated if released else 0,
         "allocatedQty": allocated,
         "warehouseStore": placement.bay if placement else stock.storage_location,
         "postedAt": stock.posted_at,
@@ -82,8 +97,18 @@ class FinishedGoodsListView(APIView):
 
     def get(self, request, company_id):
         company = _get_company_for_action(request, company_id, "finished_goods.view")
-        rows = FinishedGoodsStock.objects.filter(company=company, is_reversed=False).select_related(
-            "product", "placement",
+        holds = ProductionOrderStatus.objects.filter(
+            company=company, order_id=Cast(OuterRef("batch_plan__sales_order_line__sales_order_id"), CharField()),
+            qa_status__in=["HOLD", "REJECTED"],
+        )
+        expired = COADocumentAttachment.objects.filter(
+            company=company, quality_case_id=OuterRef("quality_case_id"),
+            coa_number=OuterRef("quality_case__coa_document_reference"), expiry_date__lte=timezone.localdate(),
+        )
+        rows = FinishedGoodsStock.objects.filter(company=company, is_reversed=False).annotate(
+            release_blocked=Exists(holds) | Exists(expired),
+        ).select_related(
+            "product", "placement", "quality_case",
         ).prefetch_related(
             "allocations__sales_order_line__sales_order__customer", "allocations__allocated_by",
         ).order_by("-posted_at", "-pk")
@@ -139,10 +164,18 @@ class FinishedGoodsAllocationView(APIView):
         serializer = AllocationInput(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        stock = get_object_or_404(FinishedGoodsStock.objects.select_for_update(), pk=stock_id, company=company, is_reversed=False)
         order = get_object_or_404(
             SalesOrder.objects.select_for_update(), company=company, reference=data["orderRef"],
         )
+        stock = get_object_or_404(FinishedGoodsStock.objects.select_for_update(), pk=stock_id, company=company, is_reversed=False)
+        case = get_object_or_404(BatchQualityCase.objects.select_for_update(), pk=stock.quality_case_id, company=company)
+        try:
+            require_release(case, packaged=True)
+        except DjangoValidationError as exc:
+            raise translate_django_validation_error(exc) from exc
+        if ProductionOrderStatus.objects.filter(company=company, order_id=str(order.pk),
+                                                 qa_status__in=["HOLD", "REJECTED"]).exists():
+            raise exceptions.ValidationError({"orderRef": "The destination order is on quality hold."})
         existing = FinishedGoodsAllocation.objects.filter(request_id=data["requestId"]).first()
         if existing:
             if existing.stock_id != stock.pk or existing.quantity != data["allocateQty"] or existing.sales_order_line.sales_order_id != order.pk:

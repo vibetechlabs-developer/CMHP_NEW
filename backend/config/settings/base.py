@@ -22,6 +22,11 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 
+TALLY_PORT = env.int("CMHP_TALLY_PORT", default=9000)
+TALLY_FINANCE = env.json("CMHP_TALLY_FINANCE", default={})
+TALLY_SALES = env.json("CMHP_TALLY_SALES", default={})
+TALLY_PURCHASE_USERS = env.json("CMHP_TALLY_PURCHASE_USERS", default={})
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

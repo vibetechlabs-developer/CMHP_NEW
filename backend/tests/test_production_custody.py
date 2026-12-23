@@ -133,7 +133,7 @@ class ProductionCustodyTestCase(TestCase):
         self.user = make_user("staffuser")
         grant_company_permission(self.superuser, self.user, self.company, "purchase_orders.view")
         grant_store_permission(
-            self.superuser, self.user, self.store, *ISSUE_ALL_PERMS, *RECEIVING_ALL_PERMS, "stock.view",
+            self.superuser, self.user, self.store, *ISSUE_ALL_PERMS, *RECEIVING_ALL_PERMS, "stock.view", "incoming_qc.decide",
         )
         self.token = access_token_for(self.user)
         self._sales_order_id = None
@@ -207,7 +207,8 @@ class ProductionCustodyTestCase(TestCase):
         payload = {
             "source_purchase_order_id": po.id,
             "arrived_at": (timezone.now() - timedelta(hours=2)).isoformat(),
-            "lines": [{"source_po_line_id": po_line_id, "received_quantity": str(quantity)}],
+            "lines": [{"source_po_line_id": po_line_id, "received_quantity": str(quantity),
+                       "lot_reference": "SYN-LOT", "expiry_date": (timezone.localdate() + timedelta(days=90)).isoformat()}],
         }
         res = post_json(self.client_, f"/api/v1/stores/{self.store.id}/goods-receipts/", payload, self.token)
         self.assertEqual(res.status_code, 201)
@@ -220,6 +221,12 @@ class ProductionCustodyTestCase(TestCase):
         )
         self.assertEqual(post_res.status_code, 200)
         from apps.stock_movements.services import approve_receipt_lots
+        from apps.receiving.models import GoodsReceiptLine
+        from apps.quality.services import create_incoming_inspection, submit_incoming_inspection
+        line = GoodsReceiptLine.objects.get(goods_receipt_id=receipt_id)
+        inspection = create_incoming_inspection(actor=self.user, receipt_line_id=line.pk,
+                                                observations=[{"parameter_name": "Identity", "result": "Pass"}])
+        submit_incoming_inspection(actor=self.user, inspection_id=inspection.pk, expected_version=inspection.version)
         approve_receipt_lots(actor=self.user, goods_receipt_id=receipt_id)
 
     def test_reconciliation_workflow(self):

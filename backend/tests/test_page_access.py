@@ -346,3 +346,30 @@ class PageAccessControlTests(TestCase):
         )
         self.assertEqual(res_selected.status_code, 200)
         self.assertTrue(StoreMembership.objects.filter(user=hr, store=store_b, is_active=True).exists())
+
+
+    def test_permission_migration_preserves_legacy_members_and_flags(self):
+        from django.apps import apps
+        from django.db import connection
+        from importlib import import_module
+        migration = import_module("apps.permissions.migrations.0042_migrate_existing_users_page_access")
+        models = [apps.get_model(name) for name in (
+            "users.User", "permissions.UserPageAccess", "permissions.MembershipRole",
+            "permissions.StoreRoleAssignment", "stores.StoreMembership", "companies.CompanyMembership",
+        )]
+        def snapshot():
+            return [list(model.objects.order_by("pk").values()) for model in models]
+
+        from apps.permissions.models import CompanyRole, MembershipRole
+        scoped = User.objects.create_user(username="scoped-review", email="scoped@example.invalid")
+        membership = CompanyMembership.objects.create(company=self.company_a, user=scoped)
+        role, _ = CompanyRole.objects.get_or_create(company=self.company_a, code="SUPER_ADMIN",
+                                                     defaults={"name": "Scoped administrator"})
+        MembershipRole.objects.create(membership=membership, role=role)
+        before = snapshot()
+        migration.migrate_existing_users(apps, connection.schema_editor())
+        self.assertEqual(snapshot(), before)
+        scoped.refresh_from_db()
+        self.assertFalse(scoped.is_superuser)
+        self.assertFalse(scoped.page_access_configured)
+        self.assertFalse(CompanyMembership.objects.filter(user=scoped, company=self.company_b).exists())

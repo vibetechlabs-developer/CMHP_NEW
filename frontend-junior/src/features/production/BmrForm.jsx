@@ -59,6 +59,7 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
   const [activeSection, setActiveSection] = useState(1)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [loading, setLoading] = useState(true)
+  const revision = useRef({ queue: Promise.resolve() })
   const [saving, setSaving] = useState(false)
   const [saveFeedback, setSaveFeedback] = useState('')
   const [printCurrentOnly, setPrintCurrentOnly] = useState(false)
@@ -127,17 +128,34 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
     if (readOnly || !currentOrder?.id) return
     try {
       const normalized = normalizeData(updatedData, currentOrder)
-      await productionService.saveBmr({
+      const state = revision.current
+      if (state.final && !state.reason) {
+        state.reason = window.prompt('Reason for reopening the finalized BMR')?.trim()
+        if (!state.reason) return false
+      }
+      state.queue = state.queue.then(async () => {
+        if (state !== revision.current) throw new Error('Document changed')
+        const result = await productionService.saveBmr({
+        expectedVersion: state.version,
+        amendmentReason: state.reason,
         orderId: currentOrder.id,
         batchNo: currentOrder.batch_no || normalized.header?.batch_no,
         bmrType: template?.bmrType || 'drops',
         data: normalized,
         isDraft,
+        })
+        state.version = result.version
+        state.final = !isDraft
+        state.reason = ''
       })
+      await state.queue
       setSaveFeedback(`Saved at ${new Date().toLocaleTimeString()} ✓`)
       setTimeout(() => setSaveFeedback(''), 3000)
+    return true
     } catch (err) {
+      setSaveFeedback('Server save failed. Reload before continuing.')
       console.error('Failed saving BMR:', err)
+      return false
     }
   }
 
@@ -148,7 +166,6 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
         ...(prev || {}),
         header: { ...(prev?.header || {}), [field]: val },
       }
-      persistToRedux(next, true)
       return next
     })
   }
@@ -158,7 +175,6 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
       const footers = [...(prev?.footers || [])]
       footers[pageIdx] = { ...(footers[pageIdx] || {}), [field]: val }
       const next = { ...(prev || {}), footers }
-      persistToRedux(next, true)
       return next
     })
   }
@@ -169,7 +185,6 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
         ...(prev || {}),
         [pageKey]: { ...(prev?.[pageKey] || {}), [field]: val },
       }
-      persistToRedux(next, true)
       return next
     })
   }
@@ -283,6 +298,7 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
             const bmrType = tmpl.bmrType
             const bmrRes = await productionService.getBmr(order.id, order.batch_no, bmrType)
             if (!isMounted) return
+            revision.current = { queue: Promise.resolve(), version: bmrRes?.version, final: bmrRes?.isDraft === false }
             const existing = (bmrRes && bmrRes.data !== undefined) ? bmrRes.data : bmrRes
             const normalizer = tmpl.normalizeData
             const normalized = normalizer(existing, order)
@@ -316,13 +332,13 @@ export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId
 
   const handleMarkComplete = async () => {
     setSaving(true)
+    if (!await persistToRedux(data, false)) { setSaving(false); return }
     if (currentOrder?.id) {
       await productionService.updateProduction({
         id: currentOrder.id,
         bmr_status: 'YES',
       })
     }
-    await persistToRedux(data, false)
     setSaving(false)
     setSaveFeedback('✓ BMR Completed and Status set to YES!')
     setTimeout(() => setSaveFeedback(''), 4000)

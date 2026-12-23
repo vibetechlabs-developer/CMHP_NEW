@@ -529,12 +529,12 @@ class SupplierDetailTests(SupplierTestCase):
 
     def test_patch_noop_creates_no_audit_entry(self):
         supplier = make_supplier("ACME", city="Mumbai")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_, supplier_url(supplier.id), {"city": "Mumbai"}, self.superuser_token
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="supplier").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="supplier").count(), 0)
 
 
 # ---------------------------------------------------------------------------
@@ -556,11 +556,11 @@ class SupplierActivateDeactivateTests(SupplierTestCase):
     def test_deactivate_idempotent_no_duplicate_audit(self):
         supplier = make_supplier("ACME")
         post_json(self.client_, supplier_deactivate_url(supplier.id), {}, self.superuser_token)
-        AuditLog.objects.filter(target_type="supplier", action="supplier.deactivated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(self.client_, supplier_deactivate_url(supplier.id), {}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="supplier", action="supplier.deactivated").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="supplier", action="supplier.deactivated").count(), 0
         )
 
     def test_activate_idempotent(self):
@@ -594,9 +594,9 @@ class SupplierAuditTests(SupplierTestCase):
 
     def test_update_audit_has_before_after(self):
         supplier = make_supplier("ACME", city="Mumbai")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(self.client_, supplier_url(supplier.id), {"city": "Pune"}, self.superuser_token)
-        entry = AuditLog.objects.filter(target_type="supplier", action="supplier.updated").get()
+        entry = AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="supplier", action="supplier.updated").get()
         self.assertEqual(entry.before["city"], "Mumbai")
         self.assertEqual(entry.after["city"], "Pune")
 

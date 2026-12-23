@@ -400,7 +400,7 @@ class MaterialListCreateView(generics.ListCreateAPIView):
                     Q(alcohol_percentage__isnull=True) | Q(alcohol_percentage=0)
                 )
 
-        return queryset.order_by("code", "id").distinct()
+        return queryset.order_by("code", "id")
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)

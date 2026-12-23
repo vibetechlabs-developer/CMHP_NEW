@@ -118,7 +118,7 @@ export const bmrDbService = {
             updatedAt: new Date().toISOString(),
           })
         }
-        return docData
+        return { data: docData, version: res.data.document?.version, isDraft: res.data.document?.is_draft }
       }
     } catch {
       // Backend request failed or offline, fall back to persistent browser DB
@@ -203,7 +203,9 @@ export const bmrDbService = {
         ? `/v1/companies/${companyId}/bmr-documents/`
         : `/v1/bmr/bmr-documents/`
 
-      await api.post(url, {
+      const response = await api.post(url, {
+        expected_version: payload.expectedVersion,
+        amendment_reason: payload.amendmentReason,
         orderId: orderKey,
         batchNo: batchKey,
         bmrType: type,
@@ -211,15 +213,16 @@ export const bmrDbService = {
         isDraft: Boolean(isDraft),
       })
       backendSuccess = true
+      record.version = response.data.document.version
     } catch (err) {
-      // Backend may be offline or unreachable on standalone client
-      console.warn('Backend DB save notice (persisted in local DB):', err?.message)
+      throw err
     }
 
     return {
       success: true,
       savedAt: record.updatedAt,
       backendPersisted: backendSuccess,
+      version: record.version,
       databasePersisted: true,
     }
   },

@@ -11,8 +11,10 @@ from rest_framework.views import APIView
 from django.utils import timezone
 from apps.audit.services import record
 from apps.batch_plans.models import BatchPlan
+from apps.quality.batch_quality_services import require_release
 from apps.batch_plans.views import _get_company_for_action
-from apps.bmr.dispatch_invoice import valid_dispatch_invoice
+from apps.bmr.dispatch_invoice import matches_order, valid_dispatch_invoice
+from apps.bmr.models import DocumentRevision
 from apps.bmr.models import (
     BatchManufacturingRecord,
     BMRLine,
@@ -21,6 +23,7 @@ from apps.bmr.models import (
     OrderDocumentRecord,
     OrderDispatchAuditLog,
     DispatchRecord,
+    DispatchLine,
 )
 from apps.bmr.serializers import (
     BMRLineSerializer,
@@ -54,13 +57,13 @@ BATCH_QUALITY_VIEW = "batch_quality.view"
 def _get_company_for_action_any(request, company_id, *permitted_codes):
     """Unknown/inactive company or no active membership -> 404;
     membership present but none of the permitted codes held -> 403 naming them.
-    Superusers holding company membership or active staff are permitted.
+    Staff status does not extend company scope.
     """
     user = request.user
     if not user or not user.is_authenticated:
         raise exceptions.NotAuthenticated("Authentication credentials were not provided.")
     company = active_companies_for_user(user).filter(pk=company_id).first()
-    if company is None and (user.is_superuser or user.is_staff):
+    if company is None and user.is_superuser and user.is_active:
         company = Company.objects.filter(pk=company_id, is_active=True).first()
     if company is None:
         raise exceptions.NotFound("Company not found.")
@@ -144,6 +147,35 @@ class BMRLineDetailView(APIView):
         return Response(BMRLineSerializer(BMRLine.objects.get(pk=line.pk)).data)
 
 
+def _archive_document(document, kind, user, payload, *, reason_required):
+    if type(payload.get("expected_version")) is not int or payload["expected_version"] != document.version:
+        from apps.common.errors import Conflict
+        raise Conflict("Reload the current document before editing.")
+    reason = str(payload.get("amendment_reason") or "").strip()
+    if reason_required and not reason:
+        raise exceptions.ValidationError({"amendment_reason": "A controlled amendment reason is required."})
+    DocumentRevision.objects.create(
+        company=document.company, kind=kind, document_id=document.pk, version=document.version,
+        payload={"data": document.data, "order_id": document.order_id, "batch_no": document.batch_no,
+                 "state": getattr(document, "status", None) or ("draft" if document.is_draft else "final")},
+        actor=user, reason=reason or "Draft revision",
+    )
+
+
+class RevisionHistoryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, company_id, kind, document_id):
+        if kind not in ("invoice", "bmr"):
+            raise exceptions.NotFound()
+        company = _get_company_for_page_access(
+            request, company_id, ("invoices",) if kind == "invoice" else ("production",),
+            legacy_codes=(BMR_VIEW, BMR_EDIT),
+        )
+        rows = DocumentRevision.objects.filter(company=company, kind=kind, document_id=document_id)
+        return Response(list(rows.order_by("-version").values("version", "payload", "reason", "actor_id", "created_at")))
+
+
 @method_decorator(never_cache, name="dispatch")
 class BMRDocumentListCreateView(APIView):
     """GET / POST endpoints for full persistent BMR documents in PostgreSQL DB.
@@ -180,7 +212,7 @@ class BMRDocumentListCreateView(APIView):
 
         if order_id:
             qs = qs.filter(order_id=str(order_id))
-        elif batch_no:
+        if batch_no:
             qs = qs.filter(batch_no=str(batch_no))
 
         if bmr_type:
@@ -198,7 +230,9 @@ class BMRDocumentListCreateView(APIView):
         batch_no = str(payload.get("batchNo") or payload.get("batch_no") or "")
         bmr_type = str(payload.get("bmrType") or payload.get("type") or "drops").lower()
         data = payload.get("data") or {}
-        is_draft = bool(payload.get("isDraft") or payload.get("is_draft", True))
+        is_draft = payload.get("isDraft", payload.get("is_draft", True))
+        if type(is_draft) is not bool or not isinstance(data, dict) or (not is_draft and not (data and batch_no and order_id)):
+            raise exceptions.ValidationError({"detail": "Final BMR requires order, batch and manufacturing data."})
 
         cid = company_id or payload.get("companyId") or payload.get("company_id")
         if not cid:
@@ -228,13 +262,33 @@ class BMRDocumentListCreateView(APIView):
             )
 
         with transaction.atomic():
-            doc = None
-            if order_id:
-                doc = BMRDocument.objects.select_for_update().filter(company=company, order_id=order_id, bmr_type=bmr_type).first()
-            if not doc and batch_no:
-                doc = BMRDocument.objects.select_for_update().filter(company=company, batch_no=batch_no, bmr_type=bmr_type).first()
-
+            # A company row serializes first creation even when no document exists.
+            Company.objects.select_for_update().get(pk=company.pk)
+            if DispatchRecord.objects.filter(company=company, order_id=order_id).exists():
+                raise exceptions.PermissionDenied("Dispatched BMR is immutable.")
+            cases = list(BatchQualityCase.objects.select_for_update(of=("self",)).filter(
+                company=company, batch_number_snapshot=batch_no,
+            ).order_by("pk")) if batch_no else []
+            docs = list(BMRDocument.objects.select_for_update().filter(
+                company=company, order_id=order_id, batch_no=batch_no,
+            )[:2])
+            if len(docs) > 1 or (docs and docs[0].bmr_type != bmr_type):
+                raise exceptions.ValidationError({"detail": "Ambiguous BMR identity requires review."})
+            doc = docs[0] if docs else None
+            if doc and not doc.is_draft and any(
+                case.qc_status == "APPROVED" or case.qa_release_status == "APPROVED"
+                for case in cases
+            ):
+                raise exceptions.PermissionDenied("Before reopening a final BMR, QC must invalidate current approvals.")
             if doc:
+                if not doc.is_draft and not is_draft:
+                    raise exceptions.ValidationError({"detail": "Reopen as a controlled draft before finalizing."})
+                if not doc.is_draft and BatchQualityCase.objects.filter(
+                    company=company, batch_number_snapshot=batch_no, fg_posted=True,
+                ).exists():
+                    raise exceptions.PermissionDenied("Reverse finished stock before amending the BMR.")
+                _archive_document(doc, "bmr", request.user, payload, reason_required=not doc.is_draft)
+                doc.version += 1
                 doc.data = data
                 doc.batch_no = batch_no or doc.batch_no
                 doc.order_id = order_id or doc.order_id
@@ -382,6 +436,14 @@ class ProductionOrderStatusListCreateView(APIView):
         )
 
         with transaction.atomic():
+            current = ProductionOrderStatus.objects.select_for_update().filter(
+                company=company, order_id=order_id,
+            ).first()
+            if current and (current.is_locked or current.physically_dispatched or current.is_dispatch_confirmed):
+                raise exceptions.PermissionDenied("This production order is locked.")
+            if any(k in payload and str(payload[k]) != (current.dispatch_status if current else "NO")
+                   for k in ("dispatch", "dispatch_status")):
+                raise exceptions.ValidationError({"dispatch_status": "Use dispatch confirmation."})
             obj, _ = ProductionOrderStatus.objects.update_or_create(
                 company=company,
                 order_id=order_id,
@@ -392,8 +454,6 @@ class ProductionOrderStatusListCreateView(APIView):
                     "production_status": str(payload.get("production_status") or "In Planning"),
                     "production_remark": str(payload.get("production_remark") or payload.get("remark") or ""),
                     "packaging_status": str(payload.get("packaging_status") or "Pending"),
-                    "dispatch_status": str(payload.get("dispatch_status") or payload.get("dispatch") or "NO"),
-                    "qa_remark": str(payload.get("qa_remark") or ""),
                 },
             )
             record(
@@ -472,7 +532,7 @@ class ProductionOrderStatusDetailView(APIView):
         with transaction.atomic():
             qs = ProductionOrderStatus.objects.select_for_update().filter(company=company, order_id=str(order_id))
             obj = qs.first()
-            if obj and obj.dispatch_status == ProductionOrderStatus.DispatchStatus.YES and obj.is_locked:
+            if obj and (obj.is_locked or obj.physically_dispatched or obj.is_dispatch_confirmed):
                 return Response(
                     {"error": "This order is dispatched and locked in Records. Return to Production to edit."},
                     status=403,
@@ -483,12 +543,9 @@ class ProductionOrderStatusDetailView(APIView):
                     order_id=str(order_id),
                 )
 
-            # Prevent dispatch without QA release
-            dispatch_val = payload.get("dispatch_status") or payload.get("dispatch")
-            if dispatch_val == "YES" and obj.qa_status != "RELEASED":
-                raise exceptions.ValidationError(
-                    {"dispatch_status": "Cannot dispatch order before QA release approval is granted."}
-                )
+            if any(key in payload and str(payload[key]) != obj.dispatch_status
+                   for key in ("dispatch_status", "dispatch")):
+                raise exceptions.ValidationError({"dispatch_status": "Use dispatch confirmation."})
 
             FIELD_MAP = {
                 "bmr_status": "bmr_status",
@@ -496,8 +553,6 @@ class ProductionOrderStatusDetailView(APIView):
                 "production_remark": "production_remark",
                 "remark": "production_remark",
                 "packaging_status": "packaging_status",
-                "dispatch_status": "dispatch_status",
-                "dispatch": "dispatch_status",
                 "batch_no": "batch_no",
                 "order_reference": "order_reference",
             }
@@ -544,7 +599,7 @@ class ProductionOrderQaReleaseView(APIView):
     def post(self, request, company_id, order_id):
         company = _get_company_for_action_any(request, company_id, BATCH_QUALITY_QA_RELEASE)
         payload = request.data or {}
-        outcome = str(payload.get("outcome") or payload.get("decision") or "RELEASED").upper()
+        outcome = str(payload.get("outcome") or payload.get("decision") or "").upper()
         remarks = str(payload.get("remarks") or payload.get("reason") or "").strip()
 
         if outcome in ("REJECTED", "HOLD") and not remarks:
@@ -556,35 +611,34 @@ class ProductionOrderQaReleaseView(APIView):
         normalized_outcome = "RELEASED" if outcome in ("RELEASED", "APPROVED") else ("REJECTED" if outcome == "REJECTED" else "HOLD")
 
         with transaction.atomic():
-            obj, _ = ProductionOrderStatus.objects.select_for_update().get_or_create(
-                company=company,
-                order_id=str(order_id),
-                defaults={
-                    "order_reference": str(payload.get("order_reference") or ""),
-                    "batch_no": str(payload.get("batch_no") or ""),
-                },
-            )
-
-            # Validate that if releasing, QC is not rejected
+            order = SalesOrder.objects.select_for_update().filter(company=company)
+            key = str(order_id)
+            so = (order.filter(pk=int(key)).first() if key.isascii() and key.isdecimal() and len(key) <= 18
+                  else order.filter(reference=key).first())
+            if not so or so.status != SalesOrder.Status.CONFIRMED:
+                raise exceptions.ValidationError({"order_id": "A confirmed company order is required."})
             if normalized_outcome == "RELEASED":
-                q_filters = models.Q()
-                if obj.batch_no:
-                    q_filters |= models.Q(batch_number_snapshot=obj.batch_no)
-                if str(order_id).isdigit():
-                    q_filters |= models.Q(batch_plan__sales_order_line__sales_order__id=int(order_id))
-                elif obj.order_reference:
-                    q_filters |= models.Q(batch_plan__sales_order_line__sales_order__reference=obj.order_reference)
-
-                batch_case = BatchQualityCase.objects.filter(company=company).filter(q_filters).first() if q_filters else None
-                if batch_case:
-                    latest_qc = batch_case.decisions.filter(
-                        decision_type=BatchQualityDecision.DecisionType.BATCH_QC
-                    ).order_by("-decided_at", "-id").first()
-                    if latest_qc and latest_qc.outcome != BatchQualityDecision.Outcome.APPROVED:
-                        raise exceptions.ValidationError(
-                            {"detail": f"QA release is allowed only when Batch QC is APPROVED. Current QC status: {latest_qc.outcome}."}
-                        )
-
+                if not remarks:
+                    raise exceptions.ValidationError({"remarks": "Release evidence is mandatory."})
+                plans = dict(BatchPlan.objects.select_for_update().filter(
+                    company=company, sales_order_line__sales_order=so,
+                ).order_by("pk").values_list("pk", "sales_order_line_id"))
+                cases = list(BatchQualityCase.objects.select_for_update().filter(
+                    company=company, batch_plan_id__in=plans,
+                ).order_by("pk"))
+                if (not plans or len(cases) != len(plans)
+                        or set(plans.values()) != set(so.lines.values_list("pk", flat=True))):
+                    raise exceptions.ValidationError({"detail": "Quality evidence for every batch is required."})
+                for case in cases:
+                    try:
+                        require_release(case)
+                    except DjangoValidationError as error:
+                        raise exceptions.ValidationError(error.message_dict) from error
+            obj, _ = ProductionOrderStatus.objects.select_for_update().get_or_create(
+                company=company, order_id=str(so.pk), defaults={"order_reference": so.reference},
+            )
+            if obj.physically_dispatched:
+                raise exceptions.ValidationError({"detail": "Shipped orders require a controlled recall."})
             prev_qa_status = obj.qa_status
             obj.qa_status = normalized_outcome
             obj.qa_remark = remarks
@@ -705,9 +759,7 @@ class OrderSendToRecordsActionView(APIView):
             pos.in_records = True
             pos.sent_to_records_at = now
             pos.sent_to_records_by = request.user
-            pos.dispatch_status = ProductionOrderStatus.DispatchStatus.YES
-            pos.dispatched_at = now
-            pos.dispatched_by = request.user
+            # Archiving is not a physical shipment.
             pos.is_locked = True
             pos.production_returned = False
             pos.save()
@@ -814,7 +866,7 @@ class OrderReturnToProductionActionView(APIView):
 
             # Unlock documents for editing
             OrderDocumentRecord.objects.filter(company=company, order_id=str_order_id).update(is_locked=False)
-            BMRDocument.objects.filter(company=company, order_id=str_order_id).update(is_draft=True)
+            # Final manufacturing records require an explicit versioned amendment.
 
             OrderDispatchAuditLog.objects.create(
                 company=company,
@@ -850,7 +902,7 @@ class OrderBackToCoaActionView(APIView):
                 cid,
                 ("records", "quality_control", "quality_assurance"),
                 edit=True,
-                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
             )
         else:
             user_companies = active_companies_for_user(request.user)
@@ -860,7 +912,7 @@ class OrderBackToCoaActionView(APIView):
                     user_companies.first().pk,
                     ("records", "quality_control", "quality_assurance"),
                     edit=True,
-                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
                 )
             else:
                 return Response({"error": "company_id is required"}, status=400)
@@ -1204,13 +1256,8 @@ class RecordsOrderListView(APIView):
                 }
 
                 # COA
-                coa_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.COA), None)
-                coa_att = COADocumentAttachment.objects.filter(
-                    company_id=p.company_id, status="APPROVED"
-                ).filter(
-                    models.Q(batch_number=batch_no) | models.Q(product_code_snapshot=product_code)
-                ).first()
-                coa_exists = bool(coa_doc) or bool(coa_att) or p.qa_status in ("APPROVED", "RELEASED") or is_prod_completed
+                coa_att = _issued_coa(p.company_id, p.order_id, batch_no)
+                coa_exists = coa_att is not None
                 if p.coa_returned:
                     coa_data = {
                         "exists": False,
@@ -1223,15 +1270,15 @@ class RecordsOrderListView(APIView):
                     coa_data = {
                         "exists": coa_exists,
                         "coa_returned": False,
-                        "id": coa_doc.id if coa_doc else (coa_att.id if coa_att else None),
-                        "sub_type": coa_doc.sub_type if coa_doc else "",
+                        "id": coa_att.id if coa_att else None,
+                        "sub_type": "",
                         "title": "Certificate of Analysis",
                         "doc_type": "COA",
                     }
 
                 # Invoice
                 inv_doc = next((d for d in order_docs if d.doc_type == OrderDocumentRecord.DocType.INVOICE), None)
-                invoice_exists = bool(inv_doc) or p.dispatch_status == ProductionOrderStatus.DispatchStatus.YES or p.in_records
+                invoice_exists = bool(inv_doc and inv_doc.status == "COMPLETED" and valid_dispatch_invoice(inv_doc.data))
                 invoice_data = {
                     "exists": invoice_exists,
                     "id": inv_doc.id if inv_doc else None,
@@ -1258,8 +1305,8 @@ class RecordsOrderListView(APIView):
                     "sent_to_records_at": p.sent_to_records_at.isoformat() if p.sent_to_records_at else (p.dispatched_at.isoformat() if p.dispatched_at else p.updated_at.isoformat()),
                     "sent_to_records_by": p.sent_to_records_by.username if p.sent_to_records_by else (p.dispatched_by.username if p.dispatched_by else "System"),
                     "in_records": bool(p.in_records),
-                    "dispatched_at": p.dispatched_at.isoformat() if p.dispatched_at else p.updated_at.isoformat(),
-                    "dispatched_by": p.dispatched_by.username if p.dispatched_by else "System",
+                    "dispatched_at": p.dispatched_at.isoformat() if p.dispatched_at and p.physically_dispatched else None,
+                    "dispatched_by": p.dispatched_by.username if p.physically_dispatched and p.dispatched_by else None,
                     "is_locked": p.is_locked,
                     "physically_dispatched": p.physically_dispatched,
                     "coa_returned": p.coa_returned,
@@ -1355,6 +1402,48 @@ class InvoiceHistoryView(APIView):
         return Response({"results": results})
 
 
+def _issued_coa(company_id, order_key, batch_no=None):
+    """Only expose an unambiguous, currently approved certificate for this order."""
+    key = str(order_key).strip()
+    if not key:
+        return None
+    lookup = models.Q(reference=key)
+    if key.isascii() and key.isdecimal() and len(key) <= 18:
+        lookup |= models.Q(pk=int(key))
+    orders = list(SalesOrder.objects.filter(lookup, company_id=company_id)[:2])
+    if len(orders) != 1:
+        return None
+    order = orders[0]
+    if ProductionOrderStatus.objects.filter(
+        models.Q(order_id=str(order.pk)) | models.Q(order_reference=order.reference),
+        company_id=company_id, coa_returned=True,
+    ).exists():
+        return None
+    cases = BatchQualityCase.objects.filter(
+        company_id=company_id, batch_plan__sales_order_line__sales_order=order,
+    )
+    if batch_no:
+        cases = cases.filter(batch_number_snapshot=batch_no)
+    candidates = list(cases[:2])
+    if len(candidates) != 1:
+        return None
+    case = candidates[0]
+    try:
+        require_release(case, certificate=True)
+    except DjangoValidationError:
+        return None
+    if case.coa_status != "APPROVED" or not case.coa_document_reference:
+        return None
+    certs = list(COADocumentAttachment.objects.filter(
+        company_id=company_id, quality_case=case, batch_plan_id=case.batch_plan_id,
+        batch_number=case.batch_number_snapshot, coa_number=case.coa_document_reference,
+        status="APPROVED", approved_at__isnull=False, approved_by__isnull=False,
+    ).exclude(expiry_date__lte=timezone.localdate())[:2])
+    if len(certs) != 1 or not certs[0].file:
+        return None
+    return certs[0]
+
+
 @method_decorator(never_cache, name="dispatch")
 class OrderDocumentDetailView(APIView):
     """GET-only: Fetch the complete content of a document (for read-only viewing and printing).
@@ -1408,6 +1497,18 @@ class OrderDocumentDetailView(APIView):
             order_keys.update(ProductionOrderStatus.objects.filter(
                 company=company, order_reference=sales_order.reference,
             ).values_list("order_id", flat=True))
+
+        if doc_upper == "COA":
+            coa = _issued_coa(company.pk, str_order_id, request.query_params.get("batch_no"))
+            if not coa:
+                return Response({"found": False, "order_id": str_order_id, "doc_type": "COA"})
+            return Response({
+                "found": True, "order_id": str_order_id, "doc_type": "COA", "sub_type": "",
+                "title": "Certificate of Analysis",
+                "data": {"product": coa.product_name_snapshot, "batch_no": coa.batch_number,
+                         "status": coa.status, "coa_number": coa.coa_number},
+                "file_url": f"/api/v1/companies/{company.pk}/documents/coa/{coa.pk}/download/", "is_locked": True, "updated_at": coa.approved_at,
+            })
 
         # Check OrderDocumentRecord first
         doc_qs = OrderDocumentRecord.objects.filter(
@@ -1542,35 +1643,6 @@ class OrderDocumentDetailView(APIView):
             })
 
         # 5. COA (Certificate of Analysis)
-        if doc_type.upper() == "COA":
-            first_line = sales_order.lines.first() if sales_order and sales_order.lines.exists() else None
-            p_code = first_line.product_code_snapshot if first_line else ""
-            coa_att = COADocumentAttachment.objects.filter(
-                company=company, status="APPROVED"
-            ).filter(
-                models.Q(batch_number__in=order_keys) |
-                models.Q(batch_number=sales_order.reference if sales_order else "") |
-                models.Q(product_code_snapshot=p_code)
-            ).first()
-            if not coa_att:
-                coa_att = COADocumentAttachment.objects.filter(company=company, status="APPROVED").first()
-
-            return Response({
-                "found": True,
-                "order_id": str_order_id,
-                "doc_type": "COA",
-                "sub_type": "",
-                "title": "Certificate of Analysis",
-                "data": {
-                    "product": first_line.product_name_snapshot if first_line else "",
-                    "batch_no": coa_att.batch_number if coa_att else (getattr(first_line, 'batch_number_snapshot', '') or getattr(sales_order, 'reference', '')),
-                    "status": "APPROVED",
-                },
-                "file_url": coa_att.file.url if coa_att and coa_att.file else None,
-                "is_locked": True,
-                "updated_at": timezone.now().isoformat(),
-            })
-
         return Response({
             "found": False,
             "order_id": str_order_id,
@@ -1600,6 +1672,7 @@ class OrderDocumentSaveView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request, order_id, company_id=None):
         payload = request.data or {}
         str_order_id = str(order_id).strip()
@@ -1618,7 +1691,7 @@ class OrderDocumentSaveView(APIView):
                 cid,
                 save_page_keys,
                 edit=True,
-                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+                legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
             )
         else:
             user_companies = active_companies_for_user(request.user)
@@ -1628,7 +1701,7 @@ class OrderDocumentSaveView(APIView):
                     user_companies.first().pk,
                     save_page_keys,
                     edit=True,
-                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT, BATCH_QUALITY_VIEW),
+                    legacy_codes=(BMR_EDIT, BATCH_PLANS_EDIT),
                 )
             else:
                 return Response({"error": "company_id is required"}, status=400)
@@ -1642,6 +1715,42 @@ class OrderDocumentSaveView(APIView):
 
         if not doc_type:
             return Response({"error": "doc_type is required"}, status=400)
+
+        if doc_type in ("COA", "BMR"):
+            raise exceptions.ValidationError({"doc_type": "Use the controlled batch document workflow."})
+
+        revision = 1
+        if doc_type == "INVOICE":
+            if sub_type or not str_order_id:
+                raise exceptions.ValidationError({"detail": "One invoice identity per order is required."})
+            order = None
+            if str_order_id.isascii() and str_order_id.isdecimal() and len(str_order_id) <= 18:
+                order = get_object_or_404(SalesOrder.objects.select_for_update(), company=company, pk=int(str_order_id))
+                if str(order.pk) != str_order_id or order.status != SalesOrder.Status.CONFIRMED:
+                    raise exceptions.ValidationError({"detail": "A confirmed order is required."})
+            elif str_order_id.startswith("direct-invoice-"):
+                Company.objects.select_for_update().get(pk=company.pk)
+            else:
+                raise exceptions.ValidationError({"detail": "Unknown invoice identity."})
+            current = OrderDocumentRecord.objects.select_for_update().filter(
+                company=company, order_id=str_order_id, doc_type=doc_type, sub_type="",
+            ).first()
+            if DispatchRecord.objects.filter(company=company, order_id=str_order_id).exists() or (
+                current and (current.is_locked or current.status == "CANCELLED")
+            ) or (order and order.workflow_stage == "DISPATCHED"):
+                raise exceptions.PermissionDenied("Issued shipment evidence cannot be replaced.")
+            if doc_status not in OrderDocumentRecord.Status.values:
+                raise exceptions.ValidationError({"status": "Invalid document status."})
+            if doc_status == "CANCELLED":
+                if not current:
+                    raise exceptions.ValidationError({"detail": "No invoice to cancel."})
+                data = current.data
+            elif not valid_dispatch_invoice(data) or (order and not matches_order(data, order)):
+                raise exceptions.ValidationError({"data": "Check invoice totals and confirmed order terms."})
+            if current:
+                _archive_document(current, "invoice", request.user, payload,
+                                  reason_required=current.status == "COMPLETED" or doc_status == "CANCELLED")
+                revision = current.version + 1
 
         # Enforce lock (allow COA if coa_returned, and always allow INVOICE)
         pos = ProductionOrderStatus.objects.filter(company=company, order_id=str_order_id).first()
@@ -1660,6 +1769,7 @@ class OrderDocumentSaveView(APIView):
             doc_type=doc_type,
             sub_type=sub_type,
             defaults={
+                **({"version": revision} if doc_type == "INVOICE" else {}),
                 "batch_no": batch_no or (pos.batch_no if pos else ""),
                 "product_type": product_type,
                 "title": title,
@@ -1710,7 +1820,9 @@ class OrderDocumentUploadView(APIView):
                 return Response({"error": "company_id is required"}, status=400)
 
         str_order_id = str(order_id).strip()
-        doc_type = request.POST.get("doc_type", "SPECIMEN").upper()
+        doc_type = request.POST.get("doc_type", "SPECIMEN").strip().upper()
+        if doc_type in ("INVOICE", "BMR", "COA"):
+            raise exceptions.PermissionDenied("Use the controlled document workflow.")
         sub_type = request.POST.get("sub_type", "").strip()
 
         record, _ = OrderDocumentRecord.objects.update_or_create(
@@ -1759,7 +1871,7 @@ def _dispatch_quality_cases(order_ids):
         company_id=models.F("batch_plan__sales_order_line__sales_order__company_id"),
     ).values(
         "batch_plan__sales_order_line__sales_order_id", "qc_status", "qa_release_status",
-        "packaging_complete", "packaging_qa_status",
+        "packaging_complete", "packaging_qa_status", "coa_status", "coa_document_reference",
     )
     for row in rows:
         cases.setdefault(row["batch_plan__sales_order_line__sales_order_id"], []).append(row)
@@ -1819,7 +1931,8 @@ class DispatchTrackingListView(APIView):
         )
         qc_complete = qc_complete and not bool(pos and pos.coa_returned)
         packaging_complete = (
-            all(case["packaging_complete"] and case["packaging_qa_status"] == approved for case in cases)
+            all(case["packaging_complete"] and case["packaging_qa_status"] == approved
+                and case["coa_status"] == approved and case["coa_document_reference"] for case in cases)
             if cases else bool(pos and pos.packaging_status == "Completed")
         )
         stock_ready = bool(lines) and all(allocations.get(line.pk, 0) >= line.quantity for line in lines)
@@ -1873,14 +1986,50 @@ class DispatchTrackingListView(APIView):
         date_from = request.query_params.get("date_from") or request.query_params.get("from_date") or request.query_params.get("dateFrom")
         date_to = request.query_params.get("date_to") or request.query_params.get("to_date") or request.query_params.get("dateTo")
 
-        # Exclude confirmed dispatched orders from live tracking
-        confirmed_order_ids = set(DispatchRecord.objects.filter(comp_filter).values_list("order_id", flat=True))
+        from datetime import date
+        from django.db.models.functions import Cast
+        from apps.common.pagination import BoundedPageNumberPagination
 
-        # Only persisted, non-demo sales orders belong in live dispatch tracking.
-        so_qs = SalesOrder.objects.filter(comp_filter).exclude(reference__istartswith="SO-DEMO-").select_related("company", "customer").prefetch_related("lines__product").order_by("-created_at", "-id")
-        so_list = [so for so in so_qs if str(so.id) not in confirmed_order_ids and (not so.reference or so.reference not in confirmed_order_ids)]
-
-        pos_qs = ProductionOrderStatus.objects.filter(comp_filter).exclude(is_dispatch_confirmed=True).select_related("company", "dispatched_by")
+        # Correlate text identifiers inside the company, including legacy references.
+        order_key = Cast(models.OuterRef("pk"), models.CharField())
+        shipped = DispatchRecord.objects.filter(company_id=models.OuterRef("company_id")).filter(
+            models.Q(order_id=order_key) | models.Q(order_id=models.OuterRef("reference")))
+        status_rows = ProductionOrderStatus.objects.filter(company_id=models.OuterRef("company_id")).filter(
+            models.Q(order_id=order_key) | models.Q(order_reference=models.OuterRef("reference")))
+        orders = (SalesOrder.objects.filter(comp_filter).exclude(reference__istartswith="SO-DEMO-")
+                  .filter(~models.Exists(shipped), ~models.Exists(status_rows.filter(is_dispatch_confirmed=True))))
+        if company_filter in ("CMHP", "TEJ"):
+            orders = orders.filter(company__display_name__icontains=company_filter)
+        try:
+            if date_from:
+                orders = orders.filter(order_date__gte=date.fromisoformat(date_from))
+            if date_to:
+                orders = orders.filter(order_date__lte=date.fromisoformat(date_to))
+        except ValueError as error:
+            raise exceptions.ValidationError({"date": "Use YYYY-MM-DD."}) from error
+        if type_filter != "all":
+            orders = orders.filter(lines__product_type_snapshot__icontains=type_filter).distinct()
+        if search:
+            lots = FinishedGoodsAllocation.objects.filter(
+                sales_order_line__sales_order_id=models.OuterRef("pk"),
+                stock__company_id=models.OuterRef("company_id"), stock__is_reversed=False,
+                stock__batch_number__icontains=search,
+            )
+            orders = orders.alias(key_text=Cast("pk", models.CharField())).filter(
+                models.Q(reference__icontains=search) | models.Q(key_text__icontains=search)
+                | models.Q(lines__product_name_snapshot__icontains=search)
+                | models.Q(lines__product__name__icontains=search)
+                | models.Exists(status_rows.filter(batch_no__icontains=search)) | models.Exists(lots)
+            ).distinct()
+        paginator = BoundedPageNumberPagination()
+        so_list = paginator.paginate_queryset(
+            orders.select_related("company", "customer").prefetch_related("lines__product")
+            .order_by("-created_at", "-id"), request, view=self,
+        )
+        by_id = {str(so.pk): so for so in so_list}
+        pos_qs = ProductionOrderStatus.objects.filter(comp_filter).filter(
+            models.Q(order_id__in=list(by_id)) | models.Q(order_reference__in=[so.reference for so in so_list])
+        ).select_related("company", "dispatched_by")
         pos_by_order_id = {(p.company_id, p.order_id): p for p in pos_qs}
         pos_by_ref = {(p.company_id, p.order_reference): p for p in pos_qs if p.order_reference}
 
@@ -1888,9 +2037,9 @@ class DispatchTrackingListView(APIView):
         invoices = {
             (company_id, order_id)
             for company_id, order_id, data in _dispatch_invoices().filter(
-                order_id__in=all_order_ids, company_id__in={so.company_id for so in so_list},
+                order_id__in=all_order_ids, sub_type="", company_id__in={so.company_id for so in so_list},
             ).values_list("company_id", "order_id", "data").iterator()
-            if valid_dispatch_invoice(data)
+            if matches_order(data, by_id[order_id])
         }
 
         qc_slips_by_order = {}
@@ -1943,26 +2092,7 @@ class DispatchTrackingListView(APIView):
                 "blocking_stage": blocking_stage,
             })
 
-        filtered = []
-        for it in items:
-            if company_filter != "ALL":
-                if company_filter == "CMHP" and "cmhp" not in it["company_name"].lower():
-                    continue
-                if company_filter == "TEJ" and "tej" not in it["company_name"].lower():
-                    continue
-            if type_filter != "all" and type_filter not in it["product_type"].lower():
-                continue
-            if search:
-                haystack = f"{it['order_number']} {it['order_id']} {it['product_name']} {it['batch_no']} {' '.join(it['finished_goods_batches'])}".lower()
-                if search not in haystack:
-                    continue
-            if date_from and it["raw_order_date"] and it["raw_order_date"] < date_from:
-                continue
-            if date_to and it["raw_order_date"] and it["raw_order_date"] > date_to:
-                continue
-            filtered.append(it)
-
-        return Response({"count": len(filtered), "results": filtered})
+        return paginator.get_paginated_response(items)
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -1975,6 +2105,7 @@ class OrderDispatchConfirmActionView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @transaction.atomic
     def post(self, request, order_id, company_id=None):
         cid = company_id or request.data.get("company_id") or request.data.get("companyId")
         if cid:
@@ -1999,34 +2130,24 @@ class OrderDispatchConfirmActionView(APIView):
                 return Response({"error": "company_id is required"}, status=400)
 
         str_order_id = str(order_id).strip()
-        pos = ProductionOrderStatus.objects.filter(company=company, order_id=str_order_id).first()
-
-        if pos and pos.is_dispatch_confirmed:
-            return Response({"success": True, "message": f"Order #{str_order_id} dispatch has already been confirmed."}, status=200)
-
-        so = None
-        if str_order_id.isascii() and str_order_id.isdecimal() and len(str_order_id) <= 18:
-            so = SalesOrder.objects.filter(company=company, id=int(str_order_id)).prefetch_related("lines").first()
-        if not so and pos and pos.order_reference:
-            so = SalesOrder.objects.filter(company=company, reference=pos.order_reference).prefetch_related("lines").first()
-
-        if so is None:
-            raise exceptions.NotFound("Sales order not found.")
-        if str_order_id != str(so.pk):
-            raise exceptions.ValidationError({"order_id": "Use the persisted sales order ID to confirm dispatch."})
-        if pos is None:
-            pos = ProductionOrderStatus.objects.filter(company=company, order_reference=so.reference).first()
-            if pos and pos.is_dispatch_confirmed:
-                return Response({"success": True, "message": f"Order #{str_order_id} dispatch has already been confirmed."})
-
+        if not (str_order_id.isascii() and str_order_id.isdecimal() and len(str_order_id) <= 18):
+            raise exceptions.ValidationError({"order_id": "Use the persisted order ID."})
+        so = get_object_or_404(SalesOrder.objects.select_for_update(), company=company, pk=int(str_order_id))
+        if str_order_id != str(so.pk) or so.status != SalesOrder.Status.CONFIRMED:
+            raise exceptions.ValidationError({"order_id": "Only a confirmed sales order can ship."})
+        existing = DispatchRecord.objects.filter(company=company, order_id=str_order_id).first()
+        if existing:
+            return Response({"success": True, "dispatch_record": DispatchRecordSerializer(existing).data,
+                             "message": "Already confirmed."})
+        pos = ProductionOrderStatus.objects.select_for_update().filter(company=company, order_id=str_order_id).first()
+        if so.workflow_stage == "DISPATCHED" or (pos and (pos.is_dispatch_confirmed or pos.physically_dispatched)):
+            raise exceptions.ValidationError({"detail": "Dispatch history requires reconciliation."})
         slips = list(_dispatch_bulk_slips().filter(company=company, order_id=str_order_id))
         bmr = BMRDocument.objects.filter(company=company, order_id=str_order_id).first()
-        has_invoice = any(
-            valid_dispatch_invoice(data)
-            for data in _dispatch_invoices().filter(
-                company=company, order_id=str_order_id,
-            ).values_list("data", flat=True).iterator()
-        )
+        invoices = list(_dispatch_invoices().select_for_update().filter(
+            company=company, order_id=str_order_id, sub_type="",
+        )[:2])
+        has_invoice = len(invoices) == 1 and matches_order(invoices[0].data, so)
         _, allocations = _dispatch_stock([so.pk])
         cases = _dispatch_quality_cases([so.pk]).get(so.pk, [])
         stages, _, blocking = DispatchTrackingListView()._compute_stages(
@@ -2036,15 +2157,56 @@ class OrderDispatchConfirmActionView(APIView):
             pending = [stage["label"] for stage in stages if stage["status"] != "green"]
             return Response({"error": blocking, "pending": pending}, status=400)
 
+        # Order, allocations, stock, quality and BMR evidence stay locked until commit.
+        rows = list(FinishedGoodsAllocation.objects.select_for_update(of=("self", "stock")).filter(
+            sales_order_line__sales_order=so,
+        ).select_related("sales_order_line", "stock").order_by("stock_id", "id"))
+        totals = {}
+        shipment = []
+        for row in rows:
+            stock, line = row.stock, row.sales_order_line
+            if (stock.company_id != so.company_id or stock.product_id != line.product_id
+                    or stock.unit_code_snapshot != line.sales_uom_code_snapshot or stock.is_reversed
+                    or not stock.batch_number or row.quantity <= 0
+                    or stock.allocations.aggregate(total=models.Sum("quantity"))["total"] > stock.quantity):
+                raise exceptions.ValidationError({"detail": "Invalid stock allocation."})
+            case = get_object_or_404(BatchQualityCase.objects.select_for_update(), pk=stock.quality_case_id,
+                                     company=company, batch_plan_id=stock.batch_plan_id,
+                                     batch_number_snapshot=stock.batch_number)
+            try:
+                require_release(case, packaged=True)
+            except DjangoValidationError as error:
+                raise exceptions.ValidationError(error.message_dict) from error
+            documents = list(BMRDocument.objects.select_for_update().filter(
+                company=company, batch_no=stock.batch_number,
+                order_id=str(case.batch_plan.sales_order_line.sales_order_id),
+            )[:2])
+            if (len(documents) != 1 or documents[0].is_draft or not case.fg_posted
+                    or stock.verified_packed_quantity != stock.quantity
+                    or stock.reconciliation_document_ref != f"BMR #{documents[0].pk} ({stock.batch_number})"):
+                raise exceptions.ValidationError({"detail": "Final batch reconciliation is required."})
+            if COADocumentAttachment.objects.filter(company=company, quality_case=case,
+                    coa_number=case.coa_document_reference, expiry_date__lte=timezone.localdate()).exists():
+                raise exceptions.ValidationError({"detail": "Expired finished batch."})
+            totals[line.pk] = totals.get(line.pk, 0) + row.quantity
+            shipment.append(DispatchLine(allocation=row, batch_number=stock.batch_number,
+                                         quantity=row.quantity, document=documents[0],
+                                         coa_reference=case.coa_document_reference, release_version=case.version))
+        if not shipment or totals != {line.pk: line.quantity for line in so.lines.all()}:
+            raise exceptions.ValidationError({"detail": "Every order line must be covered exactly once."})
+
         with transaction.atomic():
             now = timezone.now()
             first_line = so.lines.first() if so and so.lines.exists() else None
             product_name = first_line.product_name_snapshot if first_line and first_line.product_name_snapshot else (first_line.product.name if first_line and first_line.product else "Standard Pharmaceutical")
             product_type = first_line.product_type_snapshot if first_line and first_line.product_type_snapshot else (pos.product_type if hasattr(pos, 'product_type') else "tablet")
-            batch_no = pos.batch_no if pos and pos.batch_no else (getattr(first_line, 'batch_number_snapshot', getattr(first_line, 'batch_no', '')) if first_line else "")
+            batch_no = ", ".join(sorted({item.batch_number for item in shipment}))
+            if len(batch_no) > 100:
+                batch_no = f"Multiple batches ({len(shipment)} shipment lines)"
             order_ref = pos.order_reference if pos and pos.order_reference else (so.reference if so else f"SO-{str_order_id}")
             order_date = so.order_date if so else (pos.created_at.date() if pos and pos.created_at else now.date())
 
+            pos.dispatch_status = ProductionOrderStatus.DispatchStatus.YES
             pos.is_dispatch_confirmed = True
             pos.physically_dispatched = True
             pos.dispatched_at = now
@@ -2068,6 +2230,17 @@ class OrderDispatchConfirmActionView(APIView):
                 notes=request.data.get("notes") or "Dispatch confirmed from Live Tracking",
             )
 
+            for item in shipment:
+                item.dispatch = disp_rec
+            DispatchLine.objects.bulk_create(shipment)
+
+            invoice = invoices[0]
+            frozen = DocumentRevision.objects.create(
+                company=company, kind="invoice", document_id=invoice.pk, version=invoice.version,
+                payload={"order_id": str_order_id, "data": invoice.data, "state": invoice.status,
+                         "dispatch_id": disp_rec.pk, "batch_no": batch_no},
+                actor=request.user, reason="Issued with confirmed shipment",
+            )
             OrderDispatchAuditLog.objects.create(
                 company=company,
                 order_id=str_order_id,
@@ -2076,7 +2249,8 @@ class OrderDispatchConfirmActionView(APIView):
                 actor=request.user,
                 actor_username=request.user.username,
                 reason=request.data.get("notes") or "Dispatch confirmed from Live Tracking",
-                metadata={"product_name": product_name, "batch_no": batch_no},
+                metadata={"product_name": product_name, "batch_no": batch_no, "dispatch_id": disp_rec.pk,
+                          "invoice_snapshot_id": frozen.pk, "invoice_version": invoice.version},
             )
 
         return Response({

@@ -1,0 +1,122 @@
+CMHP isolated QA • 14 December 2026
+Selected console output. Identifiers in browser traces are disposable fixture IDs.
+Django FINAL columns are tests, failures, errors and skips.
+Races show outcome counts, mean latency in ms, P50/P95/P99 and throughput.
+Search lines show workers, outcome counts, mean latency, percentiles and throughput.
+
+=== Browser with React dispatch component ===
+GET /api/v1/auth/csrf/ 200
+GET /favicon.ico 404
+POST /api/v1/auth/login/ 200
+POST /api/v1/stores/1/material-issues/1/post/ 200
+POST /api/v1/stores/1/material-issues/1/post/ 409
+POST /api/v1/stores/1/material-issues/1/post/ 200
+POST /api/v1/auth/login/ 200
+GET /api/v1/companies/2/batch-quality/ 404
+POST /api/v1/companies/1/batch-quality/ 201
+POST /api/v1/companies/1/batch-quality/2/qa-release/ 400
+POST /api/v1/companies/1/batch-quality/2/qc-decisions/ 200
+POST /api/v1/companies/1/batch-quality/2/qa-release/ 400
+POST /api/v1/auth/login/ 200
+POST /api/v1/companies/1/batch-quality/2/qa-release/ 200
+POST /api/v1/auth/login/ 200
+POST /api/v1/companies/3/bmr-documents/ 200
+POST /api/v1/companies/3/bmr-documents/ 200
+POST /api/v1/companies/3/bmr-documents/ 409
+GET /api/v1/companies/3/revisions/bmr/2/ 200
+GET /api/v1/companies/3/dispatch/tracking/ 200
+GET /api/dispatch/tracking/ 200
+GET /api/v1/me/page-access/ 200
+POST /api/v1/companies/3/orders/2/dispatch-confirm/ 200
+GET /api/dispatch/records/ 200
+GET /api/dispatch/tracking/ 200
+POST /api/v1/companies/3/orders/2/dispatch-confirm/ 200
+GET /api/v1/companies/3/dispatch/tracking/ 200
+Chrome 0 b'PASS 200,200,409,200,200,404,201,400,200,400,200,200,200,200,200,409,200,200,200,200'
+
+=== Final frontend run, summary and digests ===
+Input SHA256 592130e219ed26dc876efd61c39074f42d982c52bf33fb65a2f5ac7954014d62
+ Test Files  64 passed (64)
+      Tests  329 passed (329)
+   Duration  124.44s (transform 13.92s, setup 0ms, collect 47.61s, tests 33.67s, environment 123.03s, prepare 18.72s)
+Vitest 0 Vite 0
+Build SHA256 c1d730185888ea521fd3928f794791f7fa7c729323d26d900b05c7d68047bb65
+
+=== Search and standard detail ===
+catalog_material Seq Scan 6.053
+products_product Seq Scan 1.59
+ProductListCreateView 200
+queries 4
+10 Counter({200: 10}) 68.4 [68.8, 82.0, 82.0] 31.53
+25 Counter({200: 25}) 181.9 [178.8, 244.3, 256.9] 28.78
+50 Counter({200: 50}) 381.4 [378.1, 509.9, 522.4] 27.84
+100 Counter({200: 100}) 1008.9 [1013.7, 1397.2, 1557.9] 25.2
+MaterialListCreateView 200
+queries 2
+10 Counter({200: 10}) 85.0 [82.4, 101.6, 101.6] 23.06
+25 Counter({200: 25}) 173.8 [171.2, 226.4, 234.8] 25.75
+50 Counter({200: 50}) 437.6 [436.7, 578.4, 604.1] 24.27
+100 Counter({200: 100}) 597.8 [612.6, 1009.7, 1264.7] 14.73
+MaterialDetailView 200
+queries 1
+10 Counter({200: 10}) 28.7 [27.8, 34.8, 34.8] 13.51
+25 Counter({200: 25}) 105.6 [97.6, 206.0, 208.5] 15.96
+50 Counter({200: 50}) 154.5 [139.0, 404.3, 468.6] 18.12
+100 Counter({200: 100}) 299.2 [253.3, 657.8, 694.7] 17.59
+
+=== Offline production settings ===
+PASS offline HTTPS redirect, headers, cookies, origin defaults and 8 unsafe overrides
+
+=== Focused release suite ===
+System check identified no issues (0 silenced).
+discovered 185
+progress 100 0 0
+FINAL 185 0 0 0
+
+=== Final shipping snapshot retest and synthetic recovery ===
+System check identified no issues (0 silenced).
+discovered 50
+FINAL 50 0 0 0
+restore 723996 (170,)
+System check identified no issues (0 silenced).
+coa APPROVED BMR 1
+dispatch Counter({200: 10}) [206.4, [199.8, 266.4, 266.4], 16.94]
+immutable invoice 1 106
+dispatch count 1 1 ['B12']
+shipment [Decimal('10.000')]
+issues Counter({MaterialIssue.Status.POSTED: 1, 'ValidationError': 1}) [137.1, [107.2, 166.9, 166.9], 7.5]
+lot splits [Decimal('40.000')]
+
+=== Full backend run started before invoice snapshot addition ===
+System check identified no issues (0 silenced).
+discovered 2347
+progress 100 0 0
+progress 200 0 0
+progress 300 0 0
+progress 400 0 0
+progress 500 0 0
+progress 600 0 0
+
+[Task 14B perf] 100 formulas x 5 lines (500 rows) - preview: 20 total queries, 0.091s; commit: 32 total queries, 0.149s (actual totals, not the 4-query lookup-only claim; measured in this test run's own environment, not a general performance claim).
+progress 700 0 0
+progress 800 0 0
+
+[Task 14C perf] 2000-row preview: 10 queries, 0.251s; commit: 18 queries, 0.539s (measured in this test run's own environment, not a general claim).
+progress 900 0 0
+progress 1000 0 0
+progress 1100 0 0
+
+[Task 14A perf] 2000-row preview: 14 queries, 0.236s; commit: 21 queries, 0.247s (measured in this test run's own environment, not a general claim).
+progress 1200 0 0
+progress 1300 0 0
+progress 1400 0 0
+progress 1500 0 0
+progress 1600 0 0
+progress 1700 0 0
+progress 1800 0 0
+progress 1900 0 0
+progress 2000 0 0
+progress 2100 0 0
+progress 2200 0 0
+progress 2300 0 0
+FINAL 2347 0 0 0

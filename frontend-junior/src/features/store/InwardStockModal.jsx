@@ -29,12 +29,27 @@ function toLocalDateTimeInput(value) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+function LotDates({ line, disabled, onChange }) {
+  return (
+    <div className="inv-modal-form-row">
+      {['expiry_date', 'retest_date'].map(key => (
+        <label key={key} className="company-field">
+          {key === 'expiry_date' ? 'Expiry date' : 'Retest date'}
+          <input className="company-input" type="date" value={line?.[key] || ''}
+            disabled={disabled} onChange={event => onChange(key, event.target.value)} />
+        </label>
+      ))}
+    </div>
+  )
+}
+
 function receiptLineStates(lines = []) {
   return Object.fromEntries(lines.filter((line) => line.source_po_line_id).map((line) => [
     line.source_po_line_id,
     {
       selected: true,
       received_quantity: String(line.received_quantity || ''),
+      expiry_date: line.expiry_date, retest_date: line.retest_date,
       lot_reference: line.lot_reference || '',
       ar_no: line.ar_no || '',
       container_type_id: line.container_type_id ? String(line.container_type_id) : '',
@@ -61,6 +76,7 @@ export default function InwardStockModal({
   const [deliveryNoteReference, setDeliveryNoteReference] = useState('')
   const [notes, setNotes] = useState('')
   const [receivedQuantity, setReceivedQuantity] = useState('')
+  const [directDates, setDirectDates] = useState({})
   const [lotReference, setLotReference] = useState('')
   const [directArNo, setDirectArNo] = useState('')
   const [containerTypeId, setContainerTypeId] = useState('')
@@ -92,6 +108,7 @@ export default function InwardStockModal({
     if (!line) return
 
     setReceivedQuantity(String(line.received_quantity || ''))
+    setDirectDates({ expiry_date: line.expiry_date, retest_date: line.retest_date })
     setLotReference(line.lot_reference || '')
     setContainerTypeId(line.container_type_id ? String(line.container_type_id) : '')
     setContainerQuantity(line.container_quantity ? String(line.container_quantity) : '')
@@ -350,6 +367,7 @@ export default function InwardStockModal({
             result.push({
               source_po_line_id: line.source_po_line_id,
               received_quantity: String(lState.received_quantity),
+              expiry_date: lState?.expiry_date || null, retest_date: lState?.retest_date || null,
               lot_reference: (lState.lot_reference || lotReference || '').trim(),
               ar_no: (lState.ar_no || '').trim(),
               container_type_id: containerTypeId ? Number(containerTypeId) : null,
@@ -369,6 +387,7 @@ export default function InwardStockModal({
         {
           source_po_line_id: line.source_po_line_id,
           received_quantity: String(qty),
+          expiry_date: lState?.expiry_date || null, retest_date: lState?.retest_date || null,
           lot_reference: ((lState?.lot_reference) || lotReference || '').trim(),
           ar_no: (lState?.ar_no || '').trim(),
           container_type_id: containerTypeId ? Number(containerTypeId) : null,
@@ -382,6 +401,7 @@ export default function InwardStockModal({
       {
         material_id: materialId || draft?.lines?.[0]?.material_id,
         received_quantity: receivedQuantity,
+        expiry_date: directDates?.expiry_date || null, retest_date: directDates?.retest_date || null,
         lot_reference: lotReference.trim(),
         ar_no: directArNo.trim(),
         container_type_id: containerTypeId ? Number(containerTypeId) : null,
@@ -767,6 +787,8 @@ export default function InwardStockModal({
                 onChange={(e) => { setLotReference(e.target.value); markDirty() }}
                 disabled={draft?.status === 'POSTED'}
               />
+              <LotDates line={directDates} disabled={draft?.status === 'POSTED'}
+                onChange={(key, value) => { setDirectDates(prev => ({ ...prev, [key]: value })); markDirty() }} />
             </div>
             <div className="company-field">
               <label className="inv-modal-field-label" htmlFor="direct-ar-number">A.R. number (optional)</label>
@@ -1192,6 +1214,8 @@ export default function InwardStockModal({
                                         disabled={!isSelected || isFullyReceived || draft?.status === 'POSTED'}
                                         onChange={(e) => handleUpdateLine(lineId, 'lot_reference', e.target.value)}
                                       />
+                                      <LotDates line={lineState} disabled={!isSelected || isFullyReceived || draft?.status === 'POSTED'}
+                                        onChange={(key, value) => handleUpdateLine(lineId, key, value)} />
                                     </td>
                                     <td style={{ padding: '8px 10px' }}>
                                       <input
@@ -1409,6 +1433,8 @@ export default function InwardStockModal({
                             disabled={draft?.status === 'POSTED'}
                             style={{ width: '100%', height: 38 }}
                           />
+                          <LotDates line={poLines[activeLine?.source_po_line_id]} disabled={!activeLine || draft?.status === 'POSTED'}
+                            onChange={(key, value) => handleUpdateLine(activeLine.source_po_line_id, key, value)} />
                         </div>
 
                         <div>

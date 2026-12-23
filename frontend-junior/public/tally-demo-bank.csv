@@ -1,0 +1,5 @@
+Date,Description,Reference,Debit,Credit
+01/04/2026,NEFT QA Buyer,TEST-BANK-01,,1180.00
+01/04/2026,NEFT QA Supplier,TEST-BANK-02,1180.00,
+02/04/2026,Cash withdrawal,TEST-BANK-03,500.00,
+02/04/2026,Bank charges,TEST-BANK-04,25.00,

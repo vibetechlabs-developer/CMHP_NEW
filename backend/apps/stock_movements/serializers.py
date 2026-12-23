@@ -326,6 +326,13 @@ class MaterialIssueMovementSerializer(serializers.ModelSerializer):
     separate).
     """
 
+    lot_splits = serializers.SerializerMethodField()
+
+    def get_lot_splits(self, obj):
+        return [{"internal_lot_id": split.receipt_id, "receipt_id": split.receipt.source_goods_receipt_id,
+                 "supplier_lot": split.receipt.lot_reference, "quantity": str(split.quantity)}
+                for split in obj.lot_splits.all()]
+
     source_material_issue_id = serializers.IntegerField(source="source_material_issue.id", read_only=True)
     source_material_issue_reference = serializers.CharField(source="source_material_issue.reference", read_only=True)
     store_id = serializers.IntegerField(read_only=True)
@@ -338,6 +345,7 @@ class MaterialIssueMovementSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaterialIssueMovement
         fields = [
+            "lot_splits",
             "id",
             "source_material_issue_id",
             "source_material_issue_reference",

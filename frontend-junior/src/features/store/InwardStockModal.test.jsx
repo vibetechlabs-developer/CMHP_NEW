@@ -68,7 +68,7 @@ describe('draft create/edit/post', () => {
     const [storeId, payload] = createGoodsReceipt.mock.calls[0]
     expect(storeId).toBe(3)
     expect(payload.source_purchase_order_id).toBe(7)
-    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '25', lot_reference: '', ar_no: 'AR/LOT-A', container_type_id: null, container_quantity: null }])
+    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '25', lot_reference: '', expiry_date: null, retest_date: null, ar_no: 'AR/LOT-A', container_type_id: null, container_quantity: null }])
     expect(onCreated).toHaveBeenCalledWith({ id: 1, reference: 'GR-0001', status: 'DRAFT', version: 1 })
     expect(screen.getByText(/Draft GR-0001 saved/)).toBeTruthy()
   })
@@ -115,7 +115,7 @@ describe('draft create/edit/post', () => {
     expect(storeId).toBe(3)
     expect(receiptId).toBe(1)
     expect(payload.expected_version).toBe(1)
-    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '30', lot_reference: '', ar_no: '', container_type_id: null, container_quantity: null }])
+    expect(payload.lines).toEqual([{ source_po_line_id: 11, received_quantity: '30', lot_reference: '', expiry_date: null, retest_date: null, ar_no: '', container_type_id: null, container_quantity: null }])
   })
 
   it('does not show Post Receipt until a draft exists, and disables it for a caller without receiving.post', async () => {

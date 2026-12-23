@@ -315,7 +315,7 @@ class CompanyDetailTests(CompanyManagementTestCase):
 
     def test_patch_noop_creates_no_audit_entry(self):
         company = make_company("ACME", legal_name="Acme Ltd")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             company_url(company.id),
@@ -324,12 +324,12 @@ class CompanyDetailTests(CompanyManagementTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="company", target_id=company.id).count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company", target_id=company.id).count(), 0
         )
 
     def test_patch_whitespace_only_change_creates_no_audit_entry(self):
         company = make_company("ACME", legal_name="Acme Ltd")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             company_url(company.id),
@@ -338,19 +338,19 @@ class CompanyDetailTests(CompanyManagementTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="company", target_id=company.id).count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company", target_id=company.id).count(), 0
         )
 
     def test_patch_creates_audit_entry_with_before_after(self):
         company = make_company("ACME", legal_name="Acme Ltd")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(
             self.client_,
             company_url(company.id),
             {"legal_name": "New Name Ltd"},
             self.superuser_token,
         )
-        entry = AuditLog.objects.filter(target_type="company", target_id=company.id).get()
+        entry = AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company", target_id=company.id).get()
         self.assertEqual(entry.action, "company.updated")
         self.assertEqual(entry.before["legal_name"], "Acme Ltd")
         self.assertEqual(entry.after["legal_name"], "New Name Ltd")
@@ -387,20 +387,20 @@ class CompanyActivateDeactivateTests(CompanyManagementTestCase):
     def test_deactivate_is_idempotent_no_duplicate_audit(self):
         company = make_company("ACME")
         post_json(self.client_, deactivate_url(company.id), {}, self.superuser_token)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(self.client_, deactivate_url(company.id), {}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="company", target_id=company.id).count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company", target_id=company.id).count(), 0
         )
 
     def test_activate_is_idempotent_no_duplicate_audit(self):
         company = make_company("ACME")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(self.client_, activate_url(company.id), {}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="company", target_id=company.id).count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company", target_id=company.id).count(), 0
         )
 
     def test_deactivate_does_not_cascade_to_membership_or_role(self):

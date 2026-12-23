@@ -179,8 +179,8 @@ export const productionService = {
               orderId,
               batchNo,
               bmrType: type,
-              data: dbRecord,
-              isDraft: false,
+              data: dbRecord.data ?? dbRecord,
+              isDraft: dbRecord.isDraft ?? true,
             })
           )
         } catch {
@@ -219,15 +219,8 @@ export const productionService = {
   },
 
   saveBmr: async (payload) => {
-    // 1. Dispatch to Redux store for instant UI response
-    try {
-      store.dispatch(saveBmrRecord(payload))
-    } catch (err) {
-      console.warn('Redux saveBmrRecord notice:', err)
-    }
-
-    // 2. Persist to real Database (PostgreSQL + IndexedDB + LocalStorage)
     const result = await bmrDbService.saveBmr(payload)
+    store.dispatch(saveBmrRecord(payload))
     return result
   },
 

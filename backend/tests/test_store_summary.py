@@ -121,7 +121,7 @@ class StoreSummaryLowStockTests(ProductionCustodyTestCase):
             actor=self.superuser,
             role=existing_role,
             permission_codes=[
-                *ISSUE_ALL_PERMS, *RECEIVING_ALL_PERMS, "stock.view",
+                *ISSUE_ALL_PERMS, *RECEIVING_ALL_PERMS, "stock.view", "incoming_qc.decide",
                 "shared_store.view", "materials.manage_reorder_level",
             ],
         )
