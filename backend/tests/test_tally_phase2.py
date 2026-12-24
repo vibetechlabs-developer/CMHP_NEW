@@ -130,11 +130,6 @@ class GST(SimpleTestCase):
                 t.preflight(self.bill)
             rows[-1].find("GUID").text = "sgst"
 
-    @override_settings(DEBUG=False, TALLY_PURCHASE_USERS={"QA": [1]})
-    def test_purchase_even_allowlisted(self):
-        with self.assertRaisesRegex(t.Blocked, "authorization policy"):
-            accounting({"kind": "Purchase"}, CONFIG, SimpleNamespace(code="QA"), SimpleNamespace(pk=1))
-
     @patch.object(t, "HTTPConnection")
     def test_categories(self, conn):
         response = conn.return_value.getresponse.return_value

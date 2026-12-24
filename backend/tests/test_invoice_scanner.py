@@ -55,11 +55,26 @@ class ScannerFlow(TestCase):
         self.assertEqual(self.call("save", **draft, bill=self.data).data["version"], 2)
         self.assertEqual(self.call("save", **draft, bill=self.data).status_code, 409)
 
-    def test_unapproved_sale_blocked(self):
+    @patch.object(tally, "preflight")
+    def test_live_scanned_sale_needs_no_dispatch_record(self, preflight):
         self.data.update(kind="Sales")
         doc = self.draft()
         with self.settings(DEBUG=False):
-            self.assertEqual(self.call("preview", **doc).status_code, 409)
+            response = self.call("preview", **doc)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["bill"]["kind"], "Sales")
+        self.assertEqual(response.data["bill"]["party"], "ABC Pharma")
+        preflight.assert_called_once()
+
+    @patch.object(tally, "preflight")
+    def test_live_scanned_purchase_uses_mapped_operator_and_needs_no_po_or_grn(self, preflight):
+        doc = self.draft()
+        with self.settings(DEBUG=False):
+            response = self.call("preview", **doc)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["bill"]["kind"], "Purchase")
+        self.assertEqual(response.data["bill"]["party"], "ABC Pharma")
+        preflight.assert_called_once()
 
     def test_tax(self):
         row = dict(self.data["items"][0], gst="18", disc="10")

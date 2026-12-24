@@ -17,9 +17,8 @@ from rest_framework.response import Response
 from apps.audit.models import AuditLog
 from apps.audit.services import record
 from . import invoice_ocr, tally_sales as tally
-from .models import ScannedBill, DocumentRevision
+from .models import ScannedBill
 from .tally_views import TallySalesView, fiscal_year, TARGET, SAMPLE_TARGET
-from .tally_policy import issued as issued_sale
 from . import tally_sync as sync
 
 SALT = "cmhp.scan.review.v1"
@@ -133,21 +132,12 @@ def accounting(data, config, company, user):
         reasons = pilot_reasons(data, config)
         if reasons:
             raise tally.Blocked("Draft only. " + ". ".join(reasons))
-    if not test:
-        if buy:
-            if user.pk not in getattr(settings, "TALLY_PURCHASE_USERS", {}).get(company.code, []):
-                raise tally.Blocked("Purchase scan posting requires explicit purchase access.")
-            raise tally.Blocked("Purchase export disabled pending approved invoice authorization policy.")
-        else:
-            ids = list(DocumentRevision.objects.filter(company=company, kind="invoice",
-                payload__dispatch_id__isnull=False, payload__data__invoice_no=data["number"]
-            ).values_list("document_id", flat=True)[:2])
-            if len(ids) != 1:
-                raise tally.Blocked("Sales requires a matching issued dispatch invoice.")
-            rev, issued = issued_sale(company, ids[0], config)
-            party = issued["party"]
-            if (party, issued["date"], issued["total"]) != (data["party"], data["date"], data["total"]):
-                raise tally.Blocked("Scan differs from issued invoice.")
+    # A scanned bill is a separate, owner-reviewed accounting workflow. It
+    # does not require an ERP dispatch/PO/GRN record: the operator reviews
+    # the source bill and confirms it in the signed preview step below.
+    # Access is still limited by ScanView.transfer's mapped Tally operator
+    # check, and the live ledgers, totals, duplicate claims and Tally
+    # read-back protections remain in force.
     sign = -1 if buy else 1
     tax = Decimal(data["tax_part"])
     prefix = "input_" if buy else ""
@@ -165,10 +155,6 @@ def accounting(data, config, company, user):
         entries.append({"role": role, "ledger": config[role], "amount": str(sign * amount)})
     if len({x["ledger"].casefold() for x in entries}) != len(entries):
         raise tally.Blocked("Ledger names must be distinct.")
-    if not buy and not test:
-        if {e["role"]: e["amount"] for e in issued["entries"]} != {e["role"]: e["amount"] for e in entries}:
-            raise tally.Blocked("Tax or sales allocation differs from the dispatch invoice.")
-        return issued
     lines = ", ".join(f"{x['name']} ({x['qty']} x {x['rate']})" for x in data["items"])
     return dict(company=config["company"], kind=data["kind"], party=data["party"], date=data["date"],
                 total=data["total"], reference=data["number"], entries=entries, narration=lines[:500])
