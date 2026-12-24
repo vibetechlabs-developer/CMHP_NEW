@@ -241,7 +241,7 @@ function Scanner({ companyId, close }) {
       setNotice('Check the bill and tick verification to confirm the test entry.')
     })
   }
-  return <Modal className="bill-scan" maxWidth="1140px" title={info.education ? 'Invoice review · Tally Educational pilot' : 'Invoice scanner'} onClose={exit}
+  return <Modal className="bill-scan" maxWidth="1480px" title={info.education ? 'Invoice review · Tally Educational pilot' : 'Invoice scanner'} onClose={exit}
     subheader={info.code ? info.code + ' → ' + (info.company || 'Tally not mapped') : 'Loading company…'}
     footer={<div className="scan-footer">
       <div role="status">{busy ? busy + '…' : outsideSample && (!notice || notice.startsWith('Compare the original') || notice.startsWith('Draft saved'))
@@ -331,15 +331,18 @@ function Scanner({ companyId, close }) {
               {masters[bill.kind].map(name => <option key={name}>{name}</option>)}
             </select>
           </label></div>}
-          <p className="scan-lines-hint">Item details are shown in separate columns. Scroll horizontally to review every field →</p>
-          <div className="scan-lines"><table><thead><tr>{Object.values(columns).map(c => <th key={c}>{c}</th>)}<th>Tax ₹</th><th>Line total ₹</th><th/></tr></thead>
-            <tbody>{bill.items.map((item, i) => <tr key={i}>{Object.entries(columns).map(([k, title]) => <td key={k}>
+          <div className="scan-item-list">{bill.items.map((item, i) => <section className="scan-item-card" key={i}>
+            <div className="scan-item-heading"><strong>Invoice line {i + 1}</strong>
+              <button type="button" aria-label={'Remove line '+(i+1)} disabled={bill.items.length === 1}
+                onClick={() => change({ items: bill.items.filter((_, j) => i !== j) })}>Remove line</button>
+            </div>
+            <div className="scan-item-fields">{Object.entries(columns).map(([k, title]) => <label key={k} className={k === 'name' ? 'scan-item-description' : ''}>{title}
               <input aria-label={title+' '+(i+1)} inputMode={['qty', 'rate', 'gst'].includes(k) ? 'decimal' : 'text'} value={item[k] || ''}
                 onChange={e => change({ items: bill.items.map((r,j) => i === j ? { ...r, [k]: e.target.value } : r) })}/>
-            </td>)}<td>{rupees(Number(lineAmounts(item).tax) / 100)}</td><td>{rupees(Number(lineAmounts(item).total) / 100)}</td>
-              <td><button type="button" aria-label={'Remove line '+(i+1)} disabled={bill.items.length === 1}
-              onClick={() => change({ items: bill.items.filter((_, j) => i !== j) })}>×</button></td></tr>)}</tbody>
-          </table></div>
+            </label>)}</div>
+            <div className="scan-item-computed"><span>Tax amount <b>{rupees(Number(lineAmounts(item).tax) / 100)}</b></span>
+              <span>Line total <b>{rupees(Number(lineAmounts(item).total) / 100)}</b></span></div>
+          </section>)}</div>
           <button className="scan-link" type="button" onClick={() => change({ items: [...bill.items, emptyItem()] })}>＋ Add item</button>
           <div className="scan-fields">{field('round_off','Round off ₹')}{field('total','Printed total ₹')}</div>
           <div className="scan-totals">Taxable {rupees(totals.base)} · GST {rupees(totals.tax)}<b>Total {rupees(totals.total)}</b></div>
