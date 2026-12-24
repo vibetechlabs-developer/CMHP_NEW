@@ -3,12 +3,14 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from apps.bmr import live_tally as live, tally_sales as tally
-from apps.bmr.live_tally_views import LiveTallyView
+from apps.bmr.live_tally_views import LiveTallyView, tally_company_name
+
+PRODUCTION_COMPANY = "CMHP PRIVATE LIMITED"
 
 
 def exported(rows=""):
@@ -18,41 +20,65 @@ def exported(rows=""):
 class LiveTallyTests(SimpleTestCase):
     def test_export_only_and_scoped_date(self):
         with patch.object(tally, "send", return_value=exported()) as send:
-            live.export("Voucher", live.PRODUCTION_COMPANY, date(2026, 4, 1), 42, entries=True)
+            live.export("Voucher", PRODUCTION_COMPANY, date(2026, 4, 1), 42, entries=True)
         root = ET.fromstring(ET.tostring(send.call_args.args[0]))
         self.assertEqual(root.findtext(".//TALLYREQUEST"), "Export")
-        self.assertEqual(root.findtext(".//SVCURRENTCOMPANY"), live.PRODUCTION_COMPANY)
+        self.assertEqual(root.findtext(".//SVCURRENTCOMPANY"), PRODUCTION_COMPANY)
         self.assertEqual(root.findtext(".//SVFROMDATE"), "20260401")
         self.assertEqual(root.findtext(".//SVTODATE"), "20260401")
         self.assertIn("$MasterID = 42", root.findtext(".//SYSTEM"))
         self.assertNotIn("Import", ET.tostring(root, encoding="unicode"))
         with self.assertRaises(ValueError):
-            live.export("Voucher", live.PRODUCTION_COMPANY)
+            live.export("Voucher", PRODUCTION_COMPANY)
         with self.assertRaises(ValueError):
-            live.export("Ledger", live.PRODUCTION_COMPANY, master_id=1)
+            live.export("Ledger", PRODUCTION_COMPANY, master_id=1)
 
-    def test_other_companies_are_rejected_before_export(self):
+    @override_settings(TALLY_COMPANY_NAMES={"CMHP": PRODUCTION_COMPANY})
+    def test_company_name_mapping_and_fallback(self):
+        self.assertEqual(tally_company_name(SimpleNamespace(code="CMHP", legal_name="CMHP")), PRODUCTION_COMPANY)
+        self.assertEqual(tally_company_name(SimpleNamespace(code="OTHER", legal_name="Other Legal")), "Other Legal")
+        with self.assertRaises(tally.Blocked):
+            tally_company_name(SimpleNamespace(code="OTHER", legal_name=""))
+
+    @override_settings(TALLY_COMPANY_NAMES={"CMHP": PRODUCTION_COMPANY})
+    @patch("apps.bmr.live_tally_views._get_company_for_page_access")
+    @patch.object(tally, "send")
+    def test_view_uses_mapping_and_rejects_mismatched_tally(self, send, access):
+        access.return_value = SimpleNamespace(code="CMHP", legal_name="CMHP")
+        send.return_value = exported("<COMPANY NAME='Other'/>")
+        request = APIRequestFactory().get("/")
+        force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))
+        response = LiveTallyView.as_view()(request, company_id=2, resource="ledgers")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.data["category"], "COMPANY_NOT_FOUND")
+        self.assertIn(PRODUCTION_COMPANY, response.data["detail"])
+        send.assert_called_once()
+
+    @override_settings(TALLY_COMPANY_NAMES={"CMHP": ""})
+    def test_invalid_mapping_does_not_silently_fall_back(self):
+        with self.assertRaises(tally.Blocked):
+            tally_company_name(SimpleNamespace(code="CMHP", legal_name="CMHP"))
+
+    def test_unscoped_reports_are_rejected(self):
         with patch.object(tally, "send") as send:
-            with self.assertRaises(ValueError):
-                live.export("Ledger", "Other")
             with self.assertRaises(ValueError):
                 live.export("Ledger")
             with self.assertRaises(tally.Blocked):
-                live.verify_company("Other")
+                live.verify_company("")
             send.assert_not_called()
 
     def test_open_company_must_match_before_scoped_export(self):
         with patch.object(tally, "send", return_value=exported("<COMPANY NAME='Other'/>")) as send:
             with self.assertRaises(tally.Blocked):
-                live.verify_company(live.PRODUCTION_COMPANY)
+                live.verify_company(PRODUCTION_COMPANY)
             self.assertEqual(send.call_count, 1)
             self.assertEqual(send.call_args.args[0].findtext(".//NATIVEMETHOD"), "Name")
 
     def test_verified_company_is_scoped(self):
         with patch.object(tally, "send", return_value=exported('<COMPANY NAME="CMHP PRIVATE LIMITED"/>')) as send:
-            self.assertEqual(live.verify_company(live.PRODUCTION_COMPANY)["Name"], live.PRODUCTION_COMPANY)
+            self.assertEqual(live.verify_company(PRODUCTION_COMPANY)["Name"], PRODUCTION_COMPANY)
             self.assertIsNone(send.call_args_list[0].args[0].find(".//SVCURRENTCOMPANY"))
-            self.assertEqual(send.call_args_list[1].args[0].findtext(".//SVCURRENTCOMPANY"), live.PRODUCTION_COMPANY)
+            self.assertEqual(send.call_args_list[1].args[0].findtext(".//SVCURRENTCOMPANY"), PRODUCTION_COMPANY)
 
     def test_ledger_balance_methods_and_company_identity(self):
         with patch.object(tally, "send", return_value=exported("<COMPANY NAME='Other'/>")):
@@ -69,11 +95,11 @@ class LiveTallyTests(SimpleTestCase):
                        "<ALLLEDGERENTRIES.LIST><LEDGERNAME>Party</LEDGERNAME><AMOUNT>-100</AMOUNT>"
                        "</ALLLEDGERENTRIES.LIST></VOUCHER><VOUCHER><DATE>20260402</DATE><MASTERID>43</MASTERID></VOUCHER>")
         with patch.object(tally, "send", return_value=xml):
-            self.assertEqual(len(live.voucher_day(live.PRODUCTION_COMPANY, date(2026, 4, 1))), 1)
-            self.assertEqual(live.voucher_detail(live.PRODUCTION_COMPANY, date(2026, 4, 1), 42)["entries"],
+            self.assertEqual(len(live.voucher_day(PRODUCTION_COMPANY, date(2026, 4, 1))), 1)
+            self.assertEqual(live.voucher_detail(PRODUCTION_COMPANY, date(2026, 4, 1), 42)["entries"],
                              [{"ledger": "Party", "amount": "-100", "deemed_positive": ""}])
             with self.assertRaises(tally.Blocked):
-                live.voucher_detail(live.PRODUCTION_COMPANY, date(2026, 4, 1), 43)
+                live.voucher_detail(PRODUCTION_COMPANY, date(2026, 4, 1), 43)
 
     def test_permissions_and_methods(self):
         factory = APIRequestFactory()
@@ -111,7 +137,7 @@ class LiveTallyTests(SimpleTestCase):
     @patch("apps.bmr.live_tally_views._get_company_for_page_access")
     @patch.object(live, "verify_company")
     def test_timeout_and_invalid_date(self, verify, access):
-        access.return_value = SimpleNamespace(legal_name="Company")
+        access.return_value = SimpleNamespace(code="OTHER", legal_name="Company")
         verify.side_effect = tally.Blocked("Tally timed out.", "CONNECTION_TIMEOUT")
         request = APIRequestFactory().get("/")
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))

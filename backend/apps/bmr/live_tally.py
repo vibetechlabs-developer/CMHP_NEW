@@ -6,9 +6,6 @@ from django.conf import settings
 
 from . import tally_sales as tally
 
-PRODUCTION_COMPANY = "CMHP PRIVATE LIMITED"
-
-
 FIELDS = {
     "Company": "Name,MailingName,StateName,CountryName,GSTIN,GUID",
     "Group": "Name,Parent,PrimaryGroup,GUID",
@@ -19,8 +16,8 @@ FIELDS = {
 
 def export(kind, company=None, day=None, master_id=None, entries=False, period=None):
     """Build only Export/Collection envelopes. No caller-supplied TDL is accepted."""
-    if company != PRODUCTION_COMPANY and not (kind == "Company" and company is None):
-        raise ValueError("Only the production Tally company is permitted.")
+    if not (isinstance(company, str) and company.strip()) and not (kind == "Company" and company is None):
+        raise ValueError("A Tally company name is required.")
     if getattr(settings, "TALLY_PORT", 9000) != 9000:
         raise tally.Blocked("Live Tally requires the local production endpoint on port 9000.", "CONNECTION_CONFIGURATION")
     if kind not in FIELDS or (day is not None and (kind != "Voucher" or type(day) is not date)):
@@ -70,14 +67,14 @@ def value(row, key):
 
 
 def verify_company(expected):
-    if expected != PRODUCTION_COMPANY:
-        raise tally.Blocked("This page is restricted to the CMHP PRIVATE LIMITED ERP company.", "COMPANY_MISMATCH")
+    if not isinstance(expected, str) or not expected.strip():
+        raise tally.Blocked("The ERP company has no Tally company name configured.", "COMPANY_MISMATCH")
     rows = export("Company")
     if len(rows) != 1 or value(rows[0], "Name") != expected:
-        raise tally.Blocked("Open only CMHP PRIVATE LIMITED in Tally ERP 9, then refresh.", "COMPANY_NOT_FOUND")
-    rows = export("Company", PRODUCTION_COMPANY)
-    if len(rows) != 1 or value(rows[0], "Name") != PRODUCTION_COMPANY:
-        raise tally.Blocked("Tally did not confirm CMHP PRIVATE LIMITED.", "COMPANY_NOT_FOUND")
+        raise tally.Blocked(f"Open only {expected} in Tally ERP 9, then refresh.", "COMPANY_NOT_FOUND")
+    rows = export("Company", expected)
+    if len(rows) != 1 or value(rows[0], "Name") != expected:
+        raise tally.Blocked(f"Tally did not confirm {expected}.", "COMPANY_NOT_FOUND")
     return {key: value(rows[0], key) for key in ("Name", "MailingName", "StateName", "CountryName", "GSTIN")}
 
 

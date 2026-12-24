@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.conf import settings
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -38,6 +39,16 @@ def page(rows, params):
             "next_offset": offset + limit if offset + limit < len(rows) else None}
 
 
+def tally_company_name(company):
+    mapping = settings.TALLY_COMPANY_NAMES
+    if not isinstance(mapping, dict):
+        raise tally.Blocked("Tally company mapping is invalid.", "CONNECTION_CONFIGURATION")
+    name = mapping.get(company.code, company.legal_name)
+    if not isinstance(name, str) or not name.strip():
+        raise tally.Blocked("Tally company name is invalid.", "CONNECTION_CONFIGURATION")
+    return name.strip()
+
+
 @method_decorator(never_cache, name="dispatch")
 class LiveTallyView(APIView):
     permission_classes = [IsAuthenticated]
@@ -48,9 +59,9 @@ class LiveTallyView(APIView):
             raise PermissionDenied("Live Tally page access must be explicitly configured.")
         company = _get_company_for_page_access(
             request, company_id, ("live_tally",))
-        expected = company.legal_name.strip()
         params = request.query_params
         try:
+            expected = tally_company_name(company)
             info = live.verify_company(expected)
             if resource == "company":
                 return Response({"company": info, "read_only": True})
@@ -87,7 +98,7 @@ class LiveTallyView(APIView):
             status = 404 if exc.category == "VOUCHER_NOT_FOUND" else 503
             message = str(exc)
             if exc.category in ("CONNECTION_FAILED", "CONNECTION_TIMEOUT"):
-                message = ("Cannot reach production Tally ERP 9. Open CMHP PRIVATE LIMITED "
+                message = (f"Cannot reach production Tally ERP 9. Open {expected} "
                            "on the Django server and check the local Tally connection."
                            if exc.category == "CONNECTION_FAILED" else
                            "Production Tally timed out. Check Tally and retry.")
