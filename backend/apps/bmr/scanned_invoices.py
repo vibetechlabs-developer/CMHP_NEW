@@ -296,8 +296,14 @@ class ScanView(TallySalesView):
         action = body.get("action")
         try:
             if action == "scan":
-                result = invoice_ocr.scan(request.FILES.get("file"), own_company_names=(
-                    company.code, company.legal_name, company.display_name))
+                try:
+                    result = invoice_ocr.scan(request.FILES.get("file"), own_company_names=(
+                        company.code, company.legal_name, company.display_name))
+                except (ValueError, InvalidOperation) as exc:
+                    # OCR already returns safe, user-facing explanations for file and
+                    # server dependency failures. Preserve those instead of hiding
+                    # the cause behind the generic invoice validation response below.
+                    return Response({"detail": str(exc)}, status=400)
                 if result.get("extra_bills"):
                     raise ValueError("Multiple invoices detected. Upload one bill per file.")
                 return Response(result)

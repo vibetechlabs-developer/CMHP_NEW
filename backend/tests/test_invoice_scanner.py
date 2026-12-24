@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 from django.test import TestCase, override_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-from apps.bmr import tally_sales as tally
+from apps.bmr import invoice_ocr, tally_sales as tally
 from apps.bmr.models import ScannedBill, TallyMapping
 from apps.bmr.scanned_invoices import ScanView, validate
 from apps.companies.models import Company
@@ -67,6 +67,18 @@ class ScannerFlow(TestCase):
         self.assertEqual(data["tax_part"], "810.00")
         with self.assertRaises(ValueError):
             validate(dict(self.data, total="12"))
+
+    @patch.object(invoice_ocr, "scan", side_effect=ValueError(
+        "Install invoice OCR dependencies on this server (missing: rapidocr_onnxruntime)"))
+    def test_scan_shows_specific_ocr_server_error(self, scan):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        request = APIRequestFactory().post("/", {
+            "action": "scan", "file": SimpleUploadedFile("bill.png", b"image", content_type="image/png")
+        }, format="multipart")
+        force_authenticate(request, user=self.actor)
+        response = ScanView.as_view()(request, company_id=self.company.pk)
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["detail"], str(scan.side_effect))
 
     @patch.object(tally, "send")
     def test_purchase_to_mock_tally(self, send):
