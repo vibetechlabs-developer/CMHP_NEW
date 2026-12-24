@@ -202,7 +202,7 @@ function DemoPanel({ close, companyId, admin }) {
 export default function TallyDemo({ companyId, admin }) {
   const [open, setOpen] = useState(false)
   return <>
-    <Button variant="secondary" onClick={() => setOpen(true)}>Tally</Button>
+    <Button variant="secondary" onClick={() => setOpen(true)}>Tally Educational Demo</Button>
     {open && <DemoPanel companyId={companyId} admin={admin} close={() => setOpen(false)} />}
   </>
 }

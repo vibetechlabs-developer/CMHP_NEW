@@ -36,7 +36,9 @@ it('restores Scan Invoices, eligibility, selection and debit-credit review insid
   api.post.mockResolvedValue({ data: preview })
 
   render(<InvoiceTallyActions companyId={2} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Tally Sales' }))
+  expect(screen.getByRole('button', { name: 'Live Tally Sales' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Tally Educational Demo' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Live Tally Sales' }))
 
   expect(screen.getByRole('button', { name: 'Refresh connection' })).toBeTruthy()
   const scan = screen.getByRole('button', { name: 'Scan invoices' })

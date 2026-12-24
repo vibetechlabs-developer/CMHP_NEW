@@ -21,7 +21,7 @@ it('builds a balanced manual purchase and requests a dummy-company preview', asy
     },
   } })
   render(<TallyDemo companyId={3} admin />)
-  click('Tally')
+  click('Tally Educational Demo')
   click('Manual entry / Scan bill')
   fireEvent.change(screen.getByLabelText('Supplier ledger'), { target: { value: 'QA Supplier' } })
   fireEvent.change(screen.getByLabelText('Invoice number'), { target: { value: 'DEMO-P-1' } })
@@ -58,7 +58,7 @@ it('uses scanned HSN and unit, detects a purchase invoice, and has no discount c
     ],
   } } })
   render(<TallyDemo companyId={3} admin />)
-  click('Tally')
+  click('Tally Educational Demo')
   click('Sales')
   click('Manual entry / Scan bill')
   const file = new File(['dummy invoice'], 'invoice.pdf', { type: 'application/pdf' })
@@ -94,7 +94,7 @@ it('imports bank CSV rows for review only, then lets the user select them', asyn
     { date: '2026-04-02', description: 'Bank charges', reference: 'BANK-2', amount: '-25.00' },
   ] } })
   render(<TallyDemo companyId={3} admin />)
-  click('Tally')
+  click('Tally Educational Demo')
   click('Bank')
   click('Import statement / Manual bank entry')
   const file = new File([

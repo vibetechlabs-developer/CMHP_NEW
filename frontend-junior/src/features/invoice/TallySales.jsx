@@ -16,7 +16,7 @@ const detail = error => typeof error.response?.data?.detail === 'string'
 export default function TallySales({ companyId, admin }) {
   const [open, setOpen] = useState(false)
   return <>
-    <Button variant="secondary" onClick={() => setOpen(true)}>Tally Sales</Button>
+    <Button variant="secondary" onClick={() => setOpen(true)}>Live Tally Sales</Button>
     {open && <SalesWorkspace companyId={companyId} admin={admin} close={() => setOpen(false)} />}
   </>
 }

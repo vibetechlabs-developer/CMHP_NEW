@@ -9,7 +9,7 @@ const click = name => fireEvent.click(screen.getByRole('button', { name }))
 
 it('shows only the local English demo and clears the session on close', () => {
   render(<TallyDemo />)
-  click('Tally')
+  click('Tally Educational Demo')
   expect(screen.getByText('Purchase · As Voucher')).toBeTruthy()
   expect(screen.queryByText('Check connection')).toBeNull()
   for (const tab of ['Purchase', 'Sales', 'Bank']) {
@@ -27,7 +27,7 @@ it('shows only the local English demo and clears the session on close', () => {
   expect(screen.getByText('QA Bank')).toBeTruthy()
   expect(screen.getByText('QA Round Off')).toBeTruthy()
   click('Close demo')
-  click('Tally')
+  click('Tally Educational Demo')
   expect(screen.getByText('Day Book (0)')).toBeTruthy()
   expect(api.get).not.toHaveBeenCalled()
   expect(api.post).not.toHaveBeenCalled()
@@ -35,7 +35,7 @@ it('shows only the local English demo and clears the session on close', () => {
 
 it('nets payment against purchase and requires confirmation before resetting', () => {
   render(<TallyDemo />)
-  click('Tally')
+  click('Tally Educational Demo')
   click('Add to demo Day Book')
   click('Bank')
   fireEvent.change(screen.getByLabelText('Sample voucher'), { target: { value: 'PAYMENT' } })
