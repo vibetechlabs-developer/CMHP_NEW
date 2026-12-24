@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import api from '../../api/axios'
 import Button from '../../components/Button'
 import Modal from '../inventory/components/Modal'
@@ -21,7 +21,7 @@ export default function TallySales({ companyId, admin }) {
   </>
 }
 
-function SalesWorkspace({ companyId, admin, close }) {
+export function SalesWorkspace({ companyId, admin, close, embedded = false, onBusyChange }) {
   const [panel, setPanel] = useState('')
   const [connection, setConnection] = useState(null)
   const [rows, setRows] = useState([])
@@ -38,6 +38,22 @@ function SalesWorkspace({ companyId, admin, close }) {
   const canScan = connected && connection?.enabled
   const eligible = rows.filter(row => row.status === 'eligible')
   const picked = selected.length > 0 && selected.every(id => eligible.some(row => row.id === id))
+
+  useEffect(() => {
+    if (!embedded) return
+    const controller = new AbortController()
+    api.get(url, { signal: controller.signal, timeout: 25000 })
+      .then(({ data }) => { if (!controller.signal.aborted) setConnection(data) })
+      .catch(error => {
+        if (!controller.signal.aborted) setConnection({ ready: false, message: detail(error) })
+      })
+    return () => controller.abort()
+  }, [embedded, url])
+
+  useEffect(() => {
+    onBusyChange?.(Boolean(busy))
+  }, [busy, onBusyChange])
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange])
 
   function resetReview() {
     setReviews([]); setConfirmed(false); setResults([])
@@ -162,12 +178,10 @@ function SalesWorkspace({ companyId, admin, close }) {
   const wrong = connection?.category === 'COMPANY_NOT_FOUND' || connection?.category === 'COMPANY_MISMATCH'
     || (connection?.ready && connection?.company !== COMPANY)
   const label = busy === 'connection' ? 'Checking' : connected ? 'Connected' : wrong ? 'Wrong company' : 'Disconnected'
-  return <Modal title="Tally Sales · Live Company" subheader={COMPANY + ' · Production accounting'}
-    size="workspace" className="live-sales" onClose={() => !busy && close()}
-    footer={<Button variant="secondary" disabled={!!busy} onClick={close}>Close</Button>}>
+  const content = <div className="live-sales">
     <section className="ls-section">
-      <div className="ls-heading"><div><small>STEP 1 · CONNECTION</small><h3>{label}</h3></div>
-        <Button variant="secondary" disabled={!!busy} onClick={check}>Refresh connection</Button></div>
+      <div className="ls-heading"><div><small>STEP 1 · {embedded ? 'POSTING ACCESS' : 'CONNECTION'}</small><h3>{embedded ? 'Sales posting access' : label}</h3></div>
+        <Button variant="secondary" disabled={!!busy} onClick={check}>{embedded ? 'Check posting access' : 'Refresh connection'}</Button></div>
       <p role="status">{connection?.message || 'Check the open Tally company before scanning.'}</p>
       {connected && !connection.enabled && <p>Posting access is not configured for this operator.</p>}
       {admin && <div className="ls-actions">
@@ -219,5 +233,9 @@ function SalesWorkspace({ companyId, admin, close }) {
       <h3>Results</h3>{results.map(result => <p key={result.id}><strong>{result.reference || 'Invoice ' + result.id} · {result.status}</strong> · {result.reason}</p>)}
     </section>}
     {message && <p role="status">{message}</p>}
-  </Modal>
+  </div>
+  if (embedded) return content
+  return <Modal title="Tally Sales · Live Company" subheader={COMPANY + ' · Production accounting'}
+    size="workspace" onClose={() => !busy && close()}
+    footer={<Button variant="secondary" disabled={!!busy} onClick={close}>Close</Button>}>{content}</Modal>
 }

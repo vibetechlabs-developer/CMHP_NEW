@@ -144,7 +144,7 @@ class LiveTallyTests(SimpleTestCase):
     @patch("apps.bmr.live_tally_views._get_company_for_page_access")
     @patch.object(live, "verify_company")
     def test_timeout_and_invalid_date(self, verify, access):
-        access.return_value = SimpleNamespace(code="OTHER", legal_name="Company")
+        access.return_value = SimpleNamespace(code="CMHP", legal_name=PRODUCTION_COMPANY)
         verify.side_effect = tally.Blocked("Tally timed out.", "CONNECTION_TIMEOUT")
         request = APIRequestFactory().get("/")
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))
@@ -157,3 +157,14 @@ class LiveTallyTests(SimpleTestCase):
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))
         response = LiveTallyView.as_view()(request, company_id=1, resource="vouchers")
         self.assertEqual(response.status_code, 400)
+
+    @override_settings(TALLY_COMPANY_NAMES={})
+    @patch("apps.bmr.live_tally_views._get_company_for_page_access")
+    @patch.object(live, "verify_company")
+    def test_other_erp_company_cannot_read_live_workspace(self, verify, access):
+        access.return_value = SimpleNamespace(code="OTHER", legal_name="Other")
+        request = APIRequestFactory().get("/")
+        force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))
+        response = LiveTallyView.as_view()(request, company_id=3, resource="company")
+        self.assertEqual(response.data["category"], "COMPANY_MISMATCH")
+        verify.assert_not_called()

@@ -57,7 +57,7 @@ export default function TallySettings({ companyId, close, saved, education = fal
     </>}>
     <div style={{ display: 'grid', gap: 16, fontSize: 14, lineHeight: 1.6 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <strong>{info?.code || 'ERP'} · 106.215.114.201:9000</strong>
+        <strong>{info?.code || 'ERP'} · {education ? 'Educational Tally settings' : 'Local Tally endpoint 127.0.0.1:9000'}</strong>
         <Button variant="secondary" disabled={busy} onClick={() => setRefresh(n => n+1)}>Refresh from Tally</Button>
       </div>
       {!info && !error && <div role="status">Reading companies and ledgers…</div>}

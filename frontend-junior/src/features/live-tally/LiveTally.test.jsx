@@ -25,7 +25,7 @@ describe('Live Tally', () => {
     api.get.mockRejectedValue({ response: { data: { detail: 'Cannot read Tally.' } } })
     render(<LiveTally />)
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Cannot read Tally.')
-    expect(screen.queryByRole('button', { name: 'Vouchers' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Day Book' })).toBeNull()
   })
 
   it('requests vouchers one date at a time', async () => {
@@ -33,8 +33,8 @@ describe('Live Tally', () => {
       ? { company: { Name: 'CMHP PRIVATE LIMITED' } }
       : { results: [{ id: '42', date: '2026-04-01', number: '1', type: 'Sales' }], next_offset: null } }))
     render(<LiveTally />)
-    await screen.findByRole('button', { name: 'Vouchers' })
-    fireEvent.click(screen.getByRole('button', { name: 'Vouchers' }))
+    await screen.findByRole('button', { name: 'Day Book' })
+    fireEvent.click(screen.getByRole('button', { name: 'Day Book' }))
     await screen.findByRole('button', { name: 'Details' })
     await waitFor(() => expect(api.get.mock.calls.some(([url, config]) =>
       url.endsWith('vouchers/') && Boolean(config.params.date))).toBe(true))
@@ -47,7 +47,7 @@ describe('Live Tally', () => {
         ? { results: [{ id: ' 17378 ', date: '2026-04-01', number: '1', type: 'Sales' }], next_offset: null }
         : { number: '1', date: '2026-04-01', entries: [] } }))
     render(<LiveTally />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Vouchers' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Day Book' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Details' }))
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(
       '/v1/companies/2/live-tally/vouchers/17378/',
@@ -60,9 +60,38 @@ describe('Live Tally', () => {
       ? { company: { Name: 'CMHP PRIVATE LIMITED' } }
       : { results: [{ id: ' 12x ', date: '2026-04-01', number: '1' }], next_offset: null } }))
     render(<LiveTally />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Vouchers' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Day Book' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Details' }))
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'This voucher has an invalid Tally MasterID. Refresh the voucher list.')
     expect(api.get.mock.calls.some(([url]) => url.includes('vouchers/') && !url.endsWith('vouchers/'))).toBe(false)
+  })
+
+  it('does not show reports or sales for a different company', async () => {
+    api.get.mockResolvedValue({ data: { company: { Name: 'Other company' } } })
+    render(<LiveTally />)
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Wrong Tally company. Open CMHP PRIVATE LIMITED and refresh.')
+    expect(screen.queryByRole('button', { name: 'Sales invoices' })).toBeNull()
+  })
+
+  it('opens the protected sales workflow inside the live workspace', async () => {
+    api.get.mockImplementation(url => Promise.resolve({ data: url.endsWith('company/')
+      ? { company: { Name: 'CMHP PRIVATE LIMITED' } }
+      : { ready: true, enabled: true, company: 'CMHP PRIVATE LIMITED' } }))
+    render(<LiveTally />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Sales invoices' }))
+    expect(await screen.findByText('Sales posting access')).toBeTruthy()
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/v1/companies/2/live-tally-sales/',
+      expect.objectContaining({ timeout: 25000 })))
+    expect(screen.getByRole('button', { name: 'Scan invoices' }).disabled).toBe(false)
+  })
+
+  it('retains invoice access without granting report access', async () => {
+    api.get.mockImplementation(url => url.endsWith('company/')
+      ? Promise.reject({ response: { status: 403 } })
+      : Promise.resolve({ data: { ready: true, enabled: true, company: 'CMHP PRIVATE LIMITED' } }))
+    render(<LiveTally />)
+    expect(await screen.findByText('Sales posting access')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ledgers' })).toBeNull()
+    expect(screen.getByText('Company reports require Live Tally page access.')).toBeTruthy()
   })
 })

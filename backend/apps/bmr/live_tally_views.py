@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from . import live_tally as live, tally_sales as tally
 from .views import _get_company_for_page_access
+from .tally_views import LIVE_SALES_COMPANY
 
 
 def requested_day(raw):
@@ -62,6 +63,8 @@ class LiveTallyView(APIView):
         params = request.query_params
         try:
             expected = tally_company_name(company)
+            if expected != LIVE_SALES_COMPANY:
+                raise tally.Blocked("Configure CMHP PRIVATE LIMITED as the live Tally destination.", "COMPANY_MISMATCH")
             info = live.verify_company(expected)
             if resource == "company":
                 return Response({"company": info, "read_only": True})

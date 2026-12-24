@@ -20,3 +20,23 @@
 .live-tally th { background: #eaf2f7; font-size: .85rem; }
 .lt-actions { margin: 12px 0; justify-content: flex-end; }
 .lt-error { color: #9d2727; background: #fff1f1; padding: 12px; border-radius: 8px; }
+.lt-eyebrow { display: block; font-size: .72rem; letter-spacing: .075em; font-weight: 800; color: #58768c; }
+.lt-header { padding: 16px; border: 1px solid #d4e1e9; border-radius: 12px; background: #f4f9fc; }
+.lt-header h2 { margin: 4px 0; color: #173d5a; }
+.lt-header p { margin: 4px 0 0; }
+.lt-howto { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+  padding: 15px; margin: 14px 0; background: white; border: 1px solid #dce7ee; border-radius: 12px; }
+.lt-howto > div { display: flex; align-items: flex-start; gap: 8px; }
+.lt-howto b { display: grid; place-items: center; flex: 0 0 24px; height: 24px;
+  border-radius: 50%; background: #e4f2fb; color: #176a9c; }
+.lt-howto strong, .lt-howto small { display: block; }
+.lt-howto small { color: #526e80; line-height: 1.4; }
+.live-tally .live-sales button.btn { color: inherit; }
+.live-tally .live-sales button.btn-primary { background: #147ac1; color: white; }
+.live-tally .live-sales table { white-space: normal; }
+@media (max-width: 760px) {
+  .lt-howto { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .lt-howto { grid-template-columns: 1fr; }
+}

@@ -187,6 +187,8 @@ class LiveTallySalesView(TallySalesView):
         company, config = super().access(request, company_id)
         if config.get("company") != LIVE_SALES_COMPANY:
             raise PermissionDenied("Configure the exact live Tally company before continuing.")
+        if getattr(settings, "TALLY_PORT", 9000) != 9000:
+            raise PermissionDenied("Live Tally requires the local endpoint on port 9000.")
         return company, config
 
     def get(self, request, company_id):
@@ -194,6 +196,9 @@ class LiveTallySalesView(TallySalesView):
         if config.get("company") != LIVE_SALES_COMPANY:
             return Response({"ready": False, "enabled": False, "category": "COMPANY_MISMATCH",
                              "message": "Configure CMHP PRIVATE LIMITED as the Tally destination."})
+        if getattr(settings, "TALLY_PORT", 9000) != 9000:
+            return Response({"ready": False, "enabled": False, "category": "CONNECTION_CONFIGURATION",
+                             "message": "Live Tally requires the local endpoint on port 9000."})
         raw = request.query_params.get("invoice_id")
         if raw is None:
             return super().get(request, company_id)

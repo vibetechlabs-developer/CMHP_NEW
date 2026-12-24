@@ -2,9 +2,13 @@ import { useEffect, useState } from 'react'
 import { useSelector } from 'react-redux'
 import api from '../../api/axios'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
+import Modal from '../inventory/components/Modal'
+import Button from '../../components/Button'
+import { SalesWorkspace } from '../invoice/TallySales'
 import './LiveTally.css'
 
-const tabs = ['Company', 'Groups', 'Ledgers', 'Vouchers']
+const COMPANY = 'CMHP PRIVATE LIMITED'
+const tabs = ['Company', 'Groups', 'Ledgers', 'Day Book', 'Sales invoices']
 function isoDay(d) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
@@ -16,11 +20,12 @@ function shiftDay(value, count) {
 function errorText(error) {
   return error.response?.data?.detail || (error.code === 'ECONNABORTED' ? 'Tally request timed out.' : 'Unable to read Tally. Check the connection and try again.')
 }
-function Report({ companyId }) {
+export function LiveTallyWorkspace({ companyId, admin = false, modal = false, close }) {
   const today = isoDay(new Date())
   const [tab, setTab] = useState('Company')
   const [info, setInfo] = useState(null)
   const [connectionError, setConnectionError] = useState('')
+  const [connectionStatus, setConnectionStatus] = useState('Checking connection')
   const [version, setVersion] = useState(0)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
@@ -34,25 +39,56 @@ function Report({ companyId }) {
   const [detail, setDetail] = useState(null)
   const [detailError, setDetailError] = useState('')
   const [selected, setSelected] = useState(null)
+  const [salesBusy, setSalesBusy] = useState(false)
+  const [reportsAllowed, setReportsAllowed] = useState(true)
   const base = '/v1/companies/' + companyId + '/live-tally/'
 
   useEffect(() => {
     const controller = new AbortController()
-    setInfo(null); setConnectionError(''); setResult(null); setSelected(null)
+    setInfo(null); setConnectionError(''); setConnectionStatus('Checking connection')
+    setResult(null); setSelected(null); setReportsAllowed(true)
     api.get(base + 'company/', { signal: controller.signal, timeout: 20000 })
-      .then(({ data }) => { if (!controller.signal.aborted) setInfo(data.company) })
-      .catch(e => { if (!controller.signal.aborted) setConnectionError(errorText(e)) })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return
+        if (data.company?.Name !== COMPANY) {
+          setConnectionStatus('Wrong company')
+          setConnectionError('Wrong Tally company. Open ' + COMPANY + ' and refresh.')
+          return
+        }
+        setInfo(data.company)
+      })
+      .catch(async e => {
+        if (controller.signal.aborted) return
+        if (e.response?.status === 403) {
+          // Invoice operators can retain their existing posting workflow without report access.
+          try {
+            const { data } = await api.get('/v1/companies/' + companyId + '/live-tally-sales/', {
+              signal: controller.signal, timeout: 25000,
+            })
+            if (!controller.signal.aborted && data.ready && data.company === COMPANY) {
+              setReportsAllowed(false); setTab('Sales invoices'); setInfo({ Name: data.company })
+              setConnectionStatus('Connected')
+              return
+            }
+          } catch { /* Keep the original access error. */ }
+        }
+        if (!controller.signal.aborted) {
+          setConnectionStatus(['COMPANY_MISMATCH', 'COMPANY_NOT_FOUND'].includes(e.response?.data?.category)
+            ? 'Wrong company' : 'Disconnected')
+          setConnectionError(errorText(e))
+        }
+      })
     return () => controller.abort()
   }, [base, version])
 
   useEffect(() => {
-    if (!info || tab === 'Company') return
+    if (!info || tab === 'Company' || tab === 'Sales invoices') return
     const controller = new AbortController()
     setLoading(true); setResult(null); setError(''); setSelected(null)
     async function load() {
       let day = cursor?.day || query.to
       let offset = cursor?.offset || 0
-      if (tab !== 'Vouchers') {
+      if (tab !== 'Day Book') {
         const { data } = await api.get(base + tab.toLowerCase() + '/', {
           params: { search: query.search, parent: query.filter, offset, limit: 100,
             ...(tab === 'Ledgers' ? { from: query.from, to: query.to } : {}) },
@@ -104,36 +140,46 @@ function Report({ companyId }) {
   }
   function apply(e) {
     e.preventDefault()
-    if ((tab === 'Vouchers' || tab === 'Ledgers') && (!from || !to || from > to)) {
+    if ((tab === 'Day Book' || tab === 'Ledgers') && (!from || !to || from > to)) {
       setError('Select a valid date range.'); return
     }
-    if (tab === 'Vouchers' && shiftDay(to, -30) > from) {
+    if (tab === 'Day Book' && shiftDay(to, -30) > from) {
       setError('Select a date range of up to 31 days.'); return
     }
     setError(''); setCursor(null)
     setQuery({ search: search.trim(), filter: filter.trim(), from, to })
   }
-  return <main className="live-tally">
+  const content = <main className="live-tally">
     <header className="lt-header">
-      <div><h1>Live Tally</h1><p>Production read-only company reporting from Tally ERP 9</p></div>
-      <button onClick={() => { setCursor(null); setVersion(v => v + 1) }}>Refresh connection</button>
+      <div><span className="lt-eyebrow">STEP 1 · CONNECTION</span>
+        <h2>{info ? 'Connected' : connectionError ? connectionStatus : 'Checking connection'}</h2>
+        <p>{COMPANY} · Tally ERP 9</p></div>
+      <button disabled={salesBusy} onClick={() => { setCursor(null); setVersion(v => v + 1) }}>Refresh connection</button>
     </header>
+    <section className="lt-howto" aria-label="Live Tally workflow">
+      {[['Connect', 'Verify the open company.'], ['Explore', 'Read company books and ledgers.'],
+        ['Validate', 'Scan saved sales invoices.'], ['Post', 'Review and confirm authorized vouchers.']].map(([title, text], i) =>
+        <div key={title}><b>{i + 1}</b><span><strong>{title}</strong><small>{text}</small></span></div>)}
+    </section>
     {connectionError && <p className="lt-error" role="alert">{connectionError}</p>}
     {!info && !connectionError && <p role="status">Checking the open Tally company…</p>}
     {info && <>
-      <div className="lt-connected">Connected to <strong>{info.Name}</strong> · Read only</div>
+      <div className="lt-connected">Connected to <strong>{info.Name}</strong> · Live company</div>
       <nav className="lt-tabs" aria-label="Live Tally reports">
-        {tabs.map(t => <button key={t} aria-pressed={tab === t} onClick={() => changeTab(t)}>{t}</button>)}
+        {tabs.filter(t => reportsAllowed || t === 'Sales invoices').map(t =>
+          <button key={t} disabled={salesBusy} aria-pressed={tab === t} onClick={() => changeTab(t)}>{t}</button>)}
       </nav>
+      {!reportsAllowed && <p>Company reports require Live Tally page access.</p>}
       {tab === 'Company' ? <dl className="lt-company">
         {Object.entries(info).filter(([, value]) => value).map(([key, value]) =>
           <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
-      </dl> : <>
+      </dl> : tab === 'Sales invoices' ? <SalesWorkspace companyId={companyId} admin={admin}
+        embedded onBusyChange={setSalesBusy} /> : <>
         <form className="lt-filters" onSubmit={apply}>
           <label>Search<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search this report" /></label>
-          <label>{tab === 'Vouchers' ? 'Voucher type' : 'Parent group'}
+          <label>{tab === 'Day Book' ? 'Voucher type' : 'Parent group'}
             <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="All" /></label>
-          {(tab === 'Vouchers' || tab === 'Ledgers') && <>
+          {(tab === 'Day Book' || tab === 'Ledgers') && <>
             <label>From<input type="date" required value={from} onChange={e => setFrom(e.target.value)} /></label>
             <label>To<input type="date" required value={to} onChange={e => setTo(e.target.value)} /></label>
           </>}
@@ -151,7 +197,7 @@ function Report({ companyId }) {
               {(tab === 'Groups' ? [r.Name, r.Parent, r.PrimaryGroup]
                 : tab === 'Ledgers' ? [r.Name, r.Parent, r.OpeningBalance, r.ClosingBalance, r.GSTIN]
                 : [r.date, r.type, r.number, r.reference, r.party, r.amount]).map((v, n) => <td key={n}>{v || '—'}</td>)}
-              {tab === 'Vouchers' && <td><button disabled={!r.id} onClick={() => setSelected(r)}>Details</button></td>}
+              {tab === 'Day Book' && <td><button disabled={!r.id} onClick={() => setSelected(r)}>Details</button></td>}
             </tr>)}</tbody>
           </table></div>}
           <div className="lt-actions">
@@ -174,8 +220,12 @@ function Report({ companyId }) {
       </>}
     </>}
   </main>
+  if (modal) return <Modal title="Live Tally · Company workspace" subheader={COMPANY}
+    size="workspace" onClose={() => !salesBusy && close()}
+    footer={<Button variant="secondary" disabled={salesBusy} onClick={close}>Close</Button>}>{content}</Modal>
+  return content
 }
 export default function LiveTally() {
   const companyId = useSelector(selectActiveCompanyId)
-  return <Report key={companyId} companyId={companyId} />
+  return <LiveTallyWorkspace key={companyId} companyId={companyId} />
 }
