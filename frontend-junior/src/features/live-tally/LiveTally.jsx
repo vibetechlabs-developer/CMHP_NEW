@@ -84,7 +84,12 @@ function Report({ companyId }) {
     if (!selected) return
     const controller = new AbortController()
     setDetail(null); setDetailError('')
-    api.get(base + 'vouchers/' + selected.id + '/', {
+    const id = String(selected.id ?? '').trim()
+    if (!/^[0-9]+$/.test(id) || /^0+$/.test(id)) {
+      setDetailError('This voucher has an invalid Tally MasterID. Refresh the voucher list.')
+      return () => controller.abort()
+    }
+    api.get(base + 'vouchers/' + id + '/', {
       params: { date: selected.date }, signal: controller.signal, timeout: 20000,
     }).then(({ data }) => { if (!controller.signal.aborted) setDetail(data) })
       .catch(e => { if (!controller.signal.aborted) setDetailError(errorText(e)) })

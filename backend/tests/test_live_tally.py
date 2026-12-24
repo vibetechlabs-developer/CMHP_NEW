@@ -91,15 +91,22 @@ class LiveTallyTests(SimpleTestCase):
         self.assertIn("ClosingBalance", methods)
 
     def test_day_and_detail_are_checked_locally(self):
-        xml = exported("<VOUCHER><DATE>20260401</DATE><MASTERID>42</MASTERID>"
+        xml = exported("<VOUCHER><DATE>20260401</DATE><MASTERID>  42  </MASTERID>"
                        "<ALLLEDGERENTRIES.LIST><LEDGERNAME>Party</LEDGERNAME><AMOUNT>-100</AMOUNT>"
                        "</ALLLEDGERENTRIES.LIST></VOUCHER><VOUCHER><DATE>20260402</DATE><MASTERID>43</MASTERID></VOUCHER>")
         with patch.object(tally, "send", return_value=xml):
             self.assertEqual(len(live.voucher_day(PRODUCTION_COMPANY, date(2026, 4, 1))), 1)
+            self.assertEqual(live.voucher_day(PRODUCTION_COMPANY, date(2026, 4, 1))[0]["id"], "42")
             self.assertEqual(live.voucher_detail(PRODUCTION_COMPANY, date(2026, 4, 1), 42)["entries"],
                              [{"ledger": "Party", "amount": "-100", "deemed_positive": ""}])
             with self.assertRaises(tally.Blocked):
                 live.voucher_detail(PRODUCTION_COMPANY, date(2026, 4, 1), 43)
+
+    def test_invalid_master_ids_are_not_exposed_as_routes(self):
+        for raw in ("", "   ", "12x", "0", "１２"):
+            row = ET.fromstring(f"<VOUCHER><MASTERID>{raw}</MASTERID></VOUCHER>")
+            self.assertEqual(live.voucher_row(row)["id"], "")
+        self.assertEqual(live.master_id_value(ET.fromstring('<VOUCHER MASTERID=" 0017378 "/>')), "17378")
 
     def test_permissions_and_methods(self):
         factory = APIRequestFactory()

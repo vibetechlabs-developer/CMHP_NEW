@@ -87,8 +87,15 @@ def voucher_date(raw):
         return ""
 
 
+def master_id_value(row):
+    raw = value(row, "MasterID").strip()
+    if not raw or any(ch not in "0123456789" for ch in raw):
+        return ""
+    return raw.lstrip("0")
+
+
 def voucher_row(row):
-    return {"date": voucher_date(value(row, "Date")), "id": value(row, "MasterID"),
+    return {"date": voucher_date(value(row, "Date")), "id": master_id_value(row),
             "type": value(row, "VoucherTypeName"), "number": value(row, "VoucherNumber"),
             "reference": value(row, "Reference"), "party": value(row, "PartyLedgerName"),
             "amount": value(row, "Amount"), "cancelled": value(row, "IsCancelled")}
@@ -102,7 +109,7 @@ def voucher_day(company, day):
 
 def voucher_detail(company, day, master_id):
     rows = export("Voucher", company, day, master_id, entries=True)
-    matches = [row for row in rows if value(row, "MasterID") == str(master_id)
+    matches = [row for row in rows if master_id_value(row) == str(master_id)
                and voucher_date(value(row, "Date")) == day.isoformat()]
     if len(matches) != 1:
         raise tally.Blocked("Voucher not found for this date.", "VOUCHER_NOT_FOUND")
