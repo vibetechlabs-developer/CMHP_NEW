@@ -7,7 +7,6 @@ import TallySettings from './TallySettings'
 import { formatINR } from '../../utils/formatters'
 import './TallySales.css'
 
-const COMPANY = 'CMHP PRIVATE LIMITED'
 const requestOptions = { timeout: 120000 }
 const money = value => formatINR(Number(value || 0))
 const detail = error => typeof error.response?.data?.detail === 'string'
@@ -34,7 +33,8 @@ export function SalesWorkspace({ companyId, admin, close, embedded = false, onBu
   const [message, setMessage] = useState('')
   const base = '/v1/companies/' + companyId + '/'
   const url = base + 'live-tally-sales/'
-  const connected = connection?.ready && connection?.company === COMPANY
+  const companyName = typeof connection?.company === 'string' ? connection.company.trim() : ''
+  const connected = Boolean(connection?.ready && companyName)
   const canScan = connected && connection?.enabled
   const eligible = rows.filter(row => row.status === 'eligible')
   const picked = selected.length > 0 && selected.every(id => eligible.some(row => row.id === id))
@@ -72,7 +72,7 @@ export function SalesWorkspace({ companyId, admin, close, embedded = false, onBu
 
   async function previewInvoice(id) {
     const { data } = await api.post(url, { action: 'preview', id }, requestOptions)
-    if (!data?.token || data?.bill?.company !== COMPANY || !Array.isArray(data.bill.entries)) {
+    if (!data?.token || !companyName || data?.bill?.company !== companyName || !Array.isArray(data.bill.entries)) {
       throw new Error('The live company preview could not be verified.')
     }
     return data
@@ -176,7 +176,6 @@ export function SalesWorkspace({ companyId, admin, close, embedded = false, onBu
     saved={() => { setPanel(''); setConnection(null); setRows([]); setSelected([]); resetReview() }} />
 
   const wrong = connection?.category === 'COMPANY_NOT_FOUND' || connection?.category === 'COMPANY_MISMATCH'
-    || (connection?.ready && connection?.company !== COMPANY)
   const label = busy === 'connection' ? 'Checking' : connected ? 'Connected' : wrong ? 'Wrong company' : 'Disconnected'
   const content = <div className="live-sales">
     <section className="ls-section">
@@ -217,7 +216,7 @@ export function SalesWorkspace({ companyId, admin, close, embedded = false, onBu
     </section>
     {reviews.length > 0 && <section className="ls-section">
       <small>STEP 3 · PREVIEW & CONFIRM</small><h3>Sales voucher review</h3>
-      <p>Posting creates real accounting vouchers in {COMPANY}. Stock-item lines are not created.</p>
+      <p>Posting creates real accounting vouchers in {companyName}. Stock-item lines are not created.</p>
       {reviews.map(({ id, bill }) => <details key={id} open><summary>{bill.reference} · {bill.date} · {money(bill.total)}</summary>
         <p>{bill.party} · {bill.company}</p>
         <div className="ls-scroll"><table><thead><tr><th>Ledger</th><th>Debit</th><th>Credit</th></tr></thead>
@@ -235,7 +234,7 @@ export function SalesWorkspace({ companyId, admin, close, embedded = false, onBu
     {message && <p role="status">{message}</p>}
   </div>
   if (embedded) return content
-  return <Modal title="Tally Sales · Live Company" subheader={COMPANY + ' · Production accounting'}
+  return <Modal title="Tally Sales · Live Company" subheader={(companyName || 'Company-specific Tally mapping') + ' · Production accounting'}
     size="workspace" onClose={() => !busy && close()}
     footer={<Button variant="secondary" disabled={!!busy} onClick={close}>Close</Button>}>{content}</Modal>
 }

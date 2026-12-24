@@ -22,13 +22,14 @@ async function openAndConnect() {
   await screen.findByText('Connected')
 }
 
-it('blocks scanning when the actual company is wrong', async () => {
+it('uses the exact company returned by the ERP company mapping', async () => {
   api.get.mockResolvedValueOnce(response({ ready: true, enabled: true, company: 'Other' }))
   render(<TallySales companyId={2} />)
   fireEvent.click(screen.getByText('Live Tally Sales'))
   fireEvent.click(screen.getByText('Refresh connection'))
-  await screen.findByText('Wrong company')
-  expect(screen.getByText('Scan invoices').disabled).toBe(true)
+  await screen.findByText('Connected')
+  expect(screen.getByText('Other · Production accounting')).toBeTruthy()
+  expect(screen.getByText('Scan invoices').disabled).toBe(false)
   expect(api.post).not.toHaveBeenCalled()
 })
 

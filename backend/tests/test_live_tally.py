@@ -37,6 +37,9 @@ class LiveTallyTests(SimpleTestCase):
     def test_company_name_mapping_and_fallback(self):
         self.assertEqual(tally_company_name(SimpleNamespace(code="CMHP", legal_name="CMHP")), PRODUCTION_COMPANY)
         self.assertEqual(tally_company_name(SimpleNamespace(code="OTHER", legal_name="Other Legal")), "Other Legal")
+        mapped = SimpleNamespace(code="TEJ", legal_name="Tej Biocare",
+                                 tallymapping=SimpleNamespace(destination="TEJ BIOCARE"))
+        self.assertEqual(tally_company_name(mapped), "TEJ BIOCARE")
         with self.assertRaises(tally.Blocked):
             tally_company_name(SimpleNamespace(code="OTHER", legal_name=""))
 
@@ -158,13 +161,15 @@ class LiveTallyTests(SimpleTestCase):
         response = LiveTallyView.as_view()(request, company_id=1, resource="vouchers")
         self.assertEqual(response.status_code, 400)
 
-    @override_settings(TALLY_COMPANY_NAMES={})
+    @override_settings(TALLY_COMPANY_NAMES={"TEJ": "TEJ BIOCARE"})
     @patch("apps.bmr.live_tally_views._get_company_for_page_access")
     @patch.object(live, "verify_company")
-    def test_other_erp_company_cannot_read_live_workspace(self, verify, access):
-        access.return_value = SimpleNamespace(code="OTHER", legal_name="Other")
+    def test_other_erp_company_uses_its_exact_company_mapping(self, verify, access):
+        access.return_value = SimpleNamespace(code="TEJ", legal_name="Tej Biocare")
+        verify.return_value = {"Name": "TEJ BIOCARE"}
         request = APIRequestFactory().get("/")
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))
         response = LiveTallyView.as_view()(request, company_id=3, resource="company")
-        self.assertEqual(response.data["category"], "COMPANY_MISMATCH")
-        verify.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["company"]["Name"], "TEJ BIOCARE")
+        verify.assert_called_once_with("TEJ BIOCARE")

@@ -334,4 +334,5 @@ class ScanView(TallySalesView):
         except signing.BadSignature:
             return Response({"detail": "Preview expired. Review again."}, status=400)
         except (ValueError, InvalidOperation) as exc:
-            return Response({"detail": "Invalid input. Check invoice fields, totals and file format."}, status=400)
+            detail = str(exc) if isinstance(exc, ValueError) else "Invalid numeric value. Check invoice amounts."
+            return Response({"detail": detail}, status=400)

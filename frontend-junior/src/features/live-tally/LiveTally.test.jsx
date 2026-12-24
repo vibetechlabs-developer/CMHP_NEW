@@ -66,11 +66,18 @@ describe('Live Tally', () => {
     expect(api.get.mock.calls.some(([url]) => url.includes('vouchers/') && !url.endsWith('vouchers/'))).toBe(false)
   })
 
-  it('does not show reports or sales for a different company', async () => {
+  it('shows the exact company verified by the ERP company mapping', async () => {
     api.get.mockResolvedValue({ data: { company: { Name: 'Other company' } } })
     render(<LiveTally />)
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Wrong Tally company. Open CMHP PRIVATE LIMITED and refresh.')
-    expect(screen.queryByRole('button', { name: 'Sales invoices' })).toBeNull()
+    expect(await screen.findByText('Other company', { selector: 'strong' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sales invoices' })).toBeTruthy()
+  })
+
+  it('renders Tej Biocare when that ERP company is mapped to its own Tally company', async () => {
+    api.get.mockResolvedValue({ data: { company: { Name: 'TEJ BIOCARE' } } })
+    render(<LiveTally />)
+    expect(await screen.findByText('TEJ BIOCARE', { selector: 'strong' })).toBeTruthy()
+    expect(screen.getByText('TEJ BIOCARE · Tally ERP 9')).toBeTruthy()
   })
 
   it('opens the protected sales workflow inside the live workspace', async () => {

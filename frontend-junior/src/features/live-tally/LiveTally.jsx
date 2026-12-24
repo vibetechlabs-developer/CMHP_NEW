@@ -7,7 +7,6 @@ import Button from '../../components/Button'
 import { SalesWorkspace } from '../invoice/TallySales'
 import './LiveTally.css'
 
-const COMPANY = 'CMHP PRIVATE LIMITED'
 const tabs = ['Company', 'Groups', 'Ledgers', 'Day Book', 'Sales invoices']
 function isoDay(d) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
@@ -50,9 +49,9 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
     api.get(base + 'company/', { signal: controller.signal, timeout: 20000 })
       .then(({ data }) => {
         if (controller.signal.aborted) return
-        if (data.company?.Name !== COMPANY) {
+        if (typeof data.company?.Name !== 'string' || !data.company.Name.trim()) {
           setConnectionStatus('Wrong company')
-          setConnectionError('Wrong Tally company. Open ' + COMPANY + ' and refresh.')
+          setConnectionError('Tally did not return the configured company name. Check Tally Settings and refresh.')
           return
         }
         setInfo(data.company)
@@ -65,7 +64,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
             const { data } = await api.get('/v1/companies/' + companyId + '/live-tally-sales/', {
               signal: controller.signal, timeout: 25000,
             })
-            if (!controller.signal.aborted && data.ready && data.company === COMPANY) {
+            if (!controller.signal.aborted && data.ready && typeof data.company === 'string' && data.company.trim()) {
               setReportsAllowed(false); setTab('Sales invoices'); setInfo({ Name: data.company })
               setConnectionStatus('Connected')
               return
@@ -153,7 +152,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
     <header className="lt-header">
       <div><span className="lt-eyebrow">STEP 1 · CONNECTION</span>
         <h2>{info ? 'Connected' : connectionError ? connectionStatus : 'Checking connection'}</h2>
-        <p>{COMPANY} · Tally ERP 9</p></div>
+        <p>{info?.Name || 'Configured Tally company'} · Tally ERP 9</p></div>
       <button disabled={salesBusy} onClick={() => { setCursor(null); setVersion(v => v + 1) }}>Refresh connection</button>
     </header>
     <section className="lt-howto" aria-label="Live Tally workflow">
@@ -220,7 +219,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
       </>}
     </>}
   </main>
-  if (modal) return <Modal title="Live Tally · Company workspace" subheader={COMPANY}
+  if (modal) return <Modal title="Live Tally · Company workspace" subheader={info?.Name || 'Configured Tally company'}
     size="workspace" onClose={() => !salesBusy && close()}
     footer={<Button variant="secondary" disabled={salesBusy} onClick={close}>Close</Button>}>{content}</Modal>
   return content

@@ -83,6 +83,11 @@ class ScannerFlow(TestCase):
         with self.assertRaises(ValueError):
             validate(dict(self.data, total="12"))
 
+    def test_scanner_save_reports_calculated_total_mismatch(self):
+        response = self.call("save", bill=dict(self.data, total="5001"))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Calculated total ₹5000.00 does not match", response.data["detail"])
+
     @patch.object(invoice_ocr, "scan", side_effect=ValueError(
         "Install invoice OCR dependencies on this server (missing: rapidocr_onnxruntime)"))
     def test_scan_shows_specific_ocr_server_error(self, scan):

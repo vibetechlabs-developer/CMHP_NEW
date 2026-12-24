@@ -177,25 +177,20 @@ class TallySalesEligibilityView(TallySalesView):
         return Response({"eligible": True, "reason": "Confirmed dispatch evidence found. Preview will validate finance and ledgers."})
 
 
-LIVE_SALES_COMPANY = "CMHP PRIVATE LIMITED"
-
-
 class LiveTallySalesView(TallySalesView):
-    """Live workspace using the existing production preview and posting controls."""
+    """Company-scoped live workspace using protected preview and posting controls."""
 
     def access(self, request, company_id):
         company, config = super().access(request, company_id)
-        if config.get("company") != LIVE_SALES_COMPANY:
-            raise PermissionDenied("Configure the exact live Tally company before continuing.")
         if getattr(settings, "TALLY_PORT", 9000) != 9000:
             raise PermissionDenied("Live Tally requires the local endpoint on port 9000.")
         return company, config
 
     def get(self, request, company_id):
-        company, config = TallySalesView.access(self, request, company_id)
-        if config.get("company") != LIVE_SALES_COMPANY:
-            return Response({"ready": False, "enabled": False, "category": "COMPANY_MISMATCH",
-                             "message": "Configure CMHP PRIVATE LIMITED as the Tally destination."})
+        company, config = self.access(request, company_id)
+        if not config.get("company"):
+            return Response({"ready": False, "enabled": False, "category": "COMPANY_NOT_CONFIGURED",
+                             "message": "Select this ERP company's exact Tally company in Tally Settings."})
         if getattr(settings, "TALLY_PORT", 9000) != 9000:
             return Response({"ready": False, "enabled": False, "category": "CONNECTION_CONFIGURATION",
                              "message": "Live Tally requires the local endpoint on port 9000."})

@@ -17,11 +17,22 @@ class LiveSalesWorkspaceTests(SimpleTestCase):
 
     @patch.object(TallySalesView, "access")
     @patch.object(tally, "send")
-    def test_wrong_destination_never_connects_or_posts(self, send, access):
-        access.return_value = (SimpleNamespace(pk=2, code="CMHP"), {"company": "Other", "operators": [7]})
-        self.assertEqual(self.request().data["category"], "COMPANY_MISMATCH")
+    def test_unmapped_destination_does_not_connect_or_post(self, send, access):
+        access.return_value = (SimpleNamespace(pk=2, code="CMHP"), {"company": "", "operators": [7]})
+        self.assertEqual(self.request().data["category"], "COMPANY_NOT_CONFIGURED")
         self.assertEqual(self.request("post", {"action": "post", "id": 42}).status_code, 403)
         send.assert_not_called()
+
+    @patch.object(TallySalesView, "access")
+    @patch.object(tally, "check_company")
+    def test_each_erp_company_uses_its_own_exact_live_destination(self, check, access):
+        access.return_value = (SimpleNamespace(pk=3, code="TEJ"),
+                               {"company": "TEJ BIOCARE", "operators": [7]})
+        response = self.request()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["company"], "TEJ BIOCARE")
+        self.assertTrue(response.data["ready"])
+        check.assert_called_once_with("TEJ BIOCARE")
 
     @patch.object(tally, "send")
     def test_sample_requests_are_rejected(self, send):

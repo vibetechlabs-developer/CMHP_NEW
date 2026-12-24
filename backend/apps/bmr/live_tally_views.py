@@ -10,7 +10,6 @@ from rest_framework.views import APIView
 
 from . import live_tally as live, tally_sales as tally
 from .views import _get_company_for_page_access
-from .tally_views import LIVE_SALES_COMPANY
 
 
 def requested_day(raw):
@@ -41,10 +40,17 @@ def page(rows, params):
 
 
 def tally_company_name(company):
-    mapping = settings.TALLY_COMPANY_NAMES
-    if not isinstance(mapping, dict):
-        raise tally.Blocked("Tally company mapping is invalid.", "CONNECTION_CONFIGURATION")
-    name = mapping.get(company.code, company.legal_name)
+    # Tally Settings stores an exact, administrator-selected destination per
+    # ERP company. Prefer it so separate ERP companies can each connect to
+    # their own open Tally company without changing company master data.
+    mapping = getattr(company, "tallymapping", None)
+    if mapping is not None:
+        name = mapping.destination
+    else:
+        names = settings.TALLY_COMPANY_NAMES
+        if not isinstance(names, dict):
+            raise tally.Blocked("Tally company mapping is invalid.", "CONNECTION_CONFIGURATION")
+        name = names.get(company.code, company.legal_name)
     if not isinstance(name, str) or not name.strip():
         raise tally.Blocked("Tally company name is invalid.", "CONNECTION_CONFIGURATION")
     return name.strip()
@@ -63,8 +69,6 @@ class LiveTallyView(APIView):
         params = request.query_params
         try:
             expected = tally_company_name(company)
-            if expected != LIVE_SALES_COMPANY:
-                raise tally.Blocked("Configure CMHP PRIVATE LIMITED as the live Tally destination.", "COMPANY_MISMATCH")
             info = live.verify_company(expected)
             if resource == "company":
                 return Response({"company": info, "read_only": True})
