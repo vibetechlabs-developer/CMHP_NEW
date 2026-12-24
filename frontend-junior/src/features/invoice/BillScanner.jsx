@@ -331,6 +331,7 @@ function Scanner({ companyId, close }) {
               {masters[bill.kind].map(name => <option key={name}>{name}</option>)}
             </select>
           </label></div>}
+          <p className="scan-lines-hint">Item details are shown in separate columns. Scroll horizontally to review every field →</p>
           <div className="scan-lines"><table><thead><tr>{Object.values(columns).map(c => <th key={c}>{c}</th>)}<th>Tax ₹</th><th>Line total ₹</th><th/></tr></thead>
             <tbody>{bill.items.map((item, i) => <tr key={i}>{Object.entries(columns).map(([k, title]) => <td key={k}>
               <input aria-label={title+' '+(i+1)} inputMode={['qty', 'rate', 'gst'].includes(k) ? 'decimal' : 'text'} value={item[k] || ''}

@@ -9,10 +9,28 @@
 .bill-scan .scan-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .bill-scan label,.bill-scan th{font-size:13px;font-weight:600;color:#34506c;text-align:left}
 .bill-scan .scan-fields input,.bill-scan select,.bill-scan td input{display:block;width:100%;box-sizing:border-box;padding:9px 7px;border-radius:7px;border:1px solid #cad9e8;background:white;font:14px system-ui;color:#143451}
-.bill-scan .scan-lines{overflow:auto}
-.bill-scan table{min-width:900px;table-layout:fixed;width:100%}
-.bill-scan th:first-child{width:36%}
-.bill-scan th:last-child{width:30px}
+.bill-scan .scan-lines{width:100%;max-width:100%;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;padding:2px 0 10px}
+.bill-scan .scan-lines table{width:1500px;min-width:1500px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.bill-scan .scan-lines th,.bill-scan .scan-lines td{box-sizing:border-box;padding:9px 8px;white-space:nowrap;vertical-align:middle}
+.bill-scan .scan-lines th{background:#f3f8fc}
+.bill-scan .scan-lines td input{min-width:0;min-height:42px}
+.bill-scan .scan-lines th:nth-child(1),.bill-scan .scan-lines td:nth-child(1){width:300px}
+.bill-scan .scan-lines th:nth-child(2),.bill-scan .scan-lines td:nth-child(2){width:95px}
+.bill-scan .scan-lines th:nth-child(3),.bill-scan .scan-lines td:nth-child(3){width:105px}
+.bill-scan .scan-lines th:nth-child(4),.bill-scan .scan-lines td:nth-child(4),
+.bill-scan .scan-lines th:nth-child(5),.bill-scan .scan-lines td:nth-child(5){width:105px}
+.bill-scan .scan-lines th:nth-child(6),.bill-scan .scan-lines td:nth-child(6){width:90px}
+.bill-scan .scan-lines th:nth-child(7),.bill-scan .scan-lines td:nth-child(7){width:75px}
+.bill-scan .scan-lines th:nth-child(8),.bill-scan .scan-lines td:nth-child(8){width:78px}
+.bill-scan .scan-lines th:nth-child(9),.bill-scan .scan-lines td:nth-child(9){width:100px}
+.bill-scan .scan-lines th:nth-child(10),.bill-scan .scan-lines td:nth-child(10){width:85px}
+.bill-scan .scan-lines th:nth-child(11),.bill-scan .scan-lines td:nth-child(11){width:75px}
+.bill-scan .scan-lines th:nth-child(12),.bill-scan .scan-lines td:nth-child(12){width:120px}
+.bill-scan .scan-lines th:nth-child(13),.bill-scan .scan-lines td:nth-child(13){width:135px}
+.bill-scan .scan-lines th:nth-child(14),.bill-scan .scan-lines td:nth-child(14){width:40px}
+.bill-scan .scan-lines td:nth-child(n+12){font-variant-numeric:tabular-nums;text-align:right}
+.bill-scan .scan-lines td:last-child{text-align:center}
+.bill-scan .scan-lines-hint{margin:0 0 7px;color:#55718b;font-size:12px}
 .bill-scan .scan-link,.bill-scan td button{cursor:pointer;border:0;padding:10px 4px;color:#1262c8;background:none;font-weight:600}
 .bill-scan .scan-totals,.bill-scan .scan-preview{background:#ebf8f4;color:#095f52;justify-content:space-between;padding:12px;border-radius:9px;margin:12px 0}
 .bill-scan .scan-footer{width:100%;justify-content:flex-end}
