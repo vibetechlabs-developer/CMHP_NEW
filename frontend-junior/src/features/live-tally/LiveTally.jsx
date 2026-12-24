@@ -22,7 +22,7 @@ function errorText(error) {
 }
 export function LiveTallyWorkspace({ companyId, admin = false, modal = false, close }) {
   const today = isoDay(new Date())
-  const [tab, setTab] = useState('Company')
+  const [tab, setTab] = useState(modal ? 'Sales invoices' : 'Company')
   const [info, setInfo] = useState(null)
   const [connectionError, setConnectionError] = useState('')
   const [connectionStatus, setConnectionStatus] = useState('Checking connection')
