@@ -15,7 +15,7 @@ from apps.audit.services import record
 from apps.companies.models import CompanyMembership
 from . import tally_sales as tally
 from . import tally_sync as sync
-from .tally_policy import issued
+from .tally_policy import issued, source as invoice_source
 from .models import TallyMapping
 from .views import _get_company_for_page_access, BMR_EDIT, BATCH_PLANS_EDIT
 
@@ -152,6 +152,29 @@ class TallySalesView(sync.Diagnostics, APIView):
         with transaction.atomic():
             record(**meta, action="tally.posted", after={"voucher": number})
         return Response({"voucher": number})
+
+
+@method_decorator(never_cache, name="dispatch")
+class TallySalesEligibilityView(TallySalesView):
+    """Read-only dispatch eligibility for a persisted invoice document ID."""
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, company_id, document_id):
+        company, config = self.access(request, company_id)
+        if not config.get("company") or request.user.pk not in config.get("operators", []):
+            raise PermissionDenied("Tally posting is not configured for this operator.")
+        previous = events(company, document_id).order_by("-pk").first()
+        if previous:
+            reason = ("This invoice was already posted to Tally." if previous.action == "tally.posted"
+                      else "A posting was attempted. Check Tally Day Book before retrying.")
+            return Response({"eligible": False, "reason": reason})
+        try:
+            invoice_source(company, document_id)
+        except (tally.Blocked, KeyError, TypeError, ValueError):
+            return Response({"eligible": False, "reason": (
+                "No current confirmed dispatch evidence for this completed invoice. "
+                "Confirm dispatch and check the saved invoice.")})
+        return Response({"eligible": True, "reason": "Confirmed dispatch evidence found. Preview will validate finance and ledgers."})
 
 
 def fiscal_year(day):

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import api from '../../api/axios'
 import Button from '../../components/Button'
 import Modal from '../inventory/components/Modal'
@@ -9,120 +9,117 @@ import { formatINR } from '../../utils/formatters'
 export default function TallySales({ companyId, admin }) {
   const [open, setOpen] = useState(false)
   return <>
-    <Button variant="secondary" onClick={() => setOpen(true)}>Tally</Button>
+    <Button variant="secondary" onClick={() => setOpen(true)}>Tally Sales</Button>
     {open && <SalesPanel companyId={companyId} admin={admin} close={() => setOpen(false)} />}
   </>
 }
 
 function SalesPanel({ companyId, admin, close }) {
-  const [historyOpen, setHistoryOpen] = useState(false)
-  const [settings, setSettings] = useState(false)
+  const [panel, setPanel] = useState('')
   const [status, setStatus] = useState(null)
   const [rows, setRows] = useState([])
   const [id, setId] = useState('')
+  const [eligibility, setEligibility] = useState(null)
   const [preview, setPreview] = useState(null)
+  const [confirmed, setConfirmed] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState('')
-  const [sample, setSample] = useState(null)
   const base = `/v1/companies/${companyId}/`
   const url = base + 'tally-sales/'
   const bill = preview?.bill
 
-  async function act(action) {
-    if (busy) return
-    setBusy(action)
-    setMessage('')
-    setPreview(null)
-    if (action === 'check') setSample(null)
-    try {
-      if (action === 'check') {
-        setStatus(null)
-        setRows([])
-        setId('')
-        const result = await api.get(url)
-        setStatus(result.data)
-        if (result.data.enabled && result.data.ready) {
-          const history = await api.get(base + 'invoice-history/')
-          setRows(history.data.results.filter(row => row.status === 'COMPLETED' && row.has_sheet))
-        }
-      } else {
-        const source = sample ? { sample: true, qty: Number(sample.qty), rate: Number(sample.rate) } : { id: Number(id) }
-        const { data } = await api.post(url, { action, ...source, token: preview?.token }, { timeout: 60000 })
-        if (action === 'preview') setPreview(data)
-        else if (typeof data?.voucher !== 'string' || !data.voucher.trim()) {
-          setMessage('Result unknown. Check Tally Day Book before taking further action.')
-        } else if (sample) {
-          setSample(null)
-          setStatus({ ...status, sample_result: 'Verified sample voucher ' + data.voucher })
-        } else setMessage('Confirmed in Tally · Sales voucher ' + data.voucher)
-      }
-    } catch (err) {
-      const detail = err.response?.data?.detail
-      setMessage(typeof detail === 'string' ? detail : action === 'post'
-        ? 'Result unknown. Check Tally Day Book before taking further action.'
-        : 'Unable to complete the check. Verify the ERP server and access.')
-    } finally {
-      setBusy('')
+  useEffect(() => {
+    setEligibility(null)
+    if (!id) return
+    const row = rows.find(item => String(item.id) === id)
+    if (!row || row.status !== 'COMPLETED' || !row.has_sheet) {
+      setEligibility({ eligible: false, reason: 'A completed invoice with a saved sheet is required.' })
+      return
     }
+    const controller = new AbortController()
+    api.get(url + 'eligibility/' + id + '/', { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setEligibility(data) })
+      .catch(() => {
+        if (!controller.signal.aborted) setEligibility({
+          eligible: false, reason: 'Unable to verify confirmed dispatch evidence. Refresh and try again.',
+        })
+      })
+    return () => controller.abort()
+  }, [id, rows, url])
+
+  async function check() {
+    if (busy) return
+    setBusy('check'); setMessage(''); setStatus(null); setRows([]); setId('')
+    setPreview(null); setConfirmed(false)
+    try {
+      const { data } = await api.get(url)
+      setStatus(data)
+      if (data.enabled && data.ready) {
+        const history = await api.get(base + 'invoice-history/')
+        setRows(history.data.results)
+      }
+    } catch {
+      setMessage('Unable to check the connection or load saved invoice history.')
+    } finally { setBusy('') }
   }
 
-  if (historyOpen && admin) return <TallyHistory base={base} close={() => setHistoryOpen(false)} />
-  if (settings) return <TallySettings companyId={companyId} close={() => setSettings(false)}
-    saved={() => { setSettings(false); act('check') }} />
-  return <Modal title="Tally.ERP 9 · Sales" onClose={() => !busy && close()} maxWidth="620px"
+  async function act(action) {
+    if (busy || !eligibility?.eligible || (action === 'post' && (!preview || !confirmed))) return
+    setBusy(action); setMessage(''); setConfirmed(false)
+    if (action === 'preview') setPreview(null)
+    try {
+      const { data } = await api.post(url, { action, id: Number(id), token: preview?.token }, { timeout: 60000 })
+      if (action === 'preview') setPreview(data)
+      else {
+        setPreview(null)
+        setEligibility({ eligible: false, reason: 'Check Tally Day Book before any further attempt.' })
+        setMessage(typeof data?.voucher === 'string' && data.voucher.trim()
+          ? 'Confirmed in Tally · Sales voucher ' + data.voucher
+          : 'Result unknown. Check Tally Day Book before taking further action.')
+      }
+    } catch (err) {
+      setPreview(null)
+      const detail = err.response?.data?.detail
+      setMessage(action === 'post' ? 'Posting could not be confirmed. Check Tally Day Book before retrying.'
+        : typeof detail === 'string' ? detail : 'Preview failed. Check the invoice and Tally settings.')
+      if (action === 'post') setEligibility({ eligible: false, reason: 'Reconcile the posting attempt before retrying.' })
+    } finally { setBusy('') }
+  }
+
+  if (panel === 'history') return <TallyHistory base={base} close={() => setPanel('')} />
+  if (panel === 'settings') return <TallySettings companyId={companyId} close={() => setPanel('')}
+    saved={() => { setPanel(''); check() }} />
+  return <Modal title="Tally Sales · ERP 9" onClose={() => !busy && close()} maxWidth="620px"
     footer={<>
       <Button variant="secondary" disabled={!!busy} onClick={close}>Close</Button>
-      {bill && <Button disabled={!!busy} onClick={() => act('post')}>{bill.sample ? 'Post test voucher' : 'Confirm & post'} {formatINR(bill.total)}</Button>}
+      {bill && <Button disabled={!!busy || !confirmed || !eligibility?.eligible} onClick={() => act('post')}>
+        Confirm &amp; post {formatINR(bill.total)}
+      </Button>}
     </>}>
     <div style={{ display: 'grid', gap: 16, padding: '8px 0', lineHeight: 1.55 }}>
+      <p>Preview a saved, dispatch-confirmed invoice. Posting creates a real accounting Sales voucher.</p>
       <div>
-        <strong>Sales accounting only</strong>
-        <p>Use the invoice issued at confirmed dispatch. No stock movements or ledger creation.</p>
-      </div>
-      <div style={{ padding: 16, borderRadius: 10, background: '#eff6ff', color: '#17365d' }}>
-        <Button variant="secondary" disabled={!!busy} onClick={() => act('check')}>Check connection</Button>
-        {admin && <Button disabled={!!busy} onClick={() => { setPreview(null); setSettings(true) }}>Tally Settings</Button>}
-        {admin && <Button disabled={!!busy} onClick={() => { setPreview(null); setHistoryOpen(true) }}>Sync history</Button>}
-        {status && <div role="status" style={{ marginTop: 10 }}>
-          <strong>{status.code} → {status.company || 'Unmapped'}</strong>
+        <Button variant="secondary" disabled={!!busy} onClick={check}>Check connection</Button>
+        {admin && <Button disabled={!!busy} onClick={() => { setPreview(null); setPanel('settings') }}>Tally Settings</Button>}
+        {admin && <Button disabled={!!busy} onClick={() => { setPreview(null); setPanel('history') }}>Sync history</Button>}
+        {status && <div role="status"><strong>{status.code} → {status.company || 'Unmapped'}</strong>
           <div>{status.message}</div>
-          {!status.enabled && <small>Posting disabled. Ask your ERP administrator to map the company and authorised operators.</small>}
+          {!status.enabled && <small>Posting disabled. Ask an administrator to configure posting access.</small>}
         </div>}
       </div>
-      {status?.sample && <section style={{ padding: 16, background: '#fff8e8', color: '#68400d', borderRadius: 10, display: 'grid', gap: 10 }}>
-        <strong>Test company only · CMHP-DEMO-001</strong>
-        {status.sample_result ? <div role="status">{status.sample_result} · Check Day Book for 1 April 2026.</div> : <>
-          <div>Try a sales voucher without creating an ERP order. The final button writes once to CMHP PHARMA TEST.</div>
-          {!sample ? <Button disabled={!!busy} onClick={() => {
-            setPreview(null); setMessage(''); setSample({ qty: '20', rate: '70' })
-          }}>Try a sample bill</Button> : <>
-            <div>XYZ Medical · 1 April 2026 · TEST PRODUCT 001 · GST 0%</div>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-              {['qty', 'rate'].map(key => <label key={key}>{key === 'qty' ? 'Quantity (NOS)' : 'Rate (₹)'}
-                <input type="number" min="1" max="100" step="1" value={sample[key]} disabled={!!busy}
-                  style={{ display: 'block', width: 126, borderRadius: 6, padding: 8, border: '1px solid #c7b997' }}
-                  onChange={e => { setSample({ ...sample, [key]: e.target.value }); setPreview(null); setMessage('') }} />
-              </label>)}
-            </div>
-            <strong>Total {formatINR(Number(sample.qty) * Number(sample.rate))}</strong>
-            <div><Button disabled={!!busy} onClick={() => act('preview')}>Preview test bill</Button>
-              <Button variant="secondary" disabled={!!busy} onClick={() => {
-                setPreview(null); setSample(null); setMessage('')
-              }}>Cancel sample</Button></div>
-          </>}
-        </>}
-      </section>}
-      {!sample && status?.ready && status.enabled && !busy && (rows.length ? <>
-        <label>Completed invoice
-          <select value={id} style={{ width: '100%', padding: 10 }} onChange={event => {
-            setId(event.target.value); setPreview(null); setMessage('')
+      {status?.ready && status.enabled && <>
+        {rows.length ? <label>Saved invoice
+          <select value={id} style={{ width: '100%', padding: 10 }} disabled={!!busy} onChange={event => {
+            setId(event.target.value); setEligibility(null); setPreview(null); setConfirmed(false); setMessage('')
           }}>
             <option value="">Select an invoice…</option>
-            {rows.map(row => <option key={row.id} value={row.id}>{row.number} · {row.customer} · {row.date}</option>)}
+            {rows.map(row => <option key={row.id} value={row.id}>{row.number || 'Draft'} · {row.customer} · {row.date}</option>)}
           </select>
-        </label>
-        <Button variant="secondary" disabled={!id} onClick={() => act('preview')}>Check ledgers &amp; preview</Button>
-      </> : <p>No completed invoices with saved sheets.</p>)}
+        </label> : <p>No saved invoices found.</p>}
+        {id && <p role="status">{eligibility?.reason || 'Checking dispatch evidence…'}</p>}
+        {id && eligibility?.eligible && <Button variant="secondary" disabled={!!busy}
+          onClick={() => act('preview')}>Check ledgers &amp; preview</Button>}
+      </>}
       {bill && <div>
         <strong>{bill.reference} · {bill.date} · {bill.company}</strong>
         <table className="inv-table"><thead><tr><th>Ledger</th><th>Debit</th><th>Credit</th></tr></thead>
@@ -131,7 +128,9 @@ function SalesPanel({ companyId, admin, close }) {
             <td>{Number(entry.amount) > 0 ? formatINR(Number(entry.amount)) : '—'}</td>
           </tr>)}</tbody>
         </table>
-        <small>Check each ledger. Confirmation creates a real sales voucher. Preview expires in 3 minutes.</small>
+        <small>Preview expires in 3 minutes.</small>
+        <label><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+          {' '}I checked the company, invoice and ledger entries.</label>
       </div>}
       {(busy || message) && <div role="status">{busy ? 'Working…' : message}</div>}
     </div>

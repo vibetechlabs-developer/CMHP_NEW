@@ -4,7 +4,7 @@ import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/compa
 import { computeSheetGrandTotal, resolveDueDate } from './invoiceService'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import api from '../../api/axios'
-import TallyDemo from './TallyDemo'
+import InvoiceTallyActions from './InvoiceTallyActions'
 import BillScanner from './BillScanner'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
@@ -929,7 +929,7 @@ export default function Invoice() {
               {showHistory ? 'Hide Invoice History' : 'Invoice History'}
             </Button>
             {canEditInvoice && compId && <BillScanner key={'scan-' + compId} companyId={compId} />}
-            {canEditInvoice && compId && <TallyDemo key={compId} companyId={compId} admin={isSuperuser} />}
+            {canEditInvoice && compId && <InvoiceTallyActions key={compId} companyId={compId} admin={isSuperuser} />}
             {canEditInvoice && <Button onClick={openCreate}>+ Create Invoice</Button>}
           </div>
         </div>
