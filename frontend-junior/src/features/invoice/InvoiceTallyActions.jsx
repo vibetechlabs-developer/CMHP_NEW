@@ -1,11 +1,9 @@
-import { useState } from 'react'
-import Button from '../../components/Button'
-import { LiveTallyWorkspace } from '../live-tally/LiveTally'
+import TallySales from './TallySales'
+import TallyDemo from './TallyDemo'
 
 export default function InvoiceTallyActions({ companyId, admin }) {
-  const [open, setOpen] = useState(false)
   return <>
-    <Button variant="secondary" onClick={() => setOpen(true)}>Live Tally</Button>
-    {open && <LiveTallyWorkspace companyId={companyId} admin={admin} modal close={() => setOpen(false)} />}
+    <TallySales key={'sales-' + companyId} companyId={companyId} admin={admin} />
+    <TallyDemo key={'demo-' + companyId} companyId={companyId} admin={admin} />
   </>
 }
