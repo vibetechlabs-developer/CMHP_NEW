@@ -1,5 +1,5 @@
 from django.urls import path
-from .tally_views import TallySalesView, TallySalesEligibilityView, TallySettingsView
+from .tally_views import LiveTallySalesView, TallySalesView, TallySalesEligibilityView, TallySettingsView
 from .live_tally_views import LiveTallyView
 from .scanned_invoices import ScanView
 from .tally_history import History, AdjustmentReview
@@ -39,6 +39,7 @@ urlpatterns = [
     path("<int:company_id>/invoice-scanner/", ScanView.as_view(), name="invoice-scanner"),
     path("<int:company_id>/tally-settings/", TallySettingsView.as_view(), name="tally-settings"),
     path("<int:company_id>/tally-sales/", TallySalesView.as_view(), name="tally-sales"),
+    path("<int:company_id>/live-tally-sales/", LiveTallySalesView.as_view(), name="live-tally-sales"),
     path("<int:company_id>/tally-sales/eligibility/<int:document_id>/",
          TallySalesEligibilityView.as_view(), name="tally-sales-eligibility"),
     path("<int:company_id>/revisions/<str:kind>/<int:document_id>/", RevisionHistoryView.as_view(), name="document-revisions"),

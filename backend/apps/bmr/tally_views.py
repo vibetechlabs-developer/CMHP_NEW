@@ -177,6 +177,48 @@ class TallySalesEligibilityView(TallySalesView):
         return Response({"eligible": True, "reason": "Confirmed dispatch evidence found. Preview will validate finance and ledgers."})
 
 
+LIVE_SALES_COMPANY = "CMHP PRIVATE LIMITED"
+
+
+class LiveTallySalesView(TallySalesView):
+    """Live workspace using the existing production preview and posting controls."""
+
+    def access(self, request, company_id):
+        company, config = super().access(request, company_id)
+        if config.get("company") != LIVE_SALES_COMPANY:
+            raise PermissionDenied("Configure the exact live Tally company before continuing.")
+        return company, config
+
+    def get(self, request, company_id):
+        company, config = TallySalesView.access(self, request, company_id)
+        if config.get("company") != LIVE_SALES_COMPANY:
+            return Response({"ready": False, "enabled": False, "category": "COMPANY_MISMATCH",
+                             "message": "Configure CMHP PRIVATE LIMITED as the Tally destination."})
+        raw = request.query_params.get("invoice_id")
+        if raw is None:
+            return super().get(request, company_id)
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 18 or int(raw) < 1:
+            return Response({"detail": "Select a saved invoice."}, status=400)
+        if request.user.pk not in config.get("operators", []):
+            raise PermissionDenied("Tally posting is not configured for this operator.")
+        previous = events(company, int(raw)).order_by("-pk").first()
+        if previous:
+            if previous.action == "tally.posted":
+                return Response({"status": "posted", "reason": "Already verified in Tally.",
+                                 "voucher": (previous.after or {}).get("voucher")})
+            return Response({"status": "failed", "reason": "Posting was attempted. Reconcile in Tally Day Book before any further action."})
+        try:
+            invoice_source(company, int(raw))
+        except (tally.Blocked, KeyError, TypeError, ValueError):
+            return Response({"status": "blocked", "reason": "No current confirmed dispatch evidence for this completed invoice."})
+        return Response({"status": "pending", "reason": "Dispatch confirmed. Finance and Tally validation required."})
+
+    def post(self, request, company_id):
+        if not isinstance(request.data, dict) or "sample" in request.data:
+            return Response({"detail": "Only saved ERP invoices are supported."}, status=400)
+        return super().post(request, company_id)
+
+
 def fiscal_year(day):
     return int(day[:4]) - (int(day[5:7]) < 4)
 

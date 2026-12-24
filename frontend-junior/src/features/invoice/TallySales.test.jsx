@@ -1,120 +1,89 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import api from '../../api/axios'
 import TallySales from './TallySales'
 
-it('previews a persisted dispatch-confirmed invoice and requires review before posting', async () => {
-  vi.clearAllMocks()
-  api.get.mockResolvedValueOnce({ data: { ready: true, enabled: true, company: 'CMHP PRIVATE LIMITED' } })
-    .mockResolvedValueOnce({ data: { results: [{ id: 42, number: 'INV-1', status: 'COMPLETED', has_sheet: true }] } })
-    .mockResolvedValueOnce({ data: { eligible: true, reason: 'Confirmed dispatch evidence found.' } })
-  api.post.mockResolvedValueOnce({ data: { token: 'test', bill: {
-    reference: 'INV-1', total: '1400.00', entries: [],
-  } } })
-  render(<TallySales companyId={3} admin />)
-  fireEvent.click(screen.getByText('Tally Sales'))
-  fireEvent.click(screen.getByText('Check connection'))
-  fireEvent.change(await screen.findByLabelText('Saved invoice'), { target: { value: '42' } })
-  fireEvent.click(await screen.findByText('Check ledgers & preview'))
-  const post = await screen.findByRole('button', { name: /Confirm & post/ })
-  expect(post.disabled).toBe(true)
-  fireEvent.click(screen.getByLabelText(/I checked the company/))
-  expect(post.disabled).toBe(false)
-  expect(api.post).toHaveBeenCalledWith('/v1/companies/3/tally-sales/',
-    { action: 'preview', id: 42, token: undefined }, expect.anything())
-  expect(api.post).toHaveBeenCalledTimes(1)
-  cleanup()
-  vi.clearAllMocks()
-})
-
 vi.mock('../../api/axios', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
+afterEach(() => { cleanup(); vi.resetAllMocks() })
 
-it('blocks a completed invoice without confirmed dispatch evidence', async () => {
-  api.get.mockResolvedValueOnce({ data: { ready: true, enabled: true } })
-    .mockResolvedValueOnce({ data: { results: [{ id: 7, number: 'INV-7', status: 'COMPLETED', has_sheet: true }] } })
-    .mockResolvedValueOnce({ data: { eligible: false, reason: 'No current confirmed dispatch evidence.' } })
-  render(<TallySales companyId={3} />)
+const url = '/v1/companies/2/live-tally-sales/'
+const invoice = id => ({ id, number: 'INV-' + id, customer: 'Customer', date: '2026-11-01',
+  total: '1180', status: 'COMPLETED', has_sheet: true })
+const preview = id => ({ token: 'signed-' + id, bill: { company: 'CMHP PRIVATE LIMITED',
+  reference: 'INV-' + id, date: '2026-11-01', party: 'Customer', total: '1180',
+  entries: [{ role: 'party', ledger: 'Customer', amount: '-1180' }] } })
+const response = data => ({ data })
+
+async function openAndConnect() {
+  api.get.mockResolvedValueOnce(response({ ready: true, enabled: true, company: 'CMHP PRIVATE LIMITED' }))
+  render(<TallySales companyId={2} />)
   fireEvent.click(screen.getByText('Tally Sales'))
-  fireEvent.click(screen.getByText('Check connection'))
-  fireEvent.change(await screen.findByLabelText('Saved invoice'), { target: { value: '7' } })
-  expect(await screen.findByText('No current confirmed dispatch evidence.')).toBeTruthy()
-  expect(screen.queryByText('Check ledgers & preview')).toBeNull()
+  fireEvent.click(screen.getByText('Refresh connection'))
+  await screen.findByText('Connected')
+}
+
+it('blocks scanning when the actual company is wrong', async () => {
+  api.get.mockResolvedValueOnce(response({ ready: true, enabled: true, company: 'Other' }))
+  render(<TallySales companyId={2} />)
+  fireEvent.click(screen.getByText('Tally Sales'))
+  fireEvent.click(screen.getByText('Refresh connection'))
+  await screen.findByText('Wrong company')
+  expect(screen.getByText('Scan invoices').disabled).toBe(true)
   expect(api.post).not.toHaveBeenCalled()
-  cleanup()
-  vi.clearAllMocks()
 })
 
-it('explains incomplete saved invoices without requesting a preview', async () => {
-  api.get.mockResolvedValueOnce({ data: { ready: true, enabled: true } })
-    .mockResolvedValueOnce({ data: { results: [{ id: 8, status: 'SAVED', has_sheet: true }] } })
-  render(<TallySales companyId={3} />)
-  fireEvent.click(screen.getByText('Tally Sales'))
-  fireEvent.click(screen.getByText('Check connection'))
-  fireEvent.change(await screen.findByLabelText('Saved invoice'), { target: { value: '8' } })
-  expect(await screen.findByText(/completed invoice with a saved sheet/)).toBeTruthy()
-  expect(api.post).not.toHaveBeenCalled()
-  cleanup()
-  vi.clearAllMocks()
+it('scans, selects only eligible invoices and requires review and confirmation', async () => {
+  await openAndConnect()
+  api.get.mockResolvedValueOnce(response({ results: [invoice(1), invoice(2), invoice(3)] }))
+    .mockResolvedValueOnce(response({ status: 'pending' }))
+    .mockResolvedValueOnce(response({ status: 'blocked', reason: 'Dispatch missing' }))
+    .mockResolvedValueOnce(response({ status: 'posted', voucher: 'V-3' }))
+  api.post.mockResolvedValueOnce(response(preview(1))).mockResolvedValueOnce(response(preview(1)))
+  fireEvent.click(screen.getByText('Scan invoices'))
+  await screen.findByText('Dispatch missing')
+  await screen.findByText('· V-3')
+  expect(screen.getByLabelText('Select INV-2').disabled).toBe(true)
+  expect(screen.getByLabelText('Select INV-3').disabled).toBe(true)
+  fireEvent.click(screen.getByLabelText(/Select all eligible/))
+  fireEvent.click(screen.getByText('Review selected (1)'))
+  const push = await screen.findByText('Push to Live Tally')
+  expect(push.disabled).toBe(true)
+  expect(api.post).toHaveBeenCalledTimes(2)
+  expect(api.post).toHaveBeenCalledWith(url, { action: 'preview', id: 1 }, expect.anything())
+  fireEvent.click(screen.getByLabelText(/I checked the company/))
+  expect(push.disabled).toBe(false)
 })
 
-it('shows a read-only connection without allowing posting for unmapped companies', async () => {
-  api.get.mockResolvedValueOnce({ data: { code: 'QA', ready: false, enabled: false, message: 'Read only.' } })
-  render(<TallySales companyId={3} />)
-  fireEvent.click(screen.getByText('Tally Sales'))
-  fireEvent.click(screen.getByText('Check connection'))
-  expect(await screen.findByText('Read only.')).toBeTruthy()
-  expect(api.get).toHaveBeenCalledWith('/v1/companies/3/tally-sales/')
-  expect(screen.queryByText(/Confirm & post/)).toBeNull()
-  expect(api.post).not.toHaveBeenCalled()
-  cleanup()
+it('stops the batch after an uncertain post and never retries it', async () => {
+  await openAndConnect()
+  api.get.mockResolvedValueOnce(response({ results: [invoice(1), invoice(2)] }))
+    .mockResolvedValueOnce(response({ status: 'pending' }))
+    .mockResolvedValueOnce(response({ status: 'pending' }))
+  api.post.mockImplementation(async (_url, data) => {
+    if (data.action === 'post') throw new Error('timeout')
+    return response(preview(data.id))
+  })
+  fireEvent.click(screen.getByText('Scan invoices'))
+  await screen.findByLabelText('Select INV-2')
+  await waitFor(() => expect(screen.getByLabelText('Select INV-2').disabled).toBe(false))
+  fireEvent.click(screen.getByLabelText(/Select all eligible/))
+  fireEvent.click(screen.getByText('Review selected (2)'))
+  await screen.findByLabelText(/I checked the company/)
+  fireEvent.click(screen.getByLabelText(/I checked the company/))
+  fireEvent.click(screen.getByText('Push to Live Tally'))
+  await screen.findByText(/Posting could not be confirmed/)
+  await screen.findByText(/Not attempted/)
+  expect(api.post.mock.calls.filter(([, data]) => data.action === 'post')).toHaveLength(1)
 })
 
-it('loads ledgers and saves a read-only destination without posting', async () => {
-  api.get.mockResolvedValueOnce({ data: {
-    code: 'CMHP', current: {}, version: 0, users: { 1: 'Example' },
-    companies: ['Test'], options: { sales: ['Sales Account'] },
-  } }).mockResolvedValueOnce({ data: { ready: true, enabled: false, company: 'Test' } })
-  api.post.mockResolvedValueOnce({ data: { version: 1 } })
-  render(<TallySales companyId={3} admin />)
-  fireEvent.click(screen.getByText('Tally Sales'))
-  fireEvent.click(screen.getByText('Tally Settings'))
-  fireEvent.change(await screen.findByLabelText('Tally company'), { target: { value: 'Test' } })
-  fireEvent.change(screen.getByLabelText('Sales'), { target: { value: 'Sales Account' } })
-  fireEvent.click(screen.getByText('Save read-only mapping'))
-  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/v1/companies/3/tally-settings/',
-    { company: 'Test', sales: 'Sales Account', confirm: false, operators: [], version: 0 }, expect.anything()))
-  await screen.findByText(/Posting disabled/)
-  cleanup()
-})
-
-it('does not confirm a post without a voucher number', async () => {
-  api.get.mockResolvedValueOnce({ data: { ready: true, enabled: true } })
-    .mockResolvedValueOnce({ data: { results: [{ id: 42, status: 'COMPLETED', has_sheet: true }] } })
-    .mockResolvedValueOnce({ data: { eligible: true } })
-  api.post.mockResolvedValueOnce({ data: { token: 'test', bill: {
-    reference: 'INV-1', total: '1400.00', entries: [],
-  } } }).mockResolvedValueOnce({ data: {} })
-  render(<TallySales companyId={3} admin />)
-  fireEvent.click(screen.getByText('Tally Sales'))
-  fireEvent.click(screen.getByText('Check connection'))
-  fireEvent.change(await screen.findByLabelText('Saved invoice'), { target: { value: '42' } })
-  fireEvent.click(await screen.findByText('Check ledgers & preview'))
-  fireEvent.click(await screen.findByLabelText(/I checked the company/))
-  fireEvent.click(screen.getByRole('button', { name: /Confirm & post/ }))
-  expect(await screen.findByText(/Result unknown/)).toBeTruthy()
-  expect(screen.queryByText(/Verified sample voucher/)).toBeNull()
-  cleanup()
-})
-
-it('opens read-only sync history and pages within the selected company', async () => {
-  api.get.mockResolvedValueOnce({ data: { count: 21, page: 1, pages: 2, results: [] } })
-    .mockResolvedValueOnce({ data: { count: 21, page: 2, pages: 2, results: [] } })
-  render(<TallySales companyId={3} admin />)
+it('keeps administrative sync history available in the live workspace', async () => {
+  api.get.mockResolvedValueOnce(response({ count: 21, page: 1, pages: 2, results: [] }))
+    .mockResolvedValueOnce(response({ count: 21, page: 2, pages: 2, results: [] }))
+  render(<TallySales companyId={2} admin />)
   fireEvent.click(screen.getByText('Tally Sales'))
   fireEvent.click(screen.getByText('Sync history'))
   fireEvent.click(await screen.findByText('Next'))
-  expect(await screen.findByText(/Page 2 of 2/)).toBeTruthy()
-  expect(api.get).toHaveBeenLastCalledWith('/v1/companies/3/tally-history/',
+  await screen.findByText(/Page 2 of 2/)
+  expect(api.get).toHaveBeenLastCalledWith('/v1/companies/2/tally-history/',
     expect.objectContaining({ params: { page: 2 } }))
-  cleanup()
 })
