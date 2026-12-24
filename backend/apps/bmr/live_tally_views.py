@@ -85,4 +85,10 @@ class LiveTallyView(APIView):
             return Response({"detail": "Unknown resource."}, status=404)
         except tally.Blocked as exc:
             status = 404 if exc.category == "VOUCHER_NOT_FOUND" else 503
-            return Response({"detail": str(exc), "category": exc.category}, status=status)
+            message = str(exc)
+            if exc.category in ("CONNECTION_FAILED", "CONNECTION_TIMEOUT"):
+                message = ("Cannot reach production Tally ERP 9. Open CMHP PRIVATE LIMITED "
+                           "on the Django server and check the local Tally connection."
+                           if exc.category == "CONNECTION_FAILED" else
+                           "Production Tally timed out. Check Tally and retry.")
+            return Response({"detail": message, "category": exc.category}, status=status)

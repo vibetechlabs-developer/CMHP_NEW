@@ -110,7 +110,7 @@ function Report({ companyId }) {
   }
   return <main className="live-tally">
     <header className="lt-header">
-      <div><h1>Live Tally</h1><p>Read-only company reporting from Tally ERP 9</p></div>
+      <div><h1>Live Tally</h1><p>CMHP PRIVATE LIMITED · Production read-only reporting</p></div>
       <button onClick={() => { setCursor(null); setVersion(v => v + 1) }}>Refresh connection</button>
     </header>
     {connectionError && <p className="lt-error" role="alert">{connectionError}</p>}

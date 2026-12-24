@@ -30,7 +30,7 @@ describe('Live Tally', () => {
 
   it('requests vouchers one date at a time', async () => {
     api.get.mockImplementation(url => Promise.resolve({ data: url.endsWith('company/')
-      ? { company: { Name: 'Company' } }
+      ? { company: { Name: 'CMHP PRIVATE LIMITED' } }
       : { results: [{ id: '42', date: '2026-04-01', number: '1', type: 'Sales' }], next_offset: null } }))
     render(<LiveTally />)
     await screen.findByRole('button', { name: 'Vouchers' })

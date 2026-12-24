@@ -18,18 +18,41 @@ def exported(rows=""):
 class LiveTallyTests(SimpleTestCase):
     def test_export_only_and_scoped_date(self):
         with patch.object(tally, "send", return_value=exported()) as send:
-            live.export("Voucher", "A & B", date(2026, 4, 1), 42, entries=True)
+            live.export("Voucher", live.PRODUCTION_COMPANY, date(2026, 4, 1), 42, entries=True)
         root = ET.fromstring(ET.tostring(send.call_args.args[0]))
         self.assertEqual(root.findtext(".//TALLYREQUEST"), "Export")
-        self.assertEqual(root.findtext(".//SVCURRENTCOMPANY"), "A & B")
+        self.assertEqual(root.findtext(".//SVCURRENTCOMPANY"), live.PRODUCTION_COMPANY)
         self.assertEqual(root.findtext(".//SVFROMDATE"), "20260401")
         self.assertEqual(root.findtext(".//SVTODATE"), "20260401")
         self.assertIn("$MasterID = 42", root.findtext(".//SYSTEM"))
         self.assertNotIn("Import", ET.tostring(root, encoding="unicode"))
         with self.assertRaises(ValueError):
-            live.export("Voucher", "A & B")
+            live.export("Voucher", live.PRODUCTION_COMPANY)
         with self.assertRaises(ValueError):
-            live.export("Ledger", "A & B", master_id=1)
+            live.export("Ledger", live.PRODUCTION_COMPANY, master_id=1)
+
+    def test_other_companies_are_rejected_before_export(self):
+        with patch.object(tally, "send") as send:
+            with self.assertRaises(ValueError):
+                live.export("Ledger", "Other")
+            with self.assertRaises(ValueError):
+                live.export("Ledger")
+            with self.assertRaises(tally.Blocked):
+                live.verify_company("Other")
+            send.assert_not_called()
+
+    def test_open_company_must_match_before_scoped_export(self):
+        with patch.object(tally, "send", return_value=exported("<COMPANY NAME='Other'/>")) as send:
+            with self.assertRaises(tally.Blocked):
+                live.verify_company(live.PRODUCTION_COMPANY)
+            self.assertEqual(send.call_count, 1)
+            self.assertEqual(send.call_args.args[0].findtext(".//NATIVEMETHOD"), "Name")
+
+    def test_verified_company_is_scoped(self):
+        with patch.object(tally, "send", return_value=exported('<COMPANY NAME="CMHP PRIVATE LIMITED"/>')) as send:
+            self.assertEqual(live.verify_company(live.PRODUCTION_COMPANY)["Name"], live.PRODUCTION_COMPANY)
+            self.assertIsNone(send.call_args_list[0].args[0].find(".//SVCURRENTCOMPANY"))
+            self.assertEqual(send.call_args_list[1].args[0].findtext(".//SVCURRENTCOMPANY"), live.PRODUCTION_COMPANY)
 
     def test_ledger_balance_methods_and_company_identity(self):
         with patch.object(tally, "send", return_value=exported("<COMPANY NAME='Other'/>")):
@@ -46,11 +69,11 @@ class LiveTallyTests(SimpleTestCase):
                        "<ALLLEDGERENTRIES.LIST><LEDGERNAME>Party</LEDGERNAME><AMOUNT>-100</AMOUNT>"
                        "</ALLLEDGERENTRIES.LIST></VOUCHER><VOUCHER><DATE>20260402</DATE><MASTERID>43</MASTERID></VOUCHER>")
         with patch.object(tally, "send", return_value=xml):
-            self.assertEqual(len(live.voucher_day("Company", date(2026, 4, 1))), 1)
-            self.assertEqual(live.voucher_detail("Company", date(2026, 4, 1), 42)["entries"],
+            self.assertEqual(len(live.voucher_day(live.PRODUCTION_COMPANY, date(2026, 4, 1))), 1)
+            self.assertEqual(live.voucher_detail(live.PRODUCTION_COMPANY, date(2026, 4, 1), 42)["entries"],
                              [{"ledger": "Party", "amount": "-100", "deemed_positive": ""}])
             with self.assertRaises(tally.Blocked):
-                live.voucher_detail("Company", date(2026, 4, 1), 43)
+                live.voucher_detail(live.PRODUCTION_COMPANY, date(2026, 4, 1), 43)
 
     def test_permissions_and_methods(self):
         factory = APIRequestFactory()
