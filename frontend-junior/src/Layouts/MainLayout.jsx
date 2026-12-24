@@ -133,6 +133,15 @@ export const NAV_SECTIONS = [
       },
 
       {
+        label: 'Live Tally',
+        path: '/live-tally',
+        pageKey: 'live_tally',
+        icon: WalletIcon,
+        accent: '#168c80',
+        companyOnly: true,
+      },
+
+      {
         label: 'Dispatch',
         path: '/dispatch',
         pageKey: 'dispatch',

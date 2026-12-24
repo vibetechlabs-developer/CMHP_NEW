@@ -69,6 +69,7 @@ import InvoiceViewPage
 import Invoice
   from '../features/invoice/Invoice'
 
+import LiveTally from '../features/live-tally/LiveTally'
 
 import WorkspaceSelection
   from '../features/workspace/WorkspaceSelection'
@@ -396,6 +397,11 @@ export default function AppRoutes() {
                 <ProductionInvoice />
               </PageRoute>
             }
+          />
+
+          <Route
+            path="/live-tally"
+            element={<PageRoute pageKey="live_tally"><LiveTally /></PageRoute>}
           />
 
           <Route

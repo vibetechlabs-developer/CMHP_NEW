@@ -1,0 +1,88 @@
+from datetime import date
+
+from django.utils.decorators import method_decorator
+from django.views.decorators.cache import never_cache
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from . import live_tally as live, tally_sales as tally
+from .views import _get_company_for_page_access
+
+
+def requested_day(raw):
+    try:
+        day = date.fromisoformat(raw)
+        if day.isoformat() != raw:
+            raise ValueError
+        return day
+    except (TypeError, ValueError):
+        raise ValidationError({"date": "Use YYYY-MM-DD."})
+
+
+def number(raw, default, minimum, maximum):
+    try:
+        result = int(raw) if raw is not None else default
+        if not minimum <= result <= maximum:
+            raise ValueError
+        return result
+    except (ValueError, TypeError):
+        raise ValidationError("Invalid pagination value.")
+
+
+def page(rows, params):
+    offset = number(params.get("offset"), 0, 0, 1_000_000)
+    limit = number(params.get("limit"), 100, 1, 200)
+    return {"results": rows[offset:offset + limit], "total": len(rows),
+            "next_offset": offset + limit if offset + limit < len(rows) else None}
+
+
+@method_decorator(never_cache, name="dispatch")
+class LiveTallyView(APIView):
+    permission_classes = [IsAuthenticated]
+    http_method_names = ["get", "head", "options"]
+
+    def get(self, request, company_id, resource, master_id=None):
+        if not (request.user.is_superuser or getattr(request.user, "page_access_configured", False)):
+            raise PermissionDenied("Live Tally page access must be explicitly configured.")
+        company = _get_company_for_page_access(
+            request, company_id, ("live_tally",))
+        expected = company.legal_name.strip()
+        params = request.query_params
+        try:
+            info = live.verify_company(expected)
+            if resource == "company":
+                return Response({"company": info, "read_only": True})
+            if resource in ("groups", "ledgers"):
+                kind = "Group" if resource == "groups" else "Ledger"
+                period = None
+                if kind == "Ledger" and (params.get("from") or params.get("to")):
+                    period = (requested_day(params.get("from")), requested_day(params.get("to")))
+                    if period[0] > period[1]:
+                        raise ValidationError("Start date must precede end date.")
+                keys = ("Name", "Parent", "PrimaryGroup") if kind == "Group" else (
+                    "Name", "Parent", "OpeningBalance", "ClosingBalance", "GSTIN")
+                rows = [{key: live.value(row, key) for key in keys}
+                        for row in live.export(kind, expected, period=period)]
+                search = (params.get("search") or "").strip().casefold()
+                parent = (params.get("parent") or "").strip().casefold()
+                rows = [row for row in rows if (not search or search in " ".join(row.values()).casefold())
+                        and (not parent or row["Parent"].casefold() == parent)]
+                rows.sort(key=lambda row: row["Name"].casefold())
+                return Response(page(rows, params))
+            if resource == "vouchers":
+                day = requested_day(params.get("date"))
+                if master_id is not None:
+                    return Response(live.voucher_detail(expected, day, master_id))
+                rows = live.voucher_day(expected, day)
+                search = (params.get("search") or "").strip().casefold()
+                kind = (params.get("type") or "").strip().casefold()
+                rows = [row for row in rows if (not kind or row["type"].casefold() == kind)
+                        and (not search or search in " ".join(row.values()).casefold())]
+                rows.sort(key=lambda row: (row["number"], row["id"]))
+                return Response(page(rows, params))
+            return Response({"detail": "Unknown resource."}, status=404)
+        except tally.Blocked as exc:
+            status = 404 if exc.category == "VOUCHER_NOT_FOUND" else 503
+            return Response({"detail": str(exc), "category": exc.category}, status=status)

@@ -1,5 +1,6 @@
 from django.urls import path
 from .tally_views import TallySalesView, TallySettingsView
+from .live_tally_views import LiveTallyView
 from .scanned_invoices import ScanView
 from .tally_history import History, AdjustmentReview
 from .tally_education import EducationView, EducationSettings
@@ -28,6 +29,9 @@ from apps.bmr.views import (
 )
 
 urlpatterns = [
+    path("<int:company_id>/live-tally/vouchers/<int:master_id>/", LiveTallyView.as_view(),
+         {"resource": "vouchers"}, name="live-tally-voucher"),
+    path("<int:company_id>/live-tally/<str:resource>/", LiveTallyView.as_view(), name="live-tally"),
     path("<int:company_id>/tally-education/", EducationView.as_view(), name="tally-education"),
     path("<int:company_id>/tally-education-settings/", EducationSettings.as_view(), name="tally-education-settings"),
     path("<int:company_id>/tally-history/", History.as_view(), name="tally-history"),
