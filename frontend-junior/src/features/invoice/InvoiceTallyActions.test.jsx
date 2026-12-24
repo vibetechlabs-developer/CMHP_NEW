@@ -37,7 +37,7 @@ it('restores Scan Invoices, eligibility, selection and debit-credit review insid
 
   render(<InvoiceTallyActions companyId={2} />)
   expect(screen.getByRole('button', { name: 'Live Tally Sales' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Tally Educational Demo' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Tally Educational Demo' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Live Tally Sales' }))
 
   expect(screen.getByRole('button', { name: 'Refresh connection' })).toBeTruthy()
