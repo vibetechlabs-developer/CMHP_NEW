@@ -53,6 +53,7 @@ def events(company, doc_id, target=TARGET):
 @method_decorator(never_cache, name="dispatch")
 class TallySalesView(sync.Diagnostics, APIView):
     permission_classes = [IsAuthenticated]
+    educational = False
 
     def access(self, request, company_id):
         company = _get_company_for_page_access(request, company_id, ("invoices",), edit=True,
@@ -60,6 +61,11 @@ class TallySalesView(sync.Diagnostics, APIView):
         mapping = TallyMapping.objects.filter(company=company).first()
         config = mapping.config() if mapping else settings.TALLY_SALES.get(company.code, {})
         destination = config.get("company")
+        expected = settings.TALLY_COMPANY_NAMES.get(company.code)
+        if not self.educational and expected and destination and destination != expected:
+            raise PermissionDenied("The Tally mapping differs from the configured company.")
+        if not self.educational and getattr(settings, "TALLY_PORT", 9000) != 9000:
+            raise PermissionDenied("Live Tally requires the local endpoint on port 9000.")
         if destination and config.get("operators"):
             others = TallyMapping.objects.exclude(company=company)
             fallback_codes = [code for code, value in settings.TALLY_SALES.items()
@@ -74,15 +80,15 @@ class TallySalesView(sync.Diagnostics, APIView):
     def get(self, request, company_id):
         company, config = self.access(request, company_id)
         destination = config.get("company")
-        diagnostic = not destination and settings.DEBUG
         result = {"code": company.code, "company": destination,
                   "enabled": bool(destination and request.user.pk in config.get("operators", []))}
+        if not destination:
+            return Response(dict(result, ready=False, message="Configure the live company in Tally Settings.",
+                                 category="COMPANY_NOT_CONFIGURED"))
         try:
-            tally.check_company("CMHP PHARMA TEST" if diagnostic else destination)
+            tally.check_company(destination)
         except tally.Blocked as exc:
             return Response(dict(result, ready=False, message=str(exc), category=exc.category))
-        if diagnostic:
-            return Response(dict(result, ready=False, message="Connected to CMHP PHARMA TEST. No ERP company mapping. Read only."))
         if sample_allowed(request.user, config):
             result["sample"] = True
             last = events(company, company.pk, SAMPLE_TARGET).order_by("-pk").first()
@@ -105,6 +111,10 @@ class TallySalesView(sync.Diagnostics, APIView):
             return Response({"detail": "Select a saved invoice."}, status=400)
         doc_id = company.pk if demo else data["id"]
         target = SAMPLE_TARGET if demo else TARGET
+        if data.get("action") == "post":
+            record(actor=request.user, company=company, action="tally.posting.attempted",
+                   target_type="tally.validation", target_id=doc_id,
+                   after={"correlation_id": self.correlation, "kind": "Sales"})
         previous = events(company, doc_id, target).order_by("-pk").first()
         if previous:
             message = ("Already posted"
@@ -126,6 +136,10 @@ class TallySalesView(sync.Diagnostics, APIView):
                 raise tally.Blocked("Preview again before posting.")
             tally.preflight(bill)
         except tally.Blocked as exc:
+            if data.get("action") == "post":
+                record(actor=request.user, company=company, action="tally.posting.failed",
+                       target_type="tally.validation", target_id=doc_id, outcome="failure",
+                       after={"category": exc.category, "correlation_id": self.correlation})
             return self.failure(exc)
         except (ValueError, InvalidOperation, TypeError, AttributeError, KeyError, signing.BadSignature):
             return Response({"detail": "Invalid invoice or expired preview. Review again."}, status=400)
@@ -141,9 +155,10 @@ class TallySalesView(sync.Diagnostics, APIView):
                 after__reference__iexact=bill["reference"], after__fy=fiscal_year(bill["date"])
             ).exists():
                 return self.failure(tally.Blocked("Already attempted. Check Day Book.", "DUPLICATE_REFERENCE"))
-            record(**meta, action="tally.claimed", after={
+            record(**meta, action="tally.claimed", outcome="pending", after={
                 "reference": bill["reference"], "fy": fiscal_year(bill["date"]),
                 "revision": revision, "destination": bill["company"], "total": bill["total"],
+                "entries": bill["entries"],
                 **sync.evidence(bill, self.correlation)})
         try:
             number = sync.publish(meta, bill, self.correlation)
@@ -203,7 +218,7 @@ class LiveTallySalesView(TallySalesView):
             raise PermissionDenied("Tally posting is not configured for this operator.")
         previous = events(company, int(raw)).order_by("-pk").first()
         if previous:
-            if previous.action == "tally.posted":
+            if previous.action in ("tally.posted", "tally.reconciled"):
                 return Response({"status": "posted", "reason": "Already verified in Tally.",
                                  "voucher": (previous.after or {}).get("voucher")})
             return Response({"status": "failed", "reason": "Posting was attempted. Reconcile in Tally Day Book before any further action."})
@@ -233,11 +248,36 @@ LEDGER_GROUPS = {
 
 
 def ledger_options(destination):
-    tally.check_company(destination)
+    from .live_tally import verify_company
+    verify_company(destination)
     rows = tally.collection("Ledger", destination)
-    return {key: sorted({x.get("NAME") or x.findtext("NAME") for x in rows
-                         if x.findtext("PARENT") in groups and (x.get("NAME") or x.findtext("NAME"))})
-            for key, groups in LEDGER_GROUPS.items()}
+    groups = {x.get("NAME") or x.findtext("NAME"): x.findtext("PARENT") for x in tally.collection("Group", destination)}
+    def ancestors(row):
+        parent = row.findtext("PARENT") or ""
+        seen = set()
+        while parent and parent not in seen:
+            seen.add(parent)
+            parent = groups.get(parent, "")
+        return seen
+    options = {key: [] for key in LEDGER_GROUPS}
+    identities = {}
+    for row in rows:
+        name = row.get("NAME") or row.findtext("NAME")
+        if not name:
+            continue
+        if name in identities:
+            raise tally.Blocked("Ambiguous Tally ledger names.")
+        identities[name] = row.findtext("GUID") or ""
+        parents = {p.casefold() for p in ancestors(row)}
+        for key, allowed in LEDGER_GROUPS.items():
+            if parents.intersection(p.casefold() for p in allowed):
+                tax_head = {"cgst": "central tax", "sgst": "state tax", "igst": "integrated tax"}
+                role = key.removeprefix("input_")
+                if role in tax_head and ((row.findtext("TAXTYPE") or "").casefold() != "gst"
+                    or (row.findtext("GSTTAXTYPE") or "").casefold() != tax_head[role]):
+                    continue
+                options[key].append(name)
+    return {key: sorted(names) for key, names in options.items()}, identities
 
 
 def operators(company, admin):
@@ -251,6 +291,7 @@ def operators(company, admin):
 @method_decorator(never_cache, name="dispatch")
 class TallySettingsView(sync.Diagnostics, APIView):
     permission_classes = [IsAuthenticated]
+    educational = False
 
     def company(self, request, company_id):
         if not request.user.is_active or not request.user.is_superuser:
@@ -268,8 +309,12 @@ class TallySettingsView(sync.Diagnostics, APIView):
             rows = tally.collection("Company")
             names = [x.get("NAME") or x.findtext("NAME") for x in rows]
             result["companies"] = [name for name in names if name]
-            if len(names) == 1 and names[0]:
-                result["options"] = ledger_options(names[0])
+            expected = settings.TALLY_COMPANY_NAMES.get(company.code)
+            if not self.educational and expected and names != [expected]:
+                result["companies"] = []
+                result["warning"] = f"Open {expected} in Tally and refresh."
+            elif len(names) == 1 and names[0]:
+                result["options"], result["ledger_guids"] = ledger_options(names[0])
             else:
                 result["warning"] = "Open exactly one company in Tally and refresh."
         except tally.Blocked as exc:
@@ -292,12 +337,19 @@ class TallySettingsView(sync.Diagnostics, APIView):
             if data.get("confirm") is not True or not ledgers.get("sales"):
                 return Response({"detail": "Select a sales ledger and confirm posting access."}, status=400)
         try:
+            configured = settings.TALLY_COMPANY_NAMES.get(company.code)
+            if not self.educational and configured and destination != configured:
+                raise tally.Blocked("Select the configured Tally company.", "COMPANY_MISMATCH")
+            guids = {}
             if ledgers or selected:
-                options = ledger_options(destination)
-                if any(v not in options[k] for k, v in ledgers.items()) or len(set(ledgers.values())) != len(ledgers):
+                options, identities = ledger_options(destination)
+                if (any(not isinstance(v, str) or v not in options[k] for k, v in ledgers.items())
+                        or len(set(ledgers.values())) != len(ledgers)):
                     raise tally.Blocked("Select distinct valid ledgers and check their groups.")
+                guids = {key: identities[name] for key, name in ledgers.items()}
             elif data.get("disable") is not True:
-                tally.check_company(destination)
+                from .live_tally import verify_company
+                verify_company(destination)
         except tally.Blocked as exc:
             return self.failure(exc)
         try:
@@ -312,13 +364,17 @@ class TallySettingsView(sync.Diagnostics, APIView):
                     if selected or ledgers or destination != before.get("company"):
                         return Response({"detail": "Cannot disable a different mapping."}, status=400)
                     ledgers = {k: before[k] for k in LEDGER_GROUPS if before.get(k)}
+                    guids = current.ledger_guids if current else {}
                 if set(selected) - operators(company, request.user).keys():
                     return Response({"detail": "Check active company members."}, status=400)
-                mapping, _ = TallyMapping.objects.update_or_create(company=company, defaults={
+                mapping, created = TallyMapping.objects.update_or_create(company=company, defaults={
                     "destination": destination, "ledgers": ledgers, "operators": sorted(set(selected)),
+                    "ledger_guids": guids,
                     "version": version + 1})
-                record(actor=request.user, company=company, action="tally.settings",
-                       target_type="tally.mapping", target_id=company.pk, before=before, after=mapping.config())
+                record(actor=request.user, company=company,
+                       action="tally.mapping.created" if created else "tally.mapping.updated",
+                       target_type="tally.mapping", target_id=company.pk, before=before, after=mapping.config(),
+                       reason="Ledger mapping updated")
         except IntegrityError:
             return Response({"detail": "Check if this Tally company is already mapped."}, status=409)
         return Response({"current": mapping.config(), "version": mapping.version})

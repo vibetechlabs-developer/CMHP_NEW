@@ -18,6 +18,14 @@ def exported(rows=""):
 
 
 class LiveTallyTests(SimpleTestCase):
+    def setUp(self):
+        self.audit = patch("apps.bmr.live_tally_views.record")
+        self.audit.start()
+        self.addCleanup(self.audit.stop)
+        self.history = patch("apps.bmr.live_tally_views.AuditLog.objects")
+        self.history.start()
+        self.addCleanup(self.history.stop)
+
     def test_export_only_and_scoped_date(self):
         with patch.object(tally, "send", return_value=exported()) as send:
             live.export("Voucher", PRODUCTION_COMPANY, date(2026, 4, 1), 42, entries=True)
@@ -147,7 +155,7 @@ class LiveTallyTests(SimpleTestCase):
     @patch("apps.bmr.live_tally_views._get_company_for_page_access")
     @patch.object(live, "verify_company")
     def test_timeout_and_invalid_date(self, verify, access):
-        access.return_value = SimpleNamespace(code="CMHP", legal_name=PRODUCTION_COMPANY)
+        access.return_value = SimpleNamespace(pk=1, code="CMHP", legal_name=PRODUCTION_COMPANY)
         verify.side_effect = tally.Blocked("Tally timed out.", "CONNECTION_TIMEOUT")
         request = APIRequestFactory().get("/")
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))
@@ -165,7 +173,7 @@ class LiveTallyTests(SimpleTestCase):
     @patch("apps.bmr.live_tally_views._get_company_for_page_access")
     @patch.object(live, "verify_company")
     def test_other_erp_company_uses_its_exact_company_mapping(self, verify, access):
-        access.return_value = SimpleNamespace(code="TEJ", legal_name="Tej Biocare")
+        access.return_value = SimpleNamespace(pk=3, code="TEJ", legal_name="Tej Biocare")
         verify.return_value = {"Name": "TEJ BIOCARE"}
         request = APIRequestFactory().get("/")
         force_authenticate(request, user=SimpleNamespace(is_authenticated=True, is_superuser=True))

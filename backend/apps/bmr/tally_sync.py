@@ -55,6 +55,6 @@ def publish(meta, bill, correlation):
         category = cause if cause in ("VOUCHER_REJECTED", "VERIFICATION_FAILED") else "IMPORT_UNCERTAIN"
         if not started:
             category = "RECONCILIATION_REQUIRED"
-        record(**meta, action="tally.failed", after={"category": category, "cause": cause,
+        record(**meta, action="tally.failed", outcome="failure", after={"category": category, "cause": cause,
                                                      "correlation_id": correlation})
         raise tally.Blocked("Posting unverified. Check Day Book. Retry blocked.", category) from exc

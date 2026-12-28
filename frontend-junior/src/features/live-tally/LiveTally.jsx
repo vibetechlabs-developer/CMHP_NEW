@@ -5,9 +5,13 @@ import { selectActiveCompanyId } from '../../utils/companySelectors'
 import Modal from '../inventory/components/Modal'
 import Button from '../../components/Button'
 import { SalesWorkspace } from '../invoice/TallySales'
+import TallySettings from '../invoice/TallySettings'
+import TallyHistory from '../invoice/TallyHistory'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './LiveTally.css'
 
-const tabs = ['Company', 'Groups', 'Ledgers', 'Day Book', 'Sales invoices']
+const tabs = ['Company', 'Groups', 'Ledgers', 'Day Book', 'Sales vouchers', 'Purchase vouchers',
+  'Ledger mapping', 'Posting history', 'Sales invoices']
 function isoDay(d) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
@@ -23,6 +27,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
   const today = isoDay(new Date())
   const [tab, setTab] = useState(modal ? 'Sales invoices' : 'Company')
   const [info, setInfo] = useState(null)
+  const [connectedAt, setConnectedAt] = useState('')
   const [connectionError, setConnectionError] = useState('')
   const [connectionStatus, setConnectionStatus] = useState('Checking connection')
   const [version, setVersion] = useState(0)
@@ -54,7 +59,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
           setConnectionError('Tally did not return the configured company name. Check Tally Settings and refresh.')
           return
         }
-        setInfo(data.company)
+        setInfo(data.company); setConnectedAt(data.connected_at || '')
       })
       .catch(async e => {
         if (controller.signal.aborted) return
@@ -72,6 +77,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
           } catch { /* Keep the original access error. */ }
         }
         if (!controller.signal.aborted) {
+          setConnectedAt(e.response?.data?.connected_at || '')
           setConnectionStatus(['COMPANY_MISMATCH', 'COMPANY_NOT_FOUND'].includes(e.response?.data?.category)
             ? 'Wrong company' : 'Disconnected')
           setConnectionError(errorText(e))
@@ -81,16 +87,17 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
   }, [base, version])
 
   useEffect(() => {
-    if (!info || tab === 'Company' || tab === 'Sales invoices') return
+    if (!info || ['Company', 'Sales invoices', 'Ledger mapping', 'Posting history'].includes(tab)) return
     const controller = new AbortController()
     setLoading(true); setResult(null); setError(''); setSelected(null)
     async function load() {
       let day = cursor?.day || query.to
       let offset = cursor?.offset || 0
       if (tab !== 'Day Book') {
-        const { data } = await api.get(base + tab.toLowerCase() + '/', {
+        const resource = tab === 'Sales vouchers' ? 'sales' : tab === 'Purchase vouchers' ? 'purchases' : tab.toLowerCase()
+        const { data } = await api.get(base + resource + '/', {
           params: { search: query.search, parent: query.filter, offset, limit: 100,
-            ...(tab === 'Ledgers' ? { from: query.from, to: query.to } : {}) },
+            ...(['Ledgers', 'Sales vouchers', 'Purchase vouchers'].includes(tab) ? { from: query.from, to: query.to } : {}) },
           signal: controller.signal, timeout: 20000,
         })
         return { ...data, next: data.next_offset === null ? null : { offset: data.next_offset } }
@@ -139,11 +146,14 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
   }
   function apply(e) {
     e.preventDefault()
-    if ((tab === 'Day Book' || tab === 'Ledgers') && (!from || !to || from > to)) {
+    if (['Day Book', 'Ledgers', 'Sales vouchers', 'Purchase vouchers'].includes(tab) && (!from || !to || from > to)) {
       setError('Select a valid date range.'); return
     }
     if (tab === 'Day Book' && shiftDay(to, -30) > from) {
       setError('Select a date range of up to 31 days.'); return
+    }
+    if (['Sales vouchers', 'Purchase vouchers'].includes(tab) && shiftDay(to, -365) > from) {
+      setError('Select a date range of up to 366 days.'); return
     }
     setError(''); setCursor(null)
     setQuery({ search: search.trim(), filter: filter.trim(), from, to })
@@ -155,6 +165,7 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
         <p>{info?.Name || 'Configured Tally company'} · Tally ERP 9</p></div>
       <button disabled={salesBusy} onClick={() => { setCursor(null); setVersion(v => v + 1) }}>Refresh connection</button>
     </header>
+    {connectedAt && <p>Last successful connection · {new Date(connectedAt).toLocaleString()}</p>}
     <section className="lt-howto" aria-label="Live Tally workflow">
       {[['Connect', 'Verify the open company.'], ['Explore', 'Read company books and ledgers.'],
         ['Validate', 'Scan saved sales invoices.'], ['Post', 'Review and confirm authorized vouchers.']].map(([title, text], i) =>
@@ -165,7 +176,8 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
     {info && <>
       <div className="lt-connected">Connected to <strong>{info.Name}</strong> · Live company</div>
       <nav className="lt-tabs" aria-label="Live Tally reports">
-        {tabs.filter(t => reportsAllowed || t === 'Sales invoices').map(t =>
+        {tabs.filter(t => (reportsAllowed || t === 'Sales invoices') &&
+          (admin || !['Ledger mapping', 'Posting history'].includes(t))).map(t =>
           <button key={t} disabled={salesBusy} aria-pressed={tab === t} onClick={() => changeTab(t)}>{t}</button>)}
       </nav>
       {!reportsAllowed && <p>Company reports require Live Tally page access.</p>}
@@ -173,12 +185,15 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
         {Object.entries(info).filter(([, value]) => value).map(([key, value]) =>
           <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
       </dl> : tab === 'Sales invoices' ? <SalesWorkspace companyId={companyId} admin={admin}
-        embedded onBusyChange={setSalesBusy} /> : <>
+        embedded onBusyChange={setSalesBusy} /> : tab === 'Ledger mapping' ?
+        <TallySettings companyId={companyId} close={() => changeTab('Company')} saved={() => changeTab('Company')} /> :
+        tab === 'Posting history' ? <TallyHistory base={'/v1/companies/' + companyId + '/'} close={() => changeTab('Company')} /> : <>
         <form className="lt-filters" onSubmit={apply}>
           <label>Search<input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search this report" /></label>
-          <label>{tab === 'Day Book' ? 'Voucher type' : 'Parent group'}
+          {!['Sales vouchers', 'Purchase vouchers'].includes(tab) && <label>{tab === 'Day Book' ? 'Voucher type' : 'Parent group'}
             <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="All" /></label>
-          {(tab === 'Day Book' || tab === 'Ledgers') && <>
+          }
+          {['Day Book', 'Ledgers', 'Sales vouchers', 'Purchase vouchers'].includes(tab) && <>
             <label>From<input type="date" required value={from} onChange={e => setFrom(e.target.value)} /></label>
             <label>To<input type="date" required value={to} onChange={e => setTo(e.target.value)} /></label>
           </>}
@@ -191,12 +206,15 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
           {!result.results.length ? <p>No matching records.</p> : <div className="lt-table-wrap"><table>
             <thead><tr>{(tab === 'Groups' ? ['Name', 'Parent', 'Primary group']
               : tab === 'Ledgers' ? ['Name', 'Parent', 'Opening balance', 'Closing balance', 'GSTIN']
-              : ['Date', 'Type', 'Number', 'Reference', 'Party', 'Amount', '']).map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+              : tab === 'Day Book' ? ['Date', 'Type', 'Number', 'Reference', 'Party', 'Amount', '']
+              : ['Date', 'Number', 'Party', 'Ledger', 'Taxable', 'GST', 'Total', '']).map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
             <tbody>{result.results.map((r, i) => <tr key={r.GUID || r.id || r.Name || i}>
               {(tab === 'Groups' ? [r.Name, r.Parent, r.PrimaryGroup]
                 : tab === 'Ledgers' ? [r.Name, r.Parent, r.OpeningBalance, r.ClosingBalance, r.GSTIN]
-                : [r.date, r.type, r.number, r.reference, r.party, r.amount]).map((v, n) => <td key={n}>{v || '—'}</td>)}
-              {tab === 'Day Book' && <td><button disabled={!r.id} onClick={() => setSelected(r)}>Details</button></td>}
+                : tab === 'Day Book' ? [r.date, r.type, r.number, r.reference, r.party, r.amount]
+                : [r.date, r.number, r.party, r.ledger, r.taxable, r.gst, r.total]).map((v, n) => <td key={n}>{v ?? '—'}</td>)}
+              {['Day Book', 'Sales vouchers', 'Purchase vouchers'].includes(tab) &&
+                <td><button disabled={!r.id} onClick={() => setSelected(r)}>Details</button></td>}
             </tr>)}</tbody>
           </table></div>}
           <div className="lt-actions">
@@ -226,5 +244,6 @@ export function LiveTallyWorkspace({ companyId, admin = false, modal = false, cl
 }
 export default function LiveTally() {
   const companyId = useSelector(selectActiveCompanyId)
-  return <LiveTallyWorkspace key={companyId} companyId={companyId} />
+  const { isSuperuser } = usePageAccess()
+  return <LiveTallyWorkspace key={companyId} companyId={companyId} admin={isSuperuser} />
 }

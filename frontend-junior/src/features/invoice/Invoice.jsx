@@ -6,6 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import api from '../../api/axios'
 import InvoiceTallyActions from './InvoiceTallyActions'
 import BillScanner from './BillScanner'
+import { InvoiceManagement, InvoiceAudit } from './InvoiceManagement'
 import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import Input from '../../components/Input'
@@ -38,10 +39,12 @@ const STATUS_FILTERS = [
   'CANCELLED',
 ]
 
-function InvoiceHistory({ companyId }) {
+function InvoiceHistory({ companyId, canEdit, admin }) {
   const [records, setRecords] = useState(null)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [action, setAction] = useState(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -51,7 +54,7 @@ function InvoiceHistory({ companyId }) {
         if (!controller.signal.aborted) setError(getErrorMessage(err))
       })
     return () => controller.abort()
-  }, [companyId])
+  }, [companyId, revision])
 
   if (error) return <p role="alert">{error}</p>
   if (!records) return <p role="status">Loading invoice history…</p>
@@ -62,6 +65,7 @@ function InvoiceHistory({ companyId }) {
 
   return (
     <>
+      {admin && <Button variant="secondary" onClick={() => setAction({ mode: 'audit' })}>Audit history</Button>}
       <input
         className="invoice-history-search"
         type="search"
@@ -73,7 +77,7 @@ function InvoiceHistory({ companyId }) {
       {filtered.length ? (
         <div className="inv-table-scroll">
           <table className="inv-table">
-            <thead><tr><th>Invoice #</th><th>Sales Order</th><th>Customer</th><th>Date</th><th>Total (₹)</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Invoice #</th><th>Sales Order</th><th>Customer</th><th>Date</th><th>Total (₹)</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {filtered.map((row) => (
                 <tr key={row.id}>
@@ -82,13 +86,26 @@ function InvoiceHistory({ companyId }) {
                   <td>{row.customer || '—'}</td>
                   <td>{row.date || '—'}</td>
                   <td>{row.total == null ? '—' : formatINR(row.total)}</td>
-                  <td>{row.has_sheet ? <Link to={`/invoices/view/history-${row.id}`}>View / Print</Link> : '—'}</td>
+                  <td>{row.status} · {row.posting_status}</td>
+                  <td>{row.has_sheet && <Link to={`/invoices/view/history-${row.id}`}>View / Print</Link>}
+                    {canEdit && row.editable && ['edit', 'delete'].map(mode =>
+                      <button key={mode} onClick={() => setAction({ mode, id: row.id })}>{mode}</button>)}
+                    {canEdit && row.editable && row.status === 'SAVED' &&
+                      <button onClick={() => setAction({ mode: 'submit', id: row.id })}>Submit</button>}
+                    {admin && row.editable && row.status === 'PENDING' &&
+                      <button onClick={() => setAction({ mode: 'approve', id: row.id })}>Approve</button>}
+                    {canEdit && !row.editable && row.status !== 'CANCELLED' &&
+                      <button onClick={() => setAction({ mode: 'correction', id: row.id })}>Request reconciliation</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : <p>{term ? 'No invoices match your search.' : 'No server-saved invoices yet.'}</p>}
+      {action?.mode === 'audit' ? <InvoiceAudit companyId={companyId} close={() => setAction(null)} /> :
+        action && <InvoiceManagement companyId={companyId} documentId={action.id} mode={action.mode}
+          close={() => setAction(null)} changed={() => setRevision(n => n + 1)} />}
     </>
   )
 }
@@ -937,7 +954,7 @@ export default function Invoice() {
         {showHistory && (
           <section className="invoice-history" aria-label="Invoice History">
             <h2 className="inv-toolbar-title">Invoice History</h2>
-            <InvoiceHistory key={compId} companyId={compId} />
+            <InvoiceHistory key={compId} companyId={compId} canEdit={canEditInvoice} admin={isSuperuser} />
           </section>
         )}
 

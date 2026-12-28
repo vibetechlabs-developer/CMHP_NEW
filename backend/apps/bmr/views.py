@@ -1385,6 +1385,17 @@ class InvoiceHistoryView(APIView):
             ).values_list("id", "reference")
         }
         results = []
+        from apps.audit.models import AuditLog
+        claims = list(AuditLog.objects.filter(company=company, action="tally.claimed",
+            target_type="tally.sales.invoice").values("target_id", "after"))
+        claimed = {c["target_id"] for c in claims}
+        claimed.update(c["after"]["source"]["id"] for c in claims
+                       if isinstance(c["after"], dict) and isinstance(c["after"].get("source"), dict)
+                       and "id" in c["after"]["source"])
+        posted = set(AuditLog.objects.filter(company=company, action__in=["tally.posted", "tally.reconciled"],
+            target_type="tally.sales.invoice").values_list("target_id", flat=True))
+        dispatched = set(DispatchRecord.objects.filter(company=company).values_list("order_id", flat=True))
+        locked = set(documents.filter(is_locked=True).values_list("id", flat=True))
         for row in rows:
             data = row["data"] if isinstance(row["data"], dict) else {}
             saved_sheet = data.get("sheetData")
@@ -1398,6 +1409,10 @@ class InvoiceHistoryView(APIView):
                 "total": data.get("total"),
                 "status": row["status"],
                 "has_sheet": bool(sheet),
+                "editable": row["id"] not in claimed and row["id"] not in locked
+                            and row["order_id"] not in dispatched and row["status"] != "CANCELLED",
+                "posting_status": "Posted" if row["id"] in posted else (
+                    "Reconciliation required" if row["id"] in claimed else "Not posted"),
             })
         return Response({"results": results})
 
@@ -1721,6 +1736,8 @@ class OrderDocumentSaveView(APIView):
 
         revision = 1
         if doc_type == "INVOICE":
+            from .invoice_lifecycle import require_mutable, snapshot
+            Company.objects.select_for_update(no_key=True).get(pk=company.pk)
             if sub_type or not str_order_id:
                 raise exceptions.ValidationError({"detail": "One invoice identity per order is required."})
             order = None
@@ -1748,6 +1765,8 @@ class OrderDocumentSaveView(APIView):
             elif not valid_dispatch_invoice(data) or (order and not matches_order(data, order)):
                 raise exceptions.ValidationError({"data": "Check invoice totals and confirmed order terms."})
             if current:
+                require_mutable(company, current)
+                previous_invoice = snapshot(current)
                 _archive_document(current, "invoice", request.user, payload,
                                   reason_required=current.status == "COMPLETED" or doc_status == "CANCELLED")
                 revision = current.version + 1
@@ -1778,6 +1797,18 @@ class OrderDocumentSaveView(APIView):
                 "is_locked": False if (pos and pos.coa_returned) else (pos.is_locked if pos else False),
             },
         )
+
+        if doc_type == "INVOICE":
+            from apps.audit.services import record as audit_record
+            audit_record(actor=request.user, company=company,
+                         action="invoice.created" if created else (
+                             "invoice.deleted" if doc_status == "CANCELLED" else "invoice.edited"),
+                         target_type="invoice", target_id=record.pk,
+                         before=None if created else previous_invoice, after=snapshot(record),
+                         reason=str(payload.get("amendment_reason") or "")[:1000])
+            if doc_status == "COMPLETED" and (created or previous_invoice["status"] != "COMPLETED"):
+                audit_record(actor=request.user, company=company, action="invoice.submitted",
+                             target_type="invoice", target_id=record.pk, after={"version": record.version})
 
         return Response({
             "success": True,

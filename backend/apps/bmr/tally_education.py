@@ -24,6 +24,7 @@ SALT = "cmhp.education.bank.v1"
 
 
 class EducationSettings(TallySettingsView):
+    educational = True
     def company(self, request, company_id):
         company = super().company(request, company_id)
         from django.conf import settings
@@ -109,6 +110,7 @@ def bank_transfer(view, request, company, config, body):
 
 @method_decorator(never_cache, name="dispatch")
 class EducationView(TallySalesView):
+    educational = True
     http_method_names = ["post", "options"]
 
     def post(self, request, company_id):

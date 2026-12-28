@@ -157,6 +157,7 @@ def accounting(data, config, company, user):
         raise tally.Blocked("Ledger names must be distinct.")
     lines = ", ".join(f"{x['name']} ({x['qty']} x {x['rate']})" for x in data["items"])
     return dict(company=config["company"], kind=data["kind"], party=data["party"], date=data["date"],
+                **({"ledger_guids": config["ledger_guids"]} if config.get("ledger_guids") else {}),
                 total=data["total"], reference=data["number"], entries=entries, narration=lines[:500])
 
 
@@ -199,6 +200,10 @@ def transfer(view, request, company, config, body):
     if not config.get("company") or user.pk not in config.get("operators", []):
         raise PermissionDenied("Tally mapping and posting permission required.")
     obj = get_object_or_404(owned(company, user), pk=body.get("id"))
+    if body["action"] == "post":
+        record(actor=user, company=company, action="tally.posting.attempted",
+               target_type="tally.validation", target_id=obj.pk,
+               after={"correlation_id": view.correlation, "kind": obj.data.get("kind")})
     if obj.status != "Draft" or obj.version != body.get("version"):
         raise tally.Blocked("Bill changed or already attempted. Check history.")
     data, _ = validate(obj.data)

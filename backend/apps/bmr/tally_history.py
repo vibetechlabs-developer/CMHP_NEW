@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from apps.audit.models import AuditLog
 from apps.audit.services import record
 from .tally_views import TallySettingsView, TARGET, SAMPLE_TARGET
+from . import tally_sales as tally
 from .tally_policy import source
 from .tally_sales import Blocked
 
@@ -46,6 +47,7 @@ def describe(company, claim):
     return dict(id=claim.pk, company=company.code, fy=data.get("fy"), reference=data.get("reference"),
                 party=data.get("party"), amount=data.get("total"), kind=data.get("kind") or ("Purchase" if claim.target_type == BUY else "Sales"),
                 status=status, voucher=events[-1].after.get("voucher"), reconciliation=review,
+                can_verify=claim.target_type == TARGET and status == "Unverified" and bool(data.get("entries")),
                 correlation_id=data.get("correlation_id"), timestamp=claim.created_at,
                 attempts=[dict(event=e.action, timestamp=e.created_at, category=e.after.get("category"),
                                cause=e.after.get("cause")) for e in events],
@@ -95,6 +97,31 @@ class AdjustmentReview(TallySettingsView):
                 or not 0 < body["claim"] < 2**63 or not isinstance(body.get("ticket"), str)
                 or not re.fullmatch("[A-Z0-9-]{3,48}", body["ticket"])):
             raise ValidationError("Use a claim ID and finance ticket code.")
+        if body.get("action") == "verify":
+            claim = get_object_or_404(claims(company), pk=body["claim"], target_type=TARGET)
+            if request.user.pk == claim.actor_id:
+                raise PermissionDenied("An independent administrator must verify the voucher.")
+            data = claim.after
+            from .live_tally_views import tally_company_name
+            if (not data.get("entries") or data.get("destination") != tally_company_name(company)
+                    or not all(data.get(k) for k in ("date", "reference", "party", "total"))):
+                raise ValidationError("Original evidence is incomplete. Review Day Book manually.")
+            bill = dict(company=data["destination"], date=data["date"], reference=data["reference"],
+                        party=data["party"], total=data["total"], entries=data["entries"], kind="Sales")
+            try:
+                voucher = tally.verify_existing(bill)
+            except Blocked as exc:
+                return self.failure(exc)
+            with transaction.atomic():
+                type(company).objects.select_for_update(no_key=True).get(pk=company.pk)
+                latest = AuditLog.objects.filter(company=company, target_type=TARGET,
+                    target_id=claim.target_id, action__in=STATES).order_by("-pk").first()
+                if latest and latest.action in ("tally.posted", "tally.reconciled"):
+                    raise ValidationError("This voucher has already been verified.")
+                record(actor=request.user, company=company, target_type=TARGET, target_id=claim.target_id,
+                       action="tally.reconciled", after={"voucher": voucher, "ticket": body["ticket"],
+                       "correlation_id": self.correlation}, reason="Verified against live Tally Day Book")
+            return Response({"event": "tally.reconciled", "voucher": voucher})
         with transaction.atomic():
             type(company).objects.select_for_update(no_key=True).get(pk=company.pk)
             claim = get_object_or_404(claims(company), pk=body["claim"])

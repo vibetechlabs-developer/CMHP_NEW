@@ -20,6 +20,9 @@ DATA = {"invoice_no": "A&1", "total": 118, "sheetData": {
 class TallySalesTests(SimpleTestCase):
     def setUp(self):
         self.bill = tally.invoice(DATA, "Client", CONFIG)
+        audit = patch("apps.bmr.tally_views.record")
+        audit.start()
+        self.addCleanup(audit.stop)
 
     @override_settings(DEBUG=True, TALLY_LOCAL_SAMPLE=True)
     def test_sample_confined_to_local_mapped_admin(self):

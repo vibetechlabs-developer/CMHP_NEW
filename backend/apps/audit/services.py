@@ -1,7 +1,9 @@
 from apps.audit.models import AuditLog
+from .context import audit_ip
 
 
-def record(*, actor, action, target_type, target_id, company=None, store=None, before=None, after=None):
+def record(*, actor, action, target_type, target_id, company=None, store=None, before=None, after=None,
+           reason="", outcome="success"):
     """Create one audit log row.
 
     Must always be called from inside the same `transaction.atomic()`
@@ -34,4 +36,9 @@ def record(*, actor, action, target_type, target_id, company=None, store=None, b
         store=store,
         before=before,
         after=after,
+        username_snapshot=actor.get_username(),
+        module=action.split(".", 1)[0][:50],
+        ip_address=audit_ip.get(),
+        reason=reason,
+        outcome=outcome,
     )

@@ -48,6 +48,11 @@ class AuditLog(models.Model):
     )
     before = models.JSONField(null=True, blank=True)
     after = models.JSONField(null=True, blank=True)
+    username_snapshot = models.CharField(max_length=255, blank=True, default="")
+    module = models.CharField(max_length=50, blank=True, default="")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    reason = models.TextField(blank=True, default="")
+    outcome = models.CharField(max_length=16, default="success")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

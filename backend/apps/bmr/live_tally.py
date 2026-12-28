@@ -1,5 +1,6 @@
 """Read-only Tally exports for the live reporting page."""
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree as ET
 
 from django.conf import settings
@@ -9,7 +10,8 @@ from . import tally_sales as tally
 FIELDS = {
     "Company": "Name,MailingName,StateName,CountryName,GSTIN,GUID",
     "Group": "Name,Parent,PrimaryGroup,GUID",
-    "Ledger": "Name,Parent,OpeningBalance,ClosingBalance,GSTIN,GUID",
+    "Voucher Type": "Name,Parent,GUID",
+    "Ledger": "Name,Parent,OpeningBalance,ClosingBalance,GSTIN,GUID,TaxType,GSTTaxType",
     "Voucher": "Date,MasterID,GUID,VoucherTypeName,VoucherNumber,Reference,PartyLedgerName,Amount,IsCancelled",
 }
 
@@ -26,11 +28,13 @@ def export(kind, company=None, day=None, master_id=None, entries=False, period=N
         raise ValueError("A voucher date is required.")
     if master_id is not None and (kind != "Voucher" or type(master_id) is not int or master_id < 1):
         raise ValueError("Invalid voucher ID.")
-    if entries and (kind != "Voucher" or master_id is None):
-        raise ValueError("Voucher ID required.")
-    if period is not None and (kind != "Ledger" or len(period) != 2
+    if entries and kind != "Voucher":
+        raise ValueError("Voucher export required.")
+    if period is not None and (kind not in ("Ledger", "Voucher") or len(period) != 2
                                or any(type(d) is not date for d in period) or period[0] > period[1]):
         raise ValueError("Invalid ledger period.")
+    if kind == "Voucher" and period and period[0] != day:
+        raise ValueError("Voucher period must start on the supplied day.")
     root = ET.fromstring("""<ENVELOPE><HEADER><VERSION>1</VERSION>
       <TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>CMHPLiveRead</ID>
       </HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
@@ -48,8 +52,12 @@ def export(kind, company=None, day=None, master_id=None, entries=False, period=N
         for key, value in zip(("SVFROMDATE", "SVTODATE"), period):
             ET.SubElement(variables, key, TYPE="Date").text = value.strftime("%Y%m%d")
     if day:
-        for key in ("SVFROMDATE", "SVTODATE"):
-            ET.SubElement(variables, key, TYPE="Date").text = day.strftime("%Y%m%d")
+        if not period:
+            for key in ("SVFROMDATE", "SVTODATE"):
+                ET.SubElement(variables, key, TYPE="Date").text = day.strftime("%Y%m%d")
+        else:
+            for key in ("SVFROMDATE", "SVTODATE"):
+                variables.find(key).set("TYPE", "Date")
         tally.field(coll, "FILTER", "CMHPLiveDay")
         formula = "$Date >= ##SVFromDate AND $Date <= ##SVToDate"
         if master_id is not None:
@@ -118,3 +126,108 @@ def voucher_detail(company, day, master_id):
                 "deemed_positive": value(entry, "IsDeemedPositive")}
                for entry in row.findall(".//ALLLEDGERENTRIES.LIST")]
     return dict(voucher_row(row), narration=value(row, "Narration"), entries=entries)
+
+
+def voucher_base_type(name, types):
+    seen = set()
+    while name and name not in seen:
+        if name.casefold() in ("sales", "purchase"):
+            return name.casefold()
+        seen.add(name)
+        name = types.get(name, "")
+    return ""
+
+
+def decimal_amount(raw):
+    try:
+        amount = Decimal(raw)
+        return amount if amount.is_finite() else None
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def ledger_catalog(company):
+    catalog = {}
+    for row in export("Ledger", company):
+        name = value(row, "Name")
+        if not name or name in catalog:
+            raise tally.Blocked("Tally returned ambiguous ledger identities.", "EXPORT_FAILED")
+        catalog[name] = {"parent": value(row, "Parent"), "guid": value(row, "GUID"),
+                         "tax_type": value(row, "TaxType"), "gst_tax_type": value(row, "GSTTaxType")}
+    return catalog
+
+
+def voucher_entries(row):
+    nodes = row.findall(".//ALLLEDGERENTRIES.LIST") or row.findall(".//LEDGERENTRIES.LIST")
+    return [{"ledger": value(n, "LedgerName"), "amount": value(n, "Amount"),
+             "deemed_positive": value(n, "IsDeemedPositive")} for n in nodes]
+
+
+def voucher_summary(row, catalog, groups, kind=None):
+    result = voucher_row(row)
+    entries = voucher_entries(row)
+    kind = (kind or result["type"]).casefold()
+    def root(name):
+        seen = set()
+        parent = catalog.get(name, {}).get("parent", "")
+        while parent and parent not in seen:
+            if parent.casefold() in ("sales accounts", "purchase accounts", "duties & taxes"):
+                return parent.casefold()
+            seen.add(parent)
+            parent = groups.get(parent, "")
+        return ""
+    accounting = "sales accounts" if kind == "sales" else "purchase accounts"
+    taxable = []
+    taxes = []
+    complete = bool(entries)
+    for entry in entries:
+        name = entry["ledger"]
+        amount = decimal_amount(entry["amount"])
+        if not name or amount is None or name not in catalog:
+            complete = False
+            continue
+        group = root(name)
+        if group == accounting:
+            taxable.append((name, amount))
+        elif group == "duties & taxes":
+            # Only explicitly identified GST duty heads are included.
+            tax_type = catalog[name].get("tax_type", "").casefold()
+            gst_type = catalog[name].get("gst_tax_type", "").casefold()
+            if tax_type == "gst" and gst_type in ("central tax", "state tax", "integrated tax"):
+                taxes.append(amount)
+            else:
+                complete = False
+    result.update(ledger=", ".join(dict.fromkeys(n for n, _ in taxable)),
+                  taxable=(str(abs(sum((a for _, a in taxable), Decimal(0)))) if complete and taxable else None),
+                  gst=str(abs(sum(taxes, Decimal(0)))) if complete else None,
+                  total=str(abs(decimal_amount(result["amount"]))) if decimal_amount(result["amount"]) is not None else None)
+    return result
+
+
+def voucher_report(company, kind, start, end):
+    if kind not in ("Sales", "Purchase") or start > end or (end - start).days > 365:
+        raise ValueError("Invalid voucher report period.")
+    catalog = ledger_catalog(company)
+    groups = {value(r, "Name"): value(r, "Parent") for r in export("Group", company)}
+    types = {value(r, "Name"): value(r, "Parent") for r in export("Voucher Type", company)}
+    def read(first, last):
+        try:
+            return export("Voucher", company, first, entries=True, period=(first, last))
+        except tally.Oversized:
+            if first == last:
+                raise
+            middle = first + (last - first) // 2
+            return read(first, middle) + read(middle + timedelta(days=1), last)
+    rows = []
+    seen = set()
+    for row in read(start, end):
+        item = voucher_row(row)
+        if voucher_base_type(item["type"], types) != kind.casefold() or not item["date"]:
+            continue
+        if not start.isoformat() <= item["date"] <= end.isoformat():
+            continue
+        if not item["id"] or item["id"] in seen:
+            raise tally.Blocked("Tally returned missing or duplicate voucher IDs.", "EXPORT_FAILED")
+        seen.add(item["id"])
+        rows.append(voucher_summary(row, catalog, groups, kind))
+    return sorted(rows, key=lambda r: (r["date"], r["number"], r["id"]), reverse=True)

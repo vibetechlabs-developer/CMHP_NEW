@@ -74,6 +74,12 @@ export default function TallySettings({ companyId, close, saved, education = fal
           </select>
         </label>
         {ready && <>
+          <div role="status">
+            {Object.entries(labels).filter(([key]) => !form[key]).length
+              ? 'Unmapped roles · ' + Object.entries(labels).filter(([key]) => !form[key]).map(([, label]) => label).join(', ')
+              : 'All accounting roles are mapped.'}
+            <div>Posting requires the roles used by each invoice. Select the actual input or output ledger for each GST role.</div>
+          </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 12 }}>
             {Object.entries(labels).map(([key, label]) => {
               const choices = info.options[key] || []

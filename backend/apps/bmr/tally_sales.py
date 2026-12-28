@@ -134,7 +134,8 @@ def invoice(data, customer, config):
     if len({entry["ledger"].casefold() for entry in entries}) != len(entries):
         raise Blocked("Each accounting role needs its own ledger.")
     return {"company": config["company"], "reference": data["invoice_no"].strip(),
-            "date": day.isoformat(), "party": customer, "total": str(total), "entries": entries}
+            "date": day.isoformat(), "party": customer, "total": str(total), "entries": entries,
+            **({"ledger_guids": config["ledger_guids"]} if config.get("ledger_guids") else {})}
 
 
 def voucher_rows(company, day):
@@ -208,6 +209,14 @@ def preflight(bill):
         allowed_folded = {group.casefold() for group in allowed}
         if row is None:
             raise Blocked(f"Tally did not return ledger '{name}' for role '{role}'.", "LEDGER_NOT_FOUND")
+        if parent not in allowed_folded and "ledger_guids" in bill:
+            groups_by_name = {(g.get("NAME") or g.findtext("NAME") or "").casefold():
+                              (g.findtext("PARENT") or "").casefold()
+                              for g in collection("Group", bill["company"])}
+            seen = set()
+            while parent and parent not in seen and parent not in allowed_folded:
+                seen.add(parent)
+                parent = groups_by_name.get(parent, "")
         if parent not in allowed_folded:
             actual = row.findtext("PARENT") or "(blank parent)"
             expected = ", ".join(allowed)
@@ -215,6 +224,15 @@ def preflight(bill):
                 f"Ledger '{name}' for role '{role}' is under '{actual}'; expected {expected}.",
                 "LEDGER_NOT_FOUND",
             )
+        if role != "party" and "ledger_guids" in bill:
+            expected = bill["ledger_guids"].get(role)
+            if expected and row.findtext("GUID") != expected:
+                raise Blocked(f"Ledger identity changed for {role}. Refresh Tally Settings.", "LEDGER_NOT_FOUND")
+            head = {"cgst": "central tax", "sgst": "state tax", "igst": "integrated tax"}.get(
+                role.removeprefix("input_"))
+            if head and ((row.findtext("TAXTYPE") or "").casefold() != "gst" or
+                         (row.findtext("GSTTAXTYPE") or "").casefold() != head):
+                raise Blocked(f"GST ledger type changed for {role}.", "LEDGER_NOT_FOUND")
         if "masters" in bill:
             tax = {"cgst": "Central Tax", "sgst": "State Tax"}.get(role)
             if (row.findtext("GUID") != bill["masters"][role] or

@@ -27,11 +27,13 @@ class TallyMapping(models.Model):
     company = models.OneToOneField(Company, on_delete=models.PROTECT, primary_key=True)
     destination = models.CharField(max_length=255, unique=True)
     ledgers = models.JSONField(default=dict)
+    ledger_guids = models.JSONField(default=dict)
     operators = models.JSONField(default=list)
     version = models.PositiveIntegerField(default=1)
 
     def config(self):
-        return {**self.ledgers, "company": self.destination, "operators": self.operators}
+        return {**self.ledgers, "company": self.destination, "operators": self.operators,
+                **({"ledger_guids": self.ledger_guids} if self.ledger_guids else {})}
 
 
 class BatchManufacturingRecord(models.Model):

@@ -9,6 +9,19 @@ vi.mock('../../api/axios', () => ({ default: { get: vi.fn() } }))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 describe('Live Tally', () => {
+  it.each([['Sales vouchers', 'sales'], ['Purchase vouchers', 'purchases']])(
+    'loads the separate %s report', async (label, resource) => {
+      api.get.mockImplementation(url => Promise.resolve({ data: url.endsWith('company/')
+        ? { company: { Name: 'CMHP PRIVATE LIMITED' }, connected_at: '2026-04-01T10:00:00Z' }
+        : { results: [{ id: '42', date: '2026-04-01', number: '42', party: 'Party',
+          ledger: 'Goods', taxable: '100', gst: '18', total: '118' }], next_offset: null } }))
+      render(<LiveTally />)
+      fireEvent.click(await screen.findByRole('button', { name: label }))
+      expect(await screen.findByText('Goods')).toBeTruthy()
+      expect(api.get.mock.calls.some(([url, config]) => url.endsWith(resource + '/') &&
+        Boolean(config.params.from) && Boolean(config.params.to))).toBe(true)
+    },
+  )
   it('shows verified company and reads ledger balances', async () => {
     api.get.mockImplementation(url => Promise.resolve({ data: url.endsWith('company/')
       ? { company: { Name: 'CMHP PRIVATE LIMITED' } }
