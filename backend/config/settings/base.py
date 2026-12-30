@@ -23,6 +23,7 @@ environ.Env.read_env(BASE_DIR / ".env")
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 
 TALLY_PORT = env.int("CMHP_TALLY_PORT", default=9000)
+TALLY_REQUEST_TIMEOUT = env.int("CMHP_TALLY_REQUEST_TIMEOUT", default=30)
 # Exact Tally names keyed by ERP company code. Unmapped companies use legal_name.
 TALLY_COMPANY_NAMES = env.json(
     "CMHP_TALLY_COMPANY_NAMES", default={"CMHP": "CMHP PRIVATE LIMITED"}

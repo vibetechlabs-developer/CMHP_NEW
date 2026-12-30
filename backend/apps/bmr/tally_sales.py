@@ -28,7 +28,10 @@ def send(root):
     port = getattr(settings, "TALLY_PORT", 9000)
     if type(port) is not int or not 1 <= port <= 65535:
         raise Blocked("Invalid Tally port.")
-    connection = HTTPConnection("127.0.0.1", port, timeout=8)
+    timeout = getattr(settings, "TALLY_REQUEST_TIMEOUT", 30)
+    if type(timeout) is not int or not 1 <= timeout <= 120:
+        raise Blocked("Invalid Tally request timeout.", "CONNECTION_CONFIGURATION")
+    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         connection.request("POST", "/", payload,
                            {"Content-Type": "text/xml; charset=utf-8"})

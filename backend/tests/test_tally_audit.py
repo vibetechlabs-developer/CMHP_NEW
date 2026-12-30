@@ -17,15 +17,16 @@ class BridgeAudit(SimpleTestCase):
         response = connection.return_value.getresponse.return_value
         response.status = 200
         response.read.return_value = b"<R/>"
-        self.assertEqual(t.send(ET.Element("E")).tag, "R")
+        request = ET.fromstring("<ENVELOPE><HEADER><TALLYREQUEST>Export</TALLYREQUEST></HEADER><BODY/></ENVELOPE>")
+        self.assertEqual(t.send(request).tag, "R")
         for code, raw in [(500, b"<R/>"), (200, b""), (200, b"<"), (200, b"<!DOCTYPE R><R/>")]:
             with self.subTest(code=code, raw=raw), self.assertRaises(t.Blocked):
                 response.status, response.read.return_value = code, raw
-                t.send(ET.Element("E"))
+                t.send(request)
         for error in (TimeoutError(), ConnectionRefusedError()):
             connection.return_value.request.side_effect = error
             with self.assertRaises(t.Blocked):
-                t.send(ET.Element("E"))
+                t.send(request)
 
     def test_unsupported(self):
         for kind in ("Credit Note", "Debit Note", "Receipt", "Payment", "Contra", "Journal"):
