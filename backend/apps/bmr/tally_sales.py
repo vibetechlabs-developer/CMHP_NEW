@@ -3,11 +3,14 @@ from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from http.client import HTTPConnection, HTTPException
+import logging
 from xml.etree import ElementTree as ET
 
 from django.conf import settings
 
 from .dispatch_invoice import valid_dispatch_invoice
+
+logger = logging.getLogger(__name__)
 
 
 class Blocked(ValueError):
@@ -21,12 +24,13 @@ class Oversized(Blocked):
 
 
 def send(root):
+    payload = validate_request_xml(root)
     port = getattr(settings, "TALLY_PORT", 9000)
     if type(port) is not int or not 1 <= port <= 65535:
         raise Blocked("Invalid Tally port.")
     connection = HTTPConnection("127.0.0.1", port, timeout=8)
     try:
-        connection.request("POST", "/", ET.tostring(root, encoding="utf-8"),
+        connection.request("POST", "/", payload,
                            {"Content-Type": "text/xml; charset=utf-8"})
         response = connection.getresponse()
         raw = response.read(4_000_001)
@@ -49,6 +53,43 @@ def send(root):
 
 def field(parent, key, value):
     ET.SubElement(parent, key).text = str(value)
+
+
+def validate_request_xml(root):
+    """Serialize and validate the complete Tally envelope before network I/O."""
+    if not isinstance(root, ET.Element) or root.tag != "ENVELOPE":
+        raise Blocked("Invalid Tally XML: expected ENVELOPE root.", "INVALID_XML")
+    headers, bodies = root.findall("HEADER"), root.findall("BODY")
+    if len(headers) != 1 or len(bodies) != 1 or not headers[0].findtext("TALLYREQUEST"):
+        raise Blocked("Invalid Tally XML: ENVELOPE requires one HEADER with TALLYREQUEST and one BODY.", "INVALID_XML")
+
+    # XML 1.0 forbids most control characters even when they occur in text.
+    def valid_xml_char(ch):
+        code = ord(ch)
+        return code in (0x9, 0xA, 0xD) or 0x20 <= code <= 0xD7FF or 0xE000 <= code <= 0xFFFD or 0x10000 <= code <= 0x10FFFF
+
+    def walk(node, path):
+        current = f"{path}/{node.tag}"
+        for label, value in (("text", node.text), ("tail", node.tail)):
+            if value and any(not valid_xml_char(ch) for ch in value):
+                message = f"Invalid Tally XML character in {current} ({label})."
+                logger.error("Rejected outgoing Tally XML: %s", message)
+                raise Blocked(message, "INVALID_XML")
+        for index, child in enumerate(node):
+            walk(child, f"{current}[{index + 1}]")
+
+    walk(root, "")
+    try:
+        payload = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+        parsed = ET.fromstring(payload)
+        if parsed.tag != "ENVELOPE":
+            raise ET.ParseError("root element is not ENVELOPE")
+        return payload
+    except (ET.ParseError, LookupError, ValueError) as exc:
+        line, column = getattr(exc, "position", (None, None))
+        detail = f" at line {line}, column {column}" if line is not None else ""
+        logger.error("Rejected malformed outgoing Tally XML%s: %s", detail, exc)
+        raise Blocked(f"Invalid Tally XML{detail}: {exc}.", "INVALID_XML") from exc
 
 
 def collection(kind, company=None, day=None, period=None):

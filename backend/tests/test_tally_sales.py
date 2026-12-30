@@ -49,6 +49,19 @@ class TallySalesTests(SimpleTestCase):
                          ["-118.00", "100.00", "9.00", "9.00"])
         self.assertNotIn(b"INVENTORY", ET.tostring(xml))
 
+    def test_outgoing_xml_is_valid_and_escapes_dynamic_text(self):
+        payload = tally.validate_request_xml(tally.voucher(self.bill))
+        self.assertIn(b"QA &amp; Co", payload)
+        self.assertIn(b"A&amp;1", payload)
+        parsed = ET.fromstring(payload)
+        self.assertEqual(parsed.findtext(".//SVCURRENTCOMPANY"), "QA & Co")
+        self.assertEqual(parsed.findtext(".//REFERENCE"), "A&1")
+
+    def test_outgoing_xml_rejects_illegal_control_character_with_path(self):
+        bill = dict(self.bill, narration="bad\x01value")
+        with self.assertRaisesRegex(tally.Blocked, r"VOUCHER.*NARRATION.*text"):
+            tally.validate_request_xml(tally.voucher(bill))
+
     def test_bad_total_or_party(self):
         for data, customer in [(dict(DATA, total=119), "Client"), (DATA, "Other")]:
             with self.assertRaises(tally.Blocked):
