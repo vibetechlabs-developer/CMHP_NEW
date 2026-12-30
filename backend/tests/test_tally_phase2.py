@@ -135,12 +135,15 @@ class GST(SimpleTestCase):
         response = conn.return_value.getresponse.return_value
         response.status = 200
         response.read.return_value = b"<"
+        request = ET.fromstring("<ENVELOPE><HEADER><TALLYREQUEST>Export</TALLYREQUEST></HEADER><BODY/></ENVELOPE>")
         for exc, expected in [(None, "INVALID_XML"), (TimeoutError(), "CONNECTION_TIMEOUT"),
                               (ConnectionRefusedError(), "CONNECTION_FAILED")]:
             conn.return_value.request.side_effect = exc
             with self.assertRaises(t.Blocked) as error:
-                t.send(ET.Element("E"))
+                t.send(request)
             self.assertEqual(error.exception.category, expected)
+            if expected == "INVALID_XML":
+                self.assertIn("line 1, column 0", str(error.exception))
 
 
 class Lifecycle(TestCase):

@@ -43,8 +43,13 @@ def send(root):
         return ET.fromstring(raw.replace(b"&#4;", b""))
     except TimeoutError as exc:
         raise Blocked("Tally timed out.", "CONNECTION_TIMEOUT") from exc
-    except (ET.ParseError, LookupError) as exc:
-        raise Blocked("Invalid Tally XML.", "INVALID_XML") from exc
+    except ET.ParseError as exc:
+        line, column = exc.position
+        logger.error("Tally returned malformed XML at line %s, column %s: %s", line, column, exc)
+        raise Blocked(f"Invalid Tally XML returned by Tally at line {line}, column {column}.", "INVALID_XML") from exc
+    except LookupError as exc:
+        logger.error("Tally returned XML with an unsupported encoding: %s", exc)
+        raise Blocked("Invalid Tally XML encoding returned by Tally.", "INVALID_XML") from exc
     except (OSError, HTTPException) as exc:
         raise Blocked("Cannot read Tally. Check the configured local Tally port or tunnel.", "CONNECTION_FAILED") from exc
     finally:
