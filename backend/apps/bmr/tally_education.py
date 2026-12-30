@@ -166,6 +166,11 @@ class EducationView(TallySalesView):
             return Response({"detail": "Expired or invalid preview. Preview again."}, status=400)
         except IntegrityError:
             return Response({"detail": "Duplicate draft. Check history."}, status=409)
-        except (ValueError, TypeError, AttributeError, KeyError, InvalidOperation):
-            return Response({"detail": "Check file format, dates, fields and totals."}, status=400)
+        except (ValueError, TypeError, AttributeError, KeyError, InvalidOperation) as exc:
+            # The OCR scanner raises safe, actionable ValueError messages for
+            # unsupported files, missing server OCR dependencies and PDF limits.
+            # Preserve those for scan requests instead of hiding them behind a
+            # generic invoice validation message.
+            detail = str(exc) if action == "scan" and type(exc) is ValueError else None
+            return Response({"detail": detail or "Check file format, dates, fields and totals."}, status=400)
 
