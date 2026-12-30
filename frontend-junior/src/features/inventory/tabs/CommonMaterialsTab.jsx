@@ -1,13 +1,3 @@
-// Real shared material catalog - replaces the mock Redux-backed
-// (state.erp.commonRawMaterials) implementation with the tested real
-// backend integration already proven in frontend/src/features/store/
-// MaterialsTab.jsx. Presentation (hero/header card/summary cards/filters/
-// table styling, all ci-* classes) is this screen's own and is kept
-// unchanged; only the data source and the table's required columns
-// change. The catalog has no stock quantity, reorder level or unit cost
-// fields anywhere on the backend, so those four summary cards are shown
-// as an honest "Not tracked" instead of the old mock numbers - never a
-// fabricated zero.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
@@ -16,6 +6,7 @@ import Alert from '../../../components/Alert'
 import Spinner from '../../../components/Spinner'
 import Modal from '../components/Modal'
 import useAuth from '../../../hooks/useAuth'
+import { usePageAccess } from '../../../hooks/usePageAccess'
 import { getErrorMessage } from '../../../utils/errors'
 import MaterialImportModal from '../../store/MaterialImportModal'
 import {
@@ -24,6 +15,7 @@ import {
   deactivateMaterial,
   deleteMaterial,
   getMaterialReorderSetting,
+  getMaterialStockSummary,
   getMyStores,
   listContainerTypes,
   listMaterialCategories,
@@ -33,6 +25,7 @@ import {
   setMaterialReorderLevel,
   updateMaterial,
 } from '../../store/storeService'
+import { RAW_MATERIAL_TYPES } from '../rawMaterialTypes'
 import './CommonInventory.css'
 
 const DEFAULT_PAGE_SIZE = 10
@@ -43,8 +36,6 @@ const KIND_LABEL = {
   MOTHER_TINCTURE: 'Mother Tincture',
 }
 const WRITE_DENIED = 'Only an administrator can change the material catalog. You can still search and view materials.'
-const STOCK_METRIC_UNAVAILABLE =
-  'Not tracked: this catalog has no stock quantity, reorder level or unit cost fields - only receipt history does, once the register is wired up.'
 const STOCK_STATUS_UNAVAILABLE_REASON =
   'Not available: stock status needs an authoritative balance and reorder level for ONE store - this list is the shared, store-independent catalog. Open a material’s register (a real store) to see its actual balance.'
 
@@ -54,9 +45,10 @@ function writeMessage(err) {
   return err?.response?.status === 403 ? WRITE_DENIED : getErrorMessage(err)
 }
 
-export default function CommonMaterialsTab() {
+export default function CommonMaterialsTab({ storeId, storeName } = {}) {
   const { user } = useAuth()
-  const canManage = user?.capabilities?.can_manage_material_catalog === true
+  const { canEdit } = usePageAccess()
+  const canManage = Boolean(canEdit('materials_suppliers') || user?.capabilities?.can_manage_material_catalog === true)
 
   // Search/type/status/page live in the URL so leaving for a material's
   // register and coming back (browser Back) lands on the same filtered,
@@ -64,6 +56,7 @@ export default function CommonMaterialsTab() {
   const [searchParams, setSearchParams] = useSearchParams()
   const search = searchParams.get('search') || ''
   const kind = searchParams.get('kind') || ''
+  const rawMaterialType = searchParams.get('rawMaterialType') || ''
   const status = searchParams.get('status') || ''
 
   const supplier = searchParams.get('supplier') || ''
@@ -72,7 +65,7 @@ export default function CommonMaterialsTab() {
   const hasAlcohol = searchParams.get('hasAlcohol') || ''
   const pageSize = Math.max(1, Number(searchParams.get('pageSize') || String(DEFAULT_PAGE_SIZE)) || DEFAULT_PAGE_SIZE)
   const page = Math.max(1, Number(searchParams.get('page') || '1') || 1)
-  const hasActiveFilters = Boolean(search || kind || status || supplier || receiptFrom || receiptTo || hasAlcohol)
+  const hasActiveFilters = Boolean(search || kind || rawMaterialType || status || supplier || receiptFrom || receiptTo || hasAlcohol)
 
   const setFilter = (patch) => {
     setSearchParams((prev) => {
@@ -88,7 +81,7 @@ export default function CommonMaterialsTab() {
   const clearFilters = () => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
-      ;['search', 'kind', 'status', 'supplier', 'receiptFrom', 'receiptTo', 'hasAlcohol', 'page'].forEach((key) => next.delete(key))
+      ;['search', 'kind', 'rawMaterialType', 'status', 'supplier', 'receiptFrom', 'receiptTo', 'hasAlcohol', 'page'].forEach((key) => next.delete(key))
       return next
     }, { replace: true })
   }
@@ -106,6 +99,38 @@ export default function CommonMaterialsTab() {
   const [lookupError, setLookupError] = useState('')
   const requestRef = useRef(0)
 
+  const [stockSummary, setStockSummary] = useState(null)
+  const stock = stockSummary?.storeId === storeId ? stockSummary : null
+
+  useEffect(() => {
+    if (!storeId) return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const data = await getMaterialStockSummary(storeId)
+        if (active) setStockSummary({ storeId, data })
+      } catch {
+        if (active) setStockSummary({ storeId, failed: true })
+      } finally {
+        pending = false
+      }
+    }
+
+    refresh()
+    const interval = window.setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [storeId, reloadKey])
+
+  const stockStatus = !storeId ? 'Select a store in Stock & Lots' : stock?.failed ? 'Unable to load stock' : !stock ? 'Loading stock…' : storeName || 'Selected store'
+
   // Themed confirmation dialog state (replaces window.confirm)
   const [confirmDialog, setConfirmDialog] = useState(null)
   // confirmDialog shape: { title, message, variant, onConfirm, confirmLabel, busy }
@@ -121,7 +146,7 @@ export default function CommonMaterialsTab() {
     const requestId = ++requestRef.current
     setLoading(true)
     setError('')
-    listMaterials({ search, kind, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize })
+    listMaterials({ search, kind, rawMaterialType, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize })
       .then((result) => {
         if (requestRef.current !== requestId) return
         setData(result)
@@ -133,7 +158,7 @@ export default function CommonMaterialsTab() {
       .finally(() => {
         if (requestRef.current === requestId) setLoading(false)
       })
-  }, [search, kind, status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize, reloadKey])
+  }, [search, kind, rawMaterialType, status, supplier, receiptFrom, receiptTo, hasAlcohol, page, pageSize, reloadKey])
 
   const reload = (message) => {
     if (message) setNotice(message)
@@ -151,30 +176,26 @@ export default function CommonMaterialsTab() {
     setExporting(true)
     setError('')
     try {
-      const EXPORT_PAGE_SIZE = 200
-      const EXPORT_MAX_PAGES = 25 // 5,000 rows - a generous, explicit cap, never silent truncation without saying so
-      let allRows = []
-      let exportedPage = 1
-      let totalCount = 0
-      for (; exportedPage <= EXPORT_MAX_PAGES; exportedPage += 1) {
-        const result = await listMaterials({
-          search, kind, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol,
-          page: exportedPage, pageSize: EXPORT_PAGE_SIZE,
-        })
-        totalCount = result.count
-        allRows = allRows.concat(result.results)
-        if (allRows.length >= result.count) break
+      const pageSize = 100
+      const filters = { search, kind, rawMaterialType, isActive: status, supplier, receiptFrom, receiptTo, hasAlcohol }
+      const firstPage = await listMaterials({ ...filters, page: 1, pageSize })
+      const allRows = [...firstPage.results]
+      const totalPages = Math.ceil(firstPage.count / pageSize)
+      for (let page = 2; page <= totalPages; page += 1) {
+        const { results } = await listMaterials({ ...filters, page, pageSize })
+        allRows.push(...results)
       }
-      const truncated = allRows.length < totalCount
-      const headers = ['Material Code', 'Material Name', 'Type', 'Base Unit', 'Default Container', 'Status']
+      if (allRows.length !== firstPage.count || new Set(allRows.map((material) => material.id)).size !== firstPage.count) {
+        throw new Error('The material list changed during export. Please retry.')
+      }
+      const headers = ['Material Code', 'Material Name', 'Type', 'Raw Material Type', 'Base Unit', 'Default Container', 'Status']
       const csvEscape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
       const lines = [
         hasActiveFilters ? 'Coverage: all materials matching the current filters.' : 'Coverage: all materials in the shared catalog.',
-        truncated ? `Truncated to the first ${allRows.length} of ${totalCount} matching materials (export cap reached).` : '',
         '',
         headers.map(csvEscape).join(','),
         ...allRows.map((m) => [
-          m.code, m.name, KIND_LABEL[m.kind] || m.kind, m.base_unit_code, m.default_container_type_code || '', m.is_active ? 'Active' : 'Inactive',
+          m.code, m.name, KIND_LABEL[m.kind] || m.kind, RAW_MATERIAL_TYPES[m.raw_material_type] || '', m.base_unit_code, m.default_container_type_code || '', m.is_active ? 'Active' : 'Inactive',
         ].map(csvEscape).join(',')),
       ].filter(Boolean)
       const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
@@ -296,8 +317,6 @@ export default function CommonMaterialsTab() {
       )}
       {lookupError && <Alert type="error">Category/supplier filter options: {lookupError}</Alert>}
 
-      {/* 2. Summary Cards - only the total is real; the catalog has no
-          stock/reorder/cost fields, so those are honestly "Not tracked". */}
       <div className="ci-summary-grid">
         <div className="ci-card">
           <div className="ci-card-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>🧪</div>
@@ -307,36 +326,36 @@ export default function CommonMaterialsTab() {
             <span className="ci-card-subtext">{hasActiveFilters ? 'Matching current filters' : 'In the shared catalog'}</span>
           </div>
         </div>
-        <div className="ci-card" title={STOCK_METRIC_UNAVAILABLE}>
+        <div className="ci-card" title="Active materials with a positive QC-released balance available to issue">
           <div className="ci-card-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>✓</div>
           <div className="ci-card-info">
             <span className="ci-card-label">In Stock</span>
-            <span className="ci-card-value">—</span>
-            <span className="ci-card-subtext">Not tracked</span>
+            <span className="ci-card-value">{stock?.data?.in_stock ?? '—'}</span>
+            <span className="ci-card-subtext">{stockStatus}</span>
           </div>
         </div>
-        <div className="ci-card" title={STOCK_METRIC_UNAVAILABLE}>
+        <div className="ci-card">
           <div className="ci-card-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>⚠️</div>
           <div className="ci-card-info">
             <span className="ci-card-label">Low Stock</span>
-            <span className="ci-card-value">—</span>
-            <span className="ci-card-subtext">Not tracked</span>
+            <span className="ci-card-value">{stock?.data?.low_stock ?? '—'}</span>
+            <span className="ci-card-subtext">{stock?.data?.low_stock === null ? 'No reorder levels configured' : stockStatus}</span>
           </div>
         </div>
-        <div className="ci-card" title={STOCK_METRIC_UNAVAILABLE}>
+        <div className="ci-card">
           <div className="ci-card-icon" style={{ background: '#fef2f2', color: '#dc2626' }}>✕</div>
           <div className="ci-card-info">
             <span className="ci-card-label">Out of Stock</span>
-            <span className="ci-card-value">—</span>
-            <span className="ci-card-subtext">Not tracked</span>
+            <span className="ci-card-value">{stock?.data?.out_of_stock ?? '—'}</span>
+            <span className="ci-card-subtext">{stockStatus}</span>
           </div>
         </div>
-        <div className="ci-card" title={STOCK_METRIC_UNAVAILABLE}>
+        <div className="ci-card">
           <div className="ci-card-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>₹</div>
           <div className="ci-card-info">
             <span className="ci-card-label">Total Stock Value</span>
             <span className="ci-card-value">—</span>
-            <span className="ci-card-subtext">Not tracked</span>
+            <span className="ci-card-subtext">Stock valuation unavailable</span>
           </div>
         </div>
       </div>
@@ -358,11 +377,32 @@ export default function CommonMaterialsTab() {
           </div>
           <div className="mm-filter-field">
             <label className="mm-filter-label">Type</label>
-            <select className="company-input mm-input-full" aria-label="Material type" value={kind} onChange={(e) => setFilter({ kind: e.target.value, page: null })}>
+            <select className="company-input mm-input-full" aria-label="Material type" value={kind} onChange={(e) => {
+              const nextKind = e.target.value
+              setFilter({ kind: nextKind, rawMaterialType: nextKind === 'RAW_MATERIAL' ? rawMaterialType : '', page: null })
+            }}>
               <option value="">All types</option>
               <option value="RAW_MATERIAL">Raw material</option>
               <option value="PACKAGING_MATERIAL">Packaging</option>
               <option value="MOTHER_TINCTURE">Mother Tincture</option>
+            </select>
+          </div>
+
+          <div className="mm-filter-field">
+            <label className="mm-filter-label" htmlFor="filter-raw-material-type">Raw material type</label>
+            <select
+              id="filter-raw-material-type"
+              className="company-input mm-input-full"
+              value={rawMaterialType}
+              onChange={(event) => {
+                const type = event.target.value
+                setFilter({ rawMaterialType: type, kind: type ? 'RAW_MATERIAL' : kind, page: null })
+              }}
+            >
+              <option value="">All raw material types</option>
+              {Object.entries(RAW_MATERIAL_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
             </select>
           </div>
 
@@ -489,7 +529,12 @@ export default function CommonMaterialsTab() {
                         {material.name}
                       </Link>
                     </td>
-                    <td>{KIND_LABEL[material.kind] || material.kind}</td>
+                    <td>
+                      {KIND_LABEL[material.kind] || material.kind}
+                      {material.raw_material_type && (
+                        <div><small>{RAW_MATERIAL_TYPES[material.raw_material_type]}</small></div>
+                      )}
+                    </td>
                     <td>{material.base_unit_code}</td>
                     <td>
                       {Number(material.alcohol_percentage) > 0 ? (
@@ -643,6 +688,7 @@ function MaterialFormModal({ material, onClose, onSaved }) {
   const [name, setName] = useState(material?.name || '')
   const [description, setDescription] = useState(material?.description || '')
   const [kind, setKind] = useState(material?.kind || 'RAW_MATERIAL')
+  const [rawMaterialType, setRawMaterialType] = useState(material?.raw_material_type || '')
   const [unitId, setUnitId] = useState(material?.base_unit_id ? String(material.base_unit_id) : '')
   const [units, setUnits] = useState([])
   const [unitsError, setUnitsError] = useState('')
@@ -703,6 +749,9 @@ function MaterialFormModal({ material, onClose, onSaved }) {
     if (!code.trim()) problems.code = 'Enter a material code.'
     if (!name.trim()) problems.name = 'Enter a material name.'
     if (!unitId) problems.base_unit_id = 'Choose the base unit.'
+    if (!isEdit && kind === 'RAW_MATERIAL' && !rawMaterialType) {
+      problems.raw_material_type = 'Choose Chemicals or Herbs/Drugs.'
+    }
     if (alcoholPercentage.trim() !== '') {
       const alcNum = Number(alcoholPercentage)
       if (Number.isNaN(alcNum) || alcNum < 0 || alcNum > 100) {
@@ -722,6 +771,7 @@ function MaterialFormModal({ material, onClose, onSaved }) {
           name: name.trim(),
           description: description.trim(),
           kind,
+          raw_material_type: kind === 'RAW_MATERIAL' ? rawMaterialType : '',
           base_unit_id: Number(unitId),
           alcohol_percentage: alcVal,
         }
@@ -738,6 +788,7 @@ function MaterialFormModal({ material, onClose, onSaved }) {
           name: name.trim(),
           description: description.trim(),
           kind,
+          raw_material_type: kind === 'RAW_MATERIAL' ? rawMaterialType : '',
           base_unit_id: Number(unitId),
           alcohol_percentage: alcVal,
         }
@@ -808,6 +859,25 @@ function MaterialFormModal({ material, onClose, onSaved }) {
             </select>
           </div>
         </div>
+
+        {kind === 'RAW_MATERIAL' && (
+          <div className="company-field">
+            <label className="inv-modal-field-label" htmlFor="raw-material-type">Raw material type</label>
+            <select
+              id="raw-material-type"
+              className="company-input"
+              value={rawMaterialType}
+              onChange={(event) => setRawMaterialType(event.target.value)}
+              required={!isEdit}
+            >
+              <option value="">Select raw material type</option>
+              {Object.entries(RAW_MATERIAL_TYPES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+            {fieldErrors.raw_material_type && <p className="field-error">{fieldErrors.raw_material_type}</p>}
+          </div>
+        )}
 
         {/* Optional Category dropdown — hidden for Mother Tincture (it is its own type) */}
         {filteredCategories.length > 0 && (

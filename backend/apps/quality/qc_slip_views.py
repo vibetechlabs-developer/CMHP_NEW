@@ -1,13 +1,35 @@
 from django.utils import timezone
-from rest_framework import status
+from rest_framework import exceptions, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.companies.models import Company
 from apps.companies.services import active_companies_for_user
+from apps.permissions.services import effective_permission_codes
 from apps.quality.models import QcSlipRecord
 from apps.quality.qc_slip_serializers import QcSlipRecordSerializer
+
+
+def _authorized_company(request, company_id, *, write=False):
+    companies = active_companies_for_user(request.user)
+    if company_id is None:
+        candidates = list(companies[:2])
+        if not candidates:
+            raise exceptions.NotFound("Company not found.")
+        if len(candidates) > 1:
+            raise exceptions.ValidationError({"company_id": "Use a company-scoped QC slip URL."})
+        company = candidates[0]
+    else:
+        company = companies.filter(pk=company_id).first()
+        if company is None:
+            raise exceptions.NotFound("Company not found.")
+
+    required = {"batch_quality.view"}
+    if write:
+        required.add("batch_quality.qc_decide")
+    if not required.issubset(effective_permission_codes(request.user, company)):
+        raise exceptions.PermissionDenied("You do not have permission to perform this QC slip action.")
+    return company
 
 
 class QcSlipRecordListCreateView(APIView):
@@ -17,17 +39,9 @@ class QcSlipRecordListCreateView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def _resolve_company(self, request, company_id=None):
-        if company_id:
-            return Company.objects.filter(pk=company_id).first()
-        user_companies = active_companies_for_user(request.user)
-        return user_companies.first()
-
     def get(self, request, company_id=None):
-        company = self._resolve_company(request, company_id)
-        qs = QcSlipRecord.objects.all()
-        if company:
-            qs = qs.filter(company=company)
+        company = _authorized_company(request, company_id)
+        qs = QcSlipRecord.objects.filter(company=company)
 
         order_id = request.query_params.get("order_id") or request.query_params.get("orderId")
         slip_kind = request.query_params.get("slip_kind") or request.query_params.get("slipKind")
@@ -68,7 +82,7 @@ class QcSlipRecordListCreateView(APIView):
         })
 
     def post(self, request, company_id=None):
-        company = self._resolve_company(request, company_id)
+        company = _authorized_company(request, company_id, write=True)
         payload = request.data or {}
 
         order_id = str(payload.get("order_id") or payload.get("orderId") or "").strip()
@@ -129,14 +143,8 @@ class QcSlipStatusUpdateView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def _resolve_company(self, request, company_id=None):
-        if company_id:
-            return Company.objects.filter(pk=company_id).first()
-        user_companies = active_companies_for_user(request.user)
-        return user_companies.first()
-
     def post(self, request, order_id=None, company_id=None):
-        company = self._resolve_company(request, company_id)
+        company = _authorized_company(request, company_id, write=True)
         payload = request.data or {}
 
         target_order_id = str(order_id or payload.get("order_id") or payload.get("orderId") or "").strip()

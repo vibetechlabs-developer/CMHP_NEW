@@ -15,6 +15,7 @@ MATERIAL_TRACKED_FIELDS = [
     "default_container_type_id",
     "code",
     "kind",
+    "raw_material_type",
     "base_unit_id",
     "alcohol_percentage",
 ]
@@ -239,7 +240,10 @@ def deactivate_category(*, actor, category):
 
 
 @transaction.atomic
-def create_material(*, actor, code, name, kind, base_unit, description="", category=None, default_container_type=None, alcohol_percentage=None):
+def create_material(
+    *, actor, code, name, kind, base_unit, description="", category=None,
+    default_container_type=None, alcohol_percentage=None, raw_material_type="",
+):
     """Rejects an inactive base_unit, category or default_container_type
     (400) - a material must never be created already pointing at a
     reference that cannot currently be used. `category` and
@@ -259,6 +263,7 @@ def create_material(*, actor, code, name, kind, base_unit, description="", categ
         name=name,
         description=description,
         kind=kind,
+        raw_material_type=raw_material_type,
         base_unit=base_unit,
         category=category,
         default_container_type=default_container_type,
@@ -308,6 +313,9 @@ def update_material(*, actor, material, data):
         if new_value is not None and new_value.pk != current_id and not new_value.is_active:
             label = relation_name.replace("_", " ")
             raise ValidationError({relation_name: f"{label.capitalize()} is inactive."})
+
+    if material.raw_material_type and data.get("kind", material.kind) != Material.Kind.RAW_MATERIAL:
+        data = {"raw_material_type": "", **data}
 
     before = _material_snapshot(material)
     changed = {}

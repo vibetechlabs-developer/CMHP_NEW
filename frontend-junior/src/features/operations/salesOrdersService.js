@@ -7,7 +7,7 @@ import api from '../../api/axios'
 
 const basePath = (companyId) => `/v1/companies/${companyId}/sales-orders`
 
-export async function listSalesOrders(companyId, { page, pageSize, search, customerId, orderDateFrom, orderDateTo } = {}) {
+export async function listSalesOrders(companyId, { page, pageSize, search, customerId, orderDateFrom, orderDateTo, productType, workflowStage, deadline, activeOnly, productionCompleted } = {}) {
   const params = {}
   if (page) params.page = page
   if (pageSize) params.page_size = pageSize
@@ -15,8 +15,89 @@ export async function listSalesOrders(companyId, { page, pageSize, search, custo
   if (customerId) params.customer = customerId
   if (orderDateFrom) params.order_date_from = orderDateFrom
   if (orderDateTo) params.order_date_to = orderDateTo
+  if (productType) params.product_type = productType
+  if (workflowStage) params.workflow_stage = workflowStage
+  if (deadline) params.deadline = deadline
+  if (activeOnly) params.active_only = true
+  if (productionCompleted) params.production_completed = true
   const response = await api.get(`${basePath(companyId)}/`, { params })
   return response.data // {count, next, previous, results}
+}
+
+export async function getSalesOrderSummary(companyId, { from, to } = {}) {
+  const response = await api.get(`${basePath(companyId)}/`, {
+    params: { summary: true, order_date_from: from || undefined, order_date_to: to || undefined },
+  })
+  const summary = response.data
+  if (!Array.isArray(summary?.results)) {
+    const fields = ['total', 'pending', 'overdue', 'order_value', 'confirmed_value']
+    if (fields.some((field) => summary?.[field] == null || !Number.isFinite(Number(summary[field])))) {
+      throw new Error('The sales order summary is unavailable.')
+    }
+    return summary
+  }
+
+  // Earlier backends return the regular paginated list for summary=true.
+  const totals = { total: 0, pending: 0, overdue: 0, order_value: 0, confirmed_value: 0 }
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  let data = summary
+  for (let page = 1; ; page += 1) {
+    if (!Array.isArray(data?.results)) throw new Error('The sales orders API returned an unexpected response.')
+    for (const order of data.results) {
+      totals.total += 1
+      if (!['DISPATCHED', 'COMPLETED'].includes(order.workflow_stage)) {
+        totals.pending += 1
+        if (order.requested_delivery_date && order.requested_delivery_date < today) totals.overdue += 1
+      }
+      if (order.currency === 'INR') {
+        const cents = Math.round(Number(order.subtotal) * 100)
+        if (order.subtotal == null || !Number.isFinite(cents)) {
+          throw new Error('An order is missing its subtotal.')
+        }
+        totals.order_value += cents
+        if (order.status === 'CONFIRMED') totals.confirmed_value += cents
+      }
+    }
+    if (!data.next) break
+    data = await listSalesOrders(companyId, { page: page + 1, orderDateFrom: from, orderDateTo: to })
+  }
+  return { ...totals, order_value: totals.order_value / 100, confirmed_value: totals.confirmed_value / 100 }
+}
+
+async function readSalesOrderPages(companyId, productionCompleted) {
+  const orders = []
+  for (let page = 1; ; page += 1) {
+    const data = await listSalesOrders(companyId, { page, pageSize: 50, productionCompleted })
+    if (!Array.isArray(data?.results)) throw new Error('The sales orders API returned an unexpected response.')
+    orders.push(...data.results)
+    if (!data.next) return orders
+  }
+}
+
+const isProductionCompleted = (status) =>
+  String(status?.production_status || '').trim().toLowerCase() === 'completed'
+
+export async function listCompletedProductionOrders(companyId) {
+  if (!companyId) return []
+  try {
+    const orders = await readSalesOrderPages(companyId, true)
+    if (orders.every((order) => isProductionCompleted(order.production))) return orders
+  } catch (err) {
+    if (!(err?.response?.status >= 500)) throw err
+  }
+
+  // Older or temporarily failing completed-order feeds can be rebuilt from
+  // the same company's persisted production statuses and sales orders.
+  const { data: statuses } = await api.get(`/v1/companies/${companyId}/production-statuses/`)
+  if (!Array.isArray(statuses)) throw new Error('The production statuses API returned an unexpected response.')
+  const completed = new Map(statuses.filter(isProductionCompleted).map((row) => [String(row.order_id), row]))
+  if (completed.size === 0) return []
+
+  const orders = await readSalesOrderPages(companyId, false)
+  return orders.flatMap((order) => {
+    const production = completed.get(String(order.id))
+    return production ? [{ ...order, production, production_batch_no: production.batch_no || '' }] : []
+  })
 }
 
 export async function getSalesOrder(companyId, orderId) {

@@ -216,7 +216,7 @@ export function AreaTrendChart({ data = [], height = 220, color = '#2563eb' }) {
   )
 }
 
-// Grouped Bar Chart comparing Revenue vs Collected
+// Grouped Bar Chart comparing order value and confirmed value
 export function GroupedBarChart({ data = [], height = 220 }) {
   if (!data.length) return <div className="dash-empty">No billing data available.</div>
 
@@ -231,11 +231,11 @@ export function GroupedBarChart({ data = [], height = 220 }) {
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 16, fontSize: 12, fontWeight: 600 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ width: 12, height: 12, borderRadius: 3, background: '#3b82f6' }} />
-          <span>Invoiced Revenue</span>
+          <span>Order value</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span style={{ width: 12, height: 12, borderRadius: 3, background: '#10b981' }} />
-          <span>Collected Cash</span>
+          <span>Confirmed value</span>
         </div>
       </div>
 
@@ -248,7 +248,7 @@ export function GroupedBarChart({ data = [], height = 220 }) {
             <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }}>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 4, height: '100%' }}>
                 <div
-                  title={`Revenue: ₹${Number(item.revenue || 0).toLocaleString('en-IN')}`}
+                  title={`Order value: ₹${Number(item.revenue || 0).toLocaleString('en-IN')}`}
                   style={{
                     width: 16,
                     height: revHeight,
@@ -258,7 +258,7 @@ export function GroupedBarChart({ data = [], height = 220 }) {
                   }}
                 />
                 <div
-                  title={`Collected: ₹${Number(item.collected || 0).toLocaleString('en-IN')}`}
+                  title={`Confirmed value: ₹${Number(item.collected || 0).toLocaleString('en-IN')}`}
                   style={{
                     width: 16,
                     height: colHeight,

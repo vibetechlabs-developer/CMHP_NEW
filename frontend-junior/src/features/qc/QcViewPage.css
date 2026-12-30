@@ -1146,3 +1146,67 @@
     display: none !important;
   }
 }
+
+/* =========================================================
+   RESPONSIVE ENHANCEMENTS FOR QC VIEW & COA
+   ========================================================= */
+@media (max-width: 1024px) {
+  .qc-topbar {
+    position: sticky;
+    top: 54px;
+    z-index: 45;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .qc-topbar-left,
+  .qc-topbar-right {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .qc-layout {
+    flex-direction: column;
+    width: 100%;
+    gap: 12px;
+  }
+
+  .qc-sidebar-nav {
+    width: 100%;
+    max-height: 300px;
+    position: static;
+  }
+
+  .qc-main-content {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .qc-bottom-nav {
+    position: sticky;
+    bottom: 0;
+    z-index: 40;
+    background: #ffffff;
+    padding: 10px 12px;
+    border-top: 1px solid #cbd5e1;
+    box-shadow: 0 -4px 12px rgba(0,0,0,0.06);
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 600px) {
+  .qc-topbar-right button {
+    flex: 1 1 calc(50% - 4px);
+    font-size: 11.5px;
+    padding: 6px 8px;
+    justify-content: center;
+  }
+
+  .qc-multi-line-tabs {
+    padding: 6px 10px !important;
+  }
+}

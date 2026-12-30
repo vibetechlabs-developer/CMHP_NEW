@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -955,14 +956,14 @@ class GoodsReceiptPostTests(GoodsReceiptTestCase):
             self.client_, goods_receipt_post_url(self.store.id, receipt_id), {"expected_version": 1}, self.token
         )
         new_version = first.json()["version"]
-        AuditLog.objects.filter(target_type="goods_receipt", action="goods_receipt.posted").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         second = post_json(
             self.client_, goods_receipt_post_url(self.store.id, receipt_id), {"expected_version": new_version},
             self.token,
         )
         self.assertEqual(second.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="goods_receipt", action="goods_receipt.posted").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="goods_receipt", action="goods_receipt.posted").count(), 0
         )
         progress = delivery_progress_for_purchase_order(po)
         self.assertEqual(progress[0]["received_quantity"], Decimal("60"))  # not 120
@@ -1050,14 +1051,14 @@ class GoodsReceiptCancelTests(GoodsReceiptTestCase):
             {"expected_version": 1, "cancellation_reason": "dup"}, self.token,
         )
         new_version = first.json()["version"]
-        AuditLog.objects.filter(target_type="goods_receipt", action="goods_receipt.cancelled").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         second = post_json(
             self.client_, goods_receipt_cancel_url(self.store.id, self.receipt_id),
             {"expected_version": new_version, "cancellation_reason": "dup"}, self.token,
         )
         self.assertEqual(second.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="goods_receipt", action="goods_receipt.cancelled").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="goods_receipt", action="goods_receipt.cancelled").count(), 0
         )
 
     def test_cancel_different_reason_while_cancelled_409(self):
@@ -1193,8 +1194,7 @@ class GoodsReceiptAuditTests(GoodsReceiptTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentPostingTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentPostingTests(SerializedPostgresTestCase):
 
     def test_concurrent_posting_prevents_over_receipt(self):
         """Two receipts, each for 60 units against a 100-unit ordered

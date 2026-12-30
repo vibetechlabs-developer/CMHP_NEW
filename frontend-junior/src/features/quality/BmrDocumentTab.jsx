@@ -16,6 +16,7 @@ const DOC_TYPE_LABELS = {
 
 export default function BmrDocumentTab({
   companyId,
+  canUpload = true,
   onUploadClick,
   onPreviewClick,
   onVersionsClick,
@@ -100,11 +101,13 @@ export default function BmrDocumentTab({
           </Button>
         </div>
 
-        <div>
-          <Button variant="primary" onClick={onUploadClick}>
-            + Upload BMR Document
-          </Button>
-        </div>
+        {canUpload && (
+          <div>
+            <Button variant="primary" onClick={onUploadClick}>
+              + Upload BMR Document
+            </Button>
+          </div>
+        )}
       </div>
 
       {error && <div className="doc-alert-warning">{error}</div>}

@@ -7,6 +7,8 @@ import { formatDateDDMMYYYY } from '../production/bmrDateUtils'
 import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import { getCompanyBranding, isTejBiocare } from '../../utils/companyBranding.js'
 import { QcAutoCell, QcDateField } from './qcSharedComponents'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import usePageAccess from '../../hooks/usePageAccess'
 import './QcViewPage.css'
 import './QcDropsView.css'
 
@@ -39,6 +41,8 @@ export default function QcDropsView({
   const storageKey = propStorageKey || String(orderId)
   const navigate = useNavigate()
   const dispatch = useDispatch()
+  const { canEdit } = usePageAccess()
+  const canEditQc = canEdit('quality_control')
 
   const compKey = useSelector(selectActiveCompanyKey)
   const reduxOrders = useSelector((state) => [
@@ -177,7 +181,7 @@ export default function QcDropsView({
   }
 
   const handleSaveDraft = useCallback(() => {
-    if (!orderId) return
+    if (!orderId || !canEditQc) return
     setSaving(true)
     dispatch(
       saveOrderQc({
@@ -191,7 +195,7 @@ export default function QcDropsView({
   }, [dispatch, storageKey, orderId, data])
 
   const handlePrintFull = useCallback(() => {
-    if (orderId) {
+    if (orderId && canEditQc) {
       dispatch(saveOrderQc({ orderId: storageKey, qcData: data }))
     }
     setTimeout(() => {
@@ -608,14 +612,16 @@ export default function QcDropsView({
         </div>
 
         <div className="qc-topbar-right">
-          <button
-            type="button"
-            className="qc-btn-secondary"
-            disabled={saving}
-            onClick={handleSaveDraft}
-          >
-            {saving ? 'Saving...' : '💾 Save Draft'}
-          </button>
+          {canEditQc && (
+            <button
+              type="button"
+              className="qc-btn-secondary"
+              disabled={saving}
+              onClick={handleSaveDraft}
+            >
+              {saving ? 'Saving...' : '💾 Save Draft'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -629,10 +635,12 @@ export default function QcDropsView({
       </div>
 
       {/* Screen Sheet Display */}
-      <div className="qc-layout no-print" style={{ justifyContent: 'center', padding: '24px 0' }}>
-        <div className="qc-interactive-screen-sheet">
-          {renderSheet()}
-        </div>
+      <div className="qc-layout no-print" style={{ justifyContent: 'center', padding: '16px 0' }}>
+        <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+          <div className="qc-interactive-screen-sheet">
+            {renderSheet()}
+          </div>
+        </DocumentScaleWrapper>
       </div>
 
       {/* Print-Only Container */}

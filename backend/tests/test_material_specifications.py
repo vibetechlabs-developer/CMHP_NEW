@@ -7,7 +7,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -458,8 +459,7 @@ class SpecificationVersionCreateTests(MaterialSpecificationTestCase):
         self.assertEqual(response.status_code, 400)
 
 
-class ConcurrentRevisionCreationTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentRevisionCreationTests(SerializedPostgresTestCase):
 
     def test_concurrent_version_creation_allocates_distinct_revisions(self):
         superuser = make_superuser("concurrentspecadmin")

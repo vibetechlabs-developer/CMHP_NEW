@@ -1,0 +1,29 @@
+CMHP production-readiness audit checklist
+Baseline 5fae792 plus existing working-tree changes. Source edits are outside audit scope.
+
+DONE
+- Tracked path inventory plus untracked source classification, Python AST survey, both frontend relative import graphs.
+- Local URL resolver inventory and static API-method evidence, including route aliases.
+- Django model metadata inventory, including relations and constraints declared by loaded models.
+- Manual traces for authentication, QA and QC slips, production, invoice history and payments, dispatch, control samples, inventory issue and returns.
+- Django system and production-setting checks. Isolated frontend tests. See chat report for results.
+
+PENDING
+- Manually trace inherited permissions, validators, request/response contracts and queries for each endpoint. Prioritize company and store aliases and multi-tenant report filters.
+- Manually inspect remaining domain handlers and each migration operation beyond the representative paths in the report. Compare migration plan and live catalogs on disposable PostgreSQL.
+- Runtime security checks for tenant matrix, upload serving, proxy headers, rate limits, refresh across tabs/workers, session boundaries and dependency advisory scans.
+- Run full Django tests and concurrent transaction scenarios against a disposable PostgreSQL database provisioned separately from deployment. Do not reuse the application's configured DB.
+- Browser E2E across multiple sessions, UI accessibility and responsive verification.
+- Read-only staging deployment configuration review, backup/restore drill on a new database, and performance/load tiers from the report.
+- Confirm which frontend is deployed, immutable build revision, effective infrastructure settings, and whether tracked export artifacts ever contained sensitive data. Do not open backups in a shared environment.
+
+Coverage definition
+The source survey indicates file ingestion for static classification. It does not count as line-by-line inspection or terminal validation. Binary media, archive contents, DB backup contents, secrets, Git object history, ignored operational artifacts, deployed server files and live data were excluded.
+
+PHASE 2 — P0 REVIEW CHECKPOINT
+- DIS-01 implemented. Independent dispatch gates, invoice shortcut removed, Records transition preserves completion evidence.
+- SEC-01 implemented. Active company membership and read/write permissions enforced on all QC slip mounts.
+- Regression tests: 13 backend and 9 related QC frontend tests passed. Additional QC/Records run had 21 passed and two baseline Drops failures. Frontend build passed.
+- No database changes. PostgreSQL-backed business-flow and membership tests remain required before deployment.
+- P1 paused for review. FIN-01 and DIS-02 remain open.
+- Detailed evidence and manual staging checklist: p0-remediation-report.txt.

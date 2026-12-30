@@ -1,6 +1,8 @@
 import React from 'react'
 import TabletSlipHeader from './TabletSlipHeader'
 import { QcAutoCell } from '../../qc/qcSharedComponents'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import './TabletSlip.css'
 
 function formatQty(q) {
@@ -252,9 +254,8 @@ export default function OilRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Weight by/Date (Warehouse)</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={signoff.weight_by_warehouse || ''}
-                placeholder=""
                 onChange={(e) => handleSignoffChange('weight_by_warehouse', e.target.value)}
               />
             </div>
@@ -262,9 +263,8 @@ export default function OilRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Weight check by/Date (Warehouse) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={signoff.weight_check_by_warehouse || ''}
-                placeholder=""
                 onChange={(e) => handleSignoffChange('weight_check_by_warehouse', e.target.value)}
               />
             </div>
@@ -275,9 +275,8 @@ export default function OilRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Checked by / Date (Production) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={signoff.checked_by_production || ''}
-                placeholder=""
                 onChange={(e) => handleSignoffChange('checked_by_production', e.target.value)}
               />
             </div>
@@ -285,9 +284,8 @@ export default function OilRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Checked by / Date (QA) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={signoff.checked_by_qa || ''}
-                placeholder=""
                 onChange={(e) => handleSignoffChange('checked_by_qa', e.target.value)}
               />
             </div>
@@ -364,24 +362,24 @@ export default function OilRmSlip({
             <tr>
               <td className="slip-approval-lbl">Date</td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={approval.prep_date || ''}
-                  align="center"
                   onChange={(e) => handleApprovalChange('prep_date', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={approval.rev_date || ''}
-                  align="center"
                   onChange={(e) => handleApprovalChange('rev_date', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={approval.app_date || ''}
-                  align="center"
                   onChange={(e) => handleApprovalChange('app_date', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
             </tr>

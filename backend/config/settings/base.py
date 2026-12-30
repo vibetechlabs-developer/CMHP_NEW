@@ -22,6 +22,15 @@ environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 
+TALLY_PORT = env.int("CMHP_TALLY_PORT", default=9000)
+# Exact Tally names keyed by ERP company code. Unmapped companies use legal_name.
+TALLY_COMPANY_NAMES = env.json(
+    "CMHP_TALLY_COMPANY_NAMES", default={"CMHP": "CMHP PRIVATE LIMITED"}
+)
+TALLY_FINANCE = env.json("CMHP_TALLY_FINANCE", default={})
+TALLY_SALES = env.json("CMHP_TALLY_SALES", default={})
+TALLY_PURCHASE_USERS = env.json("CMHP_TALLY_PURCHASE_USERS", default={})
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",
@@ -69,6 +78,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.audit.context.AuditContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

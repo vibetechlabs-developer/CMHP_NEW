@@ -17,6 +17,7 @@ import HeroBanner from '../../components/HeroBanner'
 import Button from '../../components/Button'
 import StatusPill from '../../components/StatusPill'
 import { productionService } from './productionService'
+import AsyncSearchSelect from '../operations/AsyncSearchSelect'
 import { listProducts } from '../products/productsService'
 import { BMR_TEMPLATES, getBmrTemplate } from './bmrTemplates'
 import { DOSAGE_FORMS } from '../../constants/dosageForms'
@@ -32,14 +33,18 @@ export default function BmrManagementPage() {
   const { companyId } = useSelectedCompany()
 
   // Redux fallbacks
-  const reduxProducts = useSelector((state) => state.erp?.commonProducts || state.erp?.products) || EMPTY_LIST
   const reduxOrders = useSelector((state) => state.erp?.orders) || EMPTY_LIST
 
-  const reduxRef = useRef({ products: reduxProducts, orders: reduxOrders })
-  reduxRef.current = { products: reduxProducts, orders: reduxOrders }
+  const reduxRef = useRef(reduxOrders)
+  reduxRef.current = reduxOrders
 
   // State
   const [products, setProducts] = useState([])
+  const [productPage, setProductPage] = useState(1)
+  const [productCount, setProductCount] = useState(0)
+  const [productError, setProductError] = useState('')
+  const [productLoading, setProductLoading] = useState(false)
+  const [catalogSearch, setCatalogSearch] = useState('')
   const [orders, setOrders] = useState([])
   const [filledBmrs, setFilledBmrs] = useState([])
   const [loading, setLoading] = useState(true)
@@ -58,7 +63,7 @@ export default function BmrManagementPage() {
   }
 
   // Quick Launchpad state
-  const [selectedProductId, setSelectedProductId] = useState('')
+  const [selectedProduct, setSelectedProduct] = useState(null)
   const [launchDosageForm, setLaunchDosageForm] = useState('Syrup')
   const [launchBatchNo, setLaunchBatchNo] = useState('')
   const [launchBatchSize, setLaunchBatchSize] = useState('')
@@ -67,61 +72,67 @@ export default function BmrManagementPage() {
   useEffect(() => {
     let isMounted = true
 
-    // Safety timeout: never stay in loading >4s — fall back to Redux immediately
-    const safetyTimer = setTimeout(() => {
-      if (isMounted) {
-        setProducts((prev) => prev.length ? prev : reduxRef.current.products)
-        setOrders((prev) => prev.length ? prev : reduxRef.current.orders)
-        setLoading(false)
-      }
-    }, 4000)
-
+    setSelectedProduct(null)
+    setProductPage(1)
     async function loadAll() {
       setLoading(true)
       try {
         loadFilledBmrs()
-        // 1. Fetch products from API (race with 3s timeout — fallback to Redux)
-        let prods = []
-        if (companyId) {
-          try {
-            const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000))
-            const res = await Promise.race([listProducts(companyId, { pageSize: 200 }), timeout])
-            prods = res?.results || res?.data || []
-          } catch {
-            prods = []
-          }
-        }
-        if (!prods || prods.length === 0) {
-          prods = reduxRef.current.products
-        }
-        if (isMounted) setProducts(prods)
-
-        // 2. Fetch production orders (mock delay ~200ms, always resolves)
         const ords = await productionService.getOrders()
         const ordList = Array.isArray(ords?.data) ? ords.data : (Array.isArray(ords) ? ords : [])
-        if (isMounted) setOrders(ordList.length ? ordList : reduxRef.current.orders)
+        if (isMounted) setOrders(ordList.length ? ordList : reduxRef.current)
       } catch (err) {
         console.warn('BmrManagementPage load error:', err)
         if (isMounted) {
-          setProducts(reduxRef.current.products)
-          setOrders(reduxRef.current.orders)
+          setOrders(reduxRef.current)
         }
       } finally {
-        clearTimeout(safetyTimer)
         if (isMounted) setLoading(false)
       }
     }
     loadAll()
     return () => {
       isMounted = false
-      clearTimeout(safetyTimer)
     }
   }, [companyId])
 
+  useEffect(() => {
+    setProducts([])
+    setProductCount(0)
+    setProductError('')
+    if (!companyId) {
+      setProductLoading(false)
+      return
+    }
+
+    let active = true
+    setProductLoading(true)
+    const timer = window.setTimeout(async () => {
+      try {
+        const { results, count } = await listProducts(companyId, {
+          page: productPage,
+          pageSize: 25,
+          search: catalogSearch.trim(),
+          dosage: dosageFilter === 'ALL' ? undefined : dosageFilter,
+        })
+        if (!active) return
+        setProducts(results)
+        setProductCount(count)
+      } catch {
+        if (active) setProductError('Could not load products. Please try again.')
+      } finally {
+        if (active) setProductLoading(false)
+      }
+    }, 300)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [companyId, productPage, catalogSearch, dosageFilter])
+
   // When user selects a product in the quick launchpad, auto-detect dosage form & batch defaults
-  const handleProductSelect = (pId) => {
-    setSelectedProductId(pId)
-    const prod = products.find((p) => String(p.id) === String(pId))
+  const handleProductSelect = (prod) => {
+    setSelectedProduct(prod)
     if (prod) {
       const detectedForm = prod.dosage_form || prod.dosageForm || prod.type || prod.product_type || prod.category || 'Syrup'
       setLaunchDosageForm(detectedForm)
@@ -149,7 +160,8 @@ export default function BmrManagementPage() {
   // Handle Quick Launch submit
   const handleLaunchSubmit = (e) => {
     e.preventDefault()
-    const prod = products.find((p) => String(p.id) === String(selectedProductId))
+    const prod = selectedProduct
+    if (!prod) return
     launchBmr({
       productId: prod?.id || '',
       productCode: prod?.code || prod?.sku || '',
@@ -184,20 +196,6 @@ export default function BmrManagementPage() {
     if (t === 'capsule') return text.includes('capsule') || text.includes('cap')
     return text.includes(t)
   }
-
-  // Filter products by dosage form & search
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (!matchesDosage(p, dosageFilter)) return false
-      if (search.trim()) {
-        const q = search.toLowerCase()
-        const name = (p.name || p.title || '').toLowerCase()
-        const code = (p.code || p.sku || '').toLowerCase()
-        return name.includes(q) || code.includes(q)
-      }
-      return true
-    })
-  }, [products, dosageFilter, search])
 
   // Filter orders by dosage form & search
   const filteredOrders = useMemo(() => {
@@ -259,20 +257,23 @@ export default function BmrManagementPage() {
 
         <form onSubmit={handleLaunchSubmit} className="bmr-launchpad-grid">
           <div className="bmr-field-group">
-            <label>📦 Select Product</label>
-            <select
-              className="bmr-select"
-              value={selectedProductId}
-              onChange={(e) => handleProductSelect(e.target.value)}
+            <label htmlFor="bmr-product">Select Product</label>
+            <AsyncSearchSelect
+              key={companyId}
+              id="bmr-product"
+              disabled={!companyId}
+              value={selectedProduct?.id}
+              selected={selectedProduct}
+              onChange={handleProductSelect}
+              fetchOptions={async (search) => {
+                const { results } = await listProducts(companyId, { search, pageSize: 20 })
+                return results
+              }}
+              getOptionLabel={(product) => product.name}
+              getOptionMeta={(product) => product.code}
+              placeholder="Search products by name or code"
               required
-            >
-              <option value="">-- Choose Product from Master List --</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code ? `[${p.code}] ` : ''}{p.name || p.title} ({p.dosage_form || p.dosageForm || 'Dosage N/A'})
-                </option>
-              ))}
-            </select>
+            />
           </div>
 
           <div className="bmr-field-group">
@@ -331,7 +332,7 @@ export default function BmrManagementPage() {
         <div className="bmr-kpi-card">
           <div className="bmr-kpi-icon" style={{ background: '#fef3c7', color: '#b45309' }}>📦</div>
           <div className="bmr-kpi-info">
-            <span className="bmr-kpi-val">{products.length} Products</span>
+            <span className="bmr-kpi-val">{productCount} Matching Products</span>
             <span className="bmr-kpi-lbl">Catalog Master Linked</span>
           </div>
         </div>
@@ -359,7 +360,7 @@ export default function BmrManagementPage() {
           onClick={() => setActiveTab('products')}
         >
           <span>📦 Products BMR Catalog</span>
-          <span className="bmr-tab-badge">{filteredProducts.length}</span>
+          <span className="bmr-tab-badge">{productCount}</span>
         </button>
 
         <button
@@ -402,7 +403,7 @@ export default function BmrManagementPage() {
                 key={d}
                 type="button"
                 className={`bmr-pill-btn ${dosageFilter === d ? 'active' : ''}`}
-                onClick={() => setDosageFilter(d)}
+                onClick={() => { setDosageFilter(d); setProductPage(1) }}
               >
                 {d}
               </button>
@@ -414,8 +415,15 @@ export default function BmrManagementPage() {
               type="text"
               className="company-input"
               placeholder="🔍 Search product name, code, batch..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={activeTab === 'products' ? catalogSearch : search}
+              onChange={(e) => {
+                if (activeTab === 'products') {
+                  setCatalogSearch(e.target.value)
+                  setProductPage(1)
+                } else {
+                  setSearch(e.target.value)
+                }
+              }}
               style={{ width: '100%', fontSize: 13 }}
             />
           </div>
@@ -443,14 +451,14 @@ export default function BmrManagementPage() {
               </tr>
             </thead>
             <tbody>
-              {filteredProducts.length === 0 ? (
+              {products.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: '#94a3b8' }}>
-                    No products found matching the criteria.
+                    {productLoading ? 'Loading products…' : productError || 'No products match the current search and filters.'}
                   </td>
                 </tr>
               ) : (
-                filteredProducts.map((p) => {
+                products.map((p) => {
                   const dForm = p.dosage_form || p.dosageForm || p.type || p.category || 'Syrup'
                   const isCapsule = (p.dosage_form || p.dosageForm || p.product_type || p.name || '').toLowerCase().includes('capsule')
                   const tmpl = getBmrTemplate(dForm)
@@ -515,6 +523,13 @@ export default function BmrManagementPage() {
               )}
             </tbody>
           </table>
+          <div className="bmr-filter-bar">
+            <button type="button" disabled={productLoading || productPage <= 1}
+              onClick={() => setProductPage(productPage - 1)}>Previous</button>
+            <span>Page {productPage} of {Math.max(1, Math.ceil(productCount / 25))}</span>
+            <button type="button" disabled={productLoading || productPage * 25 >= productCount}
+              onClick={() => setProductPage(productPage + 1)}>Next</button>
+          </div>
         </div>
       ) : activeTab === 'orders' ? (
         /* ── PRODUCTION ORDERS BMR ── */

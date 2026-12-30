@@ -4,6 +4,7 @@ import Button from '../../components/Button'
 import Alert from '../../components/Alert'
 import Spinner, { LoadingState } from '../../components/Spinner'
 import usePermissions from '../../hooks/usePermissions'
+import useAuth from '../../hooks/useAuth'
 import { activateCustomer, deactivateCustomer, deleteCustomer, listCustomers } from './customersService'
 import { confirmAction } from '../../components/ConfirmProvider'
 import { getErrorMessage } from '../../utils/errors'
@@ -19,6 +20,7 @@ const PAGE_SIZE = 20
 // this panel just fetched live.
 export default function CustomersPanel() {
   const { loading: permissionsLoading, error: permissionsError, realCompanyId, hasPermission } = usePermissions()
+  const { user } = useAuth()
 
   const [search, setSearch] = useState('')
   const [isActiveFilter, setIsActiveFilter] = useState('')
@@ -38,6 +40,7 @@ export default function CustomersPanel() {
   const canActivate = hasPermission('customers.activate')
   const canDeactivate = hasPermission('customers.deactivate')
   const canDelete = hasPermission('customers.delete')
+  const canEditCode = Boolean(user?.is_superuser)
 
   useEffect(() => {
     setPage(1)
@@ -300,6 +303,7 @@ export default function CustomersPanel() {
           canEdit={canEdit}
           canActivate={canActivate}
           canDeactivate={canDeactivate}
+          canEditCode={canEditCode}
           onClose={() => setFormState(null)}
           onSaved={() => {
             setFormState(null)

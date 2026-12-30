@@ -7,6 +7,8 @@ import { formatDateDDMMYYYY } from '../production/bmrDateUtils'
 import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import { getCompanyBranding, isTejBiocare } from '../../utils/companyBranding.js'
 import { QcAutoCell, QcDateField } from './qcSharedComponents'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import usePageAccess from '../../hooks/usePageAccess'
 import './QcTabletView.css'
 import './QcViewPage.css'
 
@@ -37,6 +39,8 @@ export default function QcOilView({
   const storageKey = propStorageKey || String(orderId)
   const navigate = useNavigate()
   const dispatch = useDispatch()
+  const { canEdit } = usePageAccess()
+  const canEditQc = canEdit('quality_control')
 
   const compKey = useSelector(selectActiveCompanyKey)
   const reduxOrders = useSelector((state) => [
@@ -190,7 +194,7 @@ export default function QcOilView({
   }
 
   const handleSaveDraft = useCallback(() => {
-    if (!orderId) return
+    if (!orderId || !canEditQc) return
     setSaving(true)
     dispatch(
       saveOrderQc({
@@ -204,7 +208,7 @@ export default function QcOilView({
   }, [dispatch, storageKey, orderId, data])
 
   const handlePrintFull = useCallback(() => {
-    if (orderId) {
+    if (orderId && canEditQc) {
       dispatch(saveOrderQc({ orderId: storageKey, qcData: data }))
     }
     setPrintCurrentOnly(false)
@@ -214,7 +218,7 @@ export default function QcOilView({
   }, [dispatch, storageKey, orderId, data])
 
   const handlePrintCurrent = useCallback(() => {
-    if (orderId) {
+    if (orderId && canEditQc) {
       dispatch(saveOrderQc({ orderId: storageKey, qcData: data }))
     }
     setPrintCurrentOnly(true)
@@ -232,7 +236,7 @@ export default function QcOilView({
   }
 
   const handleSaveAndNext = () => {
-    handleSaveDraft()
+    if (canEditQc) handleSaveDraft()
     if (activePage < 2) {
       setActivePage((prev) => prev + 1)
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -701,14 +705,16 @@ export default function QcOilView({
         </div>
 
         <div className="qc-topbar-right">
-          <button
-            type="button"
-            className="qc-btn-secondary"
-            disabled={saving}
-            onClick={handleSaveDraft}
-          >
-            {saving ? 'Saving...' : '💾 Save Draft'}
-          </button>
+          {canEditQc && (
+            <button
+              type="button"
+              className="qc-btn-secondary"
+              disabled={saving}
+              onClick={handleSaveDraft}
+            >
+              {saving ? 'Saving...' : '💾 Save Draft'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -773,9 +779,11 @@ export default function QcOilView({
         </aside>
 
         <main className="qc-main-content">
-          <div className="qc-interactive-screen-sheet">
-            {activePage === 1 ? renderPage1() : renderPage2()}
-          </div>
+          <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+            <div className="qc-interactive-screen-sheet">
+              {activePage === 1 ? renderPage1() : renderPage2()}
+            </div>
+          </DocumentScaleWrapper>
 
           <div className="qc-bottom-nav">
             <button
@@ -791,13 +799,15 @@ export default function QcOilView({
               Page {activePage} of 2 — {activePage === 1 ? 'Parameters & Label Claim' : 'Remarks & Sign-off'}
             </span>
 
-            <button
-              type="button"
-              className="qc-nav-btn qc-nav-btn-next"
-              onClick={handleSaveAndNext}
-            >
-              {activePage === 2 ? 'Save & Finish ✓' : 'Save & Next Page →'}
-            </button>
+            {(canEditQc || activePage < 2) && (
+              <button
+                type="button"
+                className="qc-nav-btn qc-nav-btn-next"
+                onClick={handleSaveAndNext}
+              >
+                {activePage === 2 ? 'Save & Finish ✓' : canEditQc ? 'Save & Next Page →' : 'Next Page →'}
+              </button>
+            )}
           </div>
         </main>
       </div>

@@ -6,6 +6,7 @@ import { resolveSlipConfig } from './slips/slipRegistry'
 import { exportTabletRmExcel, exportTabletPmExcel, exportOilRmExcel, exportOilPmExcel, exportMotherTinctureRmExcel, exportSyrupRmExcel, exportSyrupPmExcel, exportDropsRmExcel, exportDropsPmExcel } from './slips/tabletExcelExport'
 import { getFormulaSlip, saveFormulaSlip } from './formulasService'
 import { triggerSlipPrint } from '../../utils/slipPrintService'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 import './BmrRequisitionSlipModal.css'
 import './slips/TabletSlip.css'
 import './slips/MotherTinctureSlip.css'
@@ -155,165 +156,7 @@ export default function BmrRequisitionSlipModal({
 
   const handlePrint = async () => {
     if (isPlaceholder) return
-    await triggerSlipPrint()
-  }
-
-  const handleExcel = () => {
-    if (isPlaceholder) return
-
-    if (typeKey === 'tablet') {
-      if (activeTab === 'RM') {
-        exportTabletRmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      } else {
-        exportTabletPmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      }
-      return
-    }
-
-    if (typeKey === 'oil') {
-      if (activeTab === 'RM') {
-        exportOilRmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      } else {
-        exportOilPmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      }
-      return
-    }
-
-    if (typeKey === 'mother-tincture') {
-      if (activeTab === 'RM') {
-        exportMotherTinctureRmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      }
-      return
-    }
-
-    if (typeKey === 'syrup') {
-      if (activeTab === 'RM') {
-        exportSyrupRmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      } else {
-        exportSyrupPmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      }
-      return
-    }
-
-    if (typeKey === 'drops') {
-      if (activeTab === 'RM') {
-        exportDropsRmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      } else {
-        exportDropsPmExcel({
-          slipData: slipData || {},
-          product,
-          formula,
-          revision,
-          company,
-        })
-      }
-      return
-    }
-
-    // Drops existing excel export
-    const lines = (activeLines && activeLines.length > 0) ? activeLines : (revision?.lines || [])
-    if (activeTab === 'RM') {
-      exportFormulaExcel({
-        product,
-        formula,
-        revision: { name: `Rev. ${revision?.revision_number || '01'}` },
-        materials: lines.filter((l) => l.material_type === 'RAW_MATERIAL').map((l) => ({
-          rmCode: l.material?.code || l.material_code || '',
-          name: l.material?.name || l.material_name || '',
-          labelClaim:
-            l.calculation_mode === 'AS_PER_FORMULA'
-              ? '—'
-              : (l.label_claim ||
-                (l.calculation_mode === 'AS_PER_LABEL_CLAIM'
-                  ? `${l.label_claim_quantity || ''} ${l.label_claim_uom?.code || ''}`
-                  : l.special_value || '—')),
-          base_quantity: l.quantity,
-          unit: l.unit || l.unit_code || 'ML',
-          arNo: l.ar_no || '—',
-        })),
-        batchQty: revision?.base_output_quantity || 100,
-        batchUnit: revision?.output_uom_code || 'ML',
-        approval: {
-          status: revision?.status,
-          submittedBy: 'Production Chemist',
-          decidedBy: revision?.status === 'APPROVED' ? 'QA / QC Manager' : 'Pending Review',
-        },
-        companyName: companyTitle,
-      })
-    } else {
-      const packagingMaterials = lines.filter(
-        (l) => l.material_type === 'PACKAGING_MATERIAL' || l.material_type === 'PACKAGING'
-      )
-      exportFormulaExcel({
-        product,
-        formula,
-        revision: { name: `Rev. ${revision?.revision_number || '01'}` },
-        materials: packagingMaterials.map((l) => ({
-          rmCode: l.material?.code || l.material_code || '',
-          name: l.material?.name || l.material_name || '',
-          labelClaim: '—',
-          base_quantity: l.quantity || '',
-          unit: 'NOS',
-          arNo: l.ar_no || '—',
-        })),
-        batchQty: revision?.base_output_quantity || 100,
-        batchUnit: 'NOS',
-        approval: {
-          status: revision?.status,
-          submittedBy: 'Warehouse Chemist',
-          decidedBy: revision?.status === 'APPROVED' ? 'QA / QC Manager' : 'Pending Review',
-        },
-        companyName: companyTitle,
-      })
-    }
+    await triggerSlipPrint(slipRef.current)
   }
 
   // Common Header Component for Drops matching exact PDF
@@ -630,15 +473,6 @@ export default function BmrRequisitionSlipModal({
             >
               🖨️ Print / Save as PDF
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleExcel}
-              disabled={isPlaceholder}
-              title={isPlaceholder ? 'Slip not available yet for this product type' : 'Export Excel'}
-            >
-              📥 Export Excel
-            </Button>
             <Button type="button" variant="secondary" onClick={onClose}>
               ✕ Close
             </Button>
@@ -647,42 +481,44 @@ export default function BmrRequisitionSlipModal({
 
         {/* PRINTABLE SLIP CONTAINER */}
         <div className="bmr-slip-wrapper">
-          <div className="bmr-exact-document-sheet" ref={slipRef} style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
-            {loadingSlip ? (
-              <div style={{ padding: '60px 20px', textAlign: 'center', color: '#64748b' }}>
-                <span style={{ fontSize: 24 }}>⏳</span>
-                <p style={{ marginTop: 8, fontWeight: 600 }}>Loading requisition slip data…</p>
-              </div>
-            ) : isPlaceholder ? (
-              <ActiveComponent
-                productType={displayName}
-                tabType={activeTab}
-                customMessage={activeSlipConfig.customMessage}
-              />
-            ) : (typeKey === 'tablet' || typeKey === 'oil' || typeKey === 'mother-tincture' || typeKey === 'syrup' || typeKey === 'drops') ? (
-              <ActiveComponent
-                data={slipData || {}}
-                onChange={handleSlipDataChange}
-                company={company}
-                product={product}
-                formula={formula}
-                revision={revision}
-              />
-            ) : (
-              /* Drops Slip */
-              <ActiveComponent
-                product={product}
-                formula={formula}
-                revision={revision}
-                activeLines={activeLines}
-                company={company}
-                batchAllocation={batchAllocation}
-                renderHeader={renderDropsHeader}
-                renderSignatures={renderDropsSignatures}
-                renderBatchAllocation={renderDropsBatchAllocation}
-              />
-            )}
-          </div>
+          <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+            <div className="bmr-exact-document-sheet" ref={slipRef} style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
+              {loadingSlip ? (
+                <div style={{ padding: '60px 20px', textAlign: 'center', color: '#64748b' }}>
+                  <span style={{ fontSize: 24 }}>⏳</span>
+                  <p style={{ marginTop: 8, fontWeight: 600 }}>Loading requisition slip data…</p>
+                </div>
+              ) : isPlaceholder ? (
+                <ActiveComponent
+                  productType={displayName}
+                  tabType={activeTab}
+                  customMessage={activeSlipConfig.customMessage}
+                />
+              ) : (typeKey === 'tablet' || typeKey === 'oil' || typeKey === 'mother-tincture' || typeKey === 'syrup' || typeKey === 'drops') ? (
+                <ActiveComponent
+                  data={slipData || {}}
+                  onChange={handleSlipDataChange}
+                  company={company}
+                  product={product}
+                  formula={formula}
+                  revision={revision}
+                />
+              ) : (
+                /* Drops Slip */
+                <ActiveComponent
+                  product={product}
+                  formula={formula}
+                  revision={revision}
+                  activeLines={activeLines}
+                  company={company}
+                  batchAllocation={batchAllocation}
+                  renderHeader={renderDropsHeader}
+                  renderSignatures={renderDropsSignatures}
+                  renderBatchAllocation={renderDropsBatchAllocation}
+                />
+              )}
+            </div>
+          </DocumentScaleWrapper>
         </div>
       </div>
     </div>

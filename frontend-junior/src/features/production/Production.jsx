@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import { useSelector, useDispatch } from 'react-redux'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { productionService, resolveOrderDosageForm } from './productionService'
+import { isQaDemoRecord } from '../quality/qaDemoRecords'
 import { productionApiService } from './productionApiService'
 import Button from '../../components/Button'
 import StatusPill from '../../components/StatusPill'
@@ -10,7 +11,9 @@ import { DOSAGE_FORMS } from '../../constants/dosageForms'
 import { selectDosageForms, addInvoice, saveOrderInvoice, editOrder } from '../../store/erpSlice'
 import { selectActiveCompanyKey, selectActiveCompanyId } from '../../utils/companySelectors'
 import api from '../../api/axios'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import { generateInvoiceNumber } from '../invoice/invoiceService'
+import { customerGstin, deriveStateCode } from '../invoice/invoiceGstin'
 import './Production.css'
 import { getCompanyBranding } from '../../utils/companyBranding.js'
 
@@ -31,6 +34,9 @@ function statusTone(status) {
 
 export default function Production() {
   const navigate = useNavigate()
+  const { canView, canEdit } = usePageAccess()
+  const canEditProduction = canEdit('production')
+  const canViewInvoices = canView('invoices')
   const reduxDosageForms = useSelector(selectDosageForms)
   const dosageForms = reduxDosageForms && reduxDosageForms.length ? reduxDosageForms : DOSAGE_FORMS
   const compKey = useSelector(selectActiveCompanyKey)
@@ -45,7 +51,11 @@ export default function Production() {
   ])
 
   const activeCompId = useSelector(selectActiveCompanyId)
-  const [loading, setLoading] = useState(false)
+  const [verifiedOrders, setVerifiedOrders] = useState(null)
+  const syncRequest = useRef(0)
+  const [loadError, setLoadError] = useState('')
+  const verified = verifiedOrders?.companyId === activeCompId ? verifiedOrders : null
+  const loading = !verified && !loadError
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [lastSynced, setLastSynced] = useState(null)
@@ -109,27 +119,43 @@ export default function Production() {
 
   // Live API fetch — runs on mount and refreshes every 30s
   const syncFromApi = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setSyncing(true)
-    try {
-      await productionApiService.fetchAndSyncOrders()
-      setLastSynced(new Date())
-    } catch {
-      // silent — Redux already has seed/cached data
-    } finally {
-      if (showSpinner) setSyncing(false)
+    const request = ++syncRequest.current
+    if (showSpinner) {
+      setSyncing(true)
+      setLoadError('')
     }
-  }, [])
+    try {
+      const live = await productionApiService.fetchAndSyncOrders({ companyId: activeCompId, throwOnError: true })
+      if (request !== syncRequest.current) return
+      const identities = new Map(live.filter((order) =>
+        order.number && !isQaDemoRecord({ orderReference: order.number }) &&
+        !(order.lines || []).some((line) => isQaDemoRecord({
+          productName: line.product_name,
+          productCode: line.product_code,
+        }))
+      ).map((order) => [String(order.id), order.number]))
+      setVerifiedOrders({ companyId: activeCompId, identities })
+      setLoadError('')
+      setLastSynced(new Date())
+    } catch (err) {
+      if (request === syncRequest.current) setLoadError(getErrorMessage(err))
+    } finally {
+      if (request === syncRequest.current) setSyncing(false)
+    }
+  }, [activeCompId])
 
   useEffect(() => {
-    syncFromApi(true) // initial load with spinner
-    const interval = setInterval(() => syncFromApi(false), 30000) // 30s poll
-    return () => clearInterval(interval)
+    syncFromApi(true)
+    const interval = setInterval(() => syncFromApi(false), 30000)
+    return () => {
+      syncRequest.current += 1
+      clearInterval(interval)
+    }
   }, [syncFromApi])
-
 
   // Derive live orders directly from Redux so QA and Production changes reflect immediately
   const orders = useMemo(() => {
-    return (reduxOrders || []).map((order) => {
+    return reduxOrders.filter((order) => order.number && verified?.identities.get(String(order.id)) === order.number).map((order) => {
       const dosage_form = resolveOrderDosageForm(order)
       const cust = reduxCustomers.find((c) => String(c.id) === String(order.customer))
       return {
@@ -147,7 +173,7 @@ export default function Production() {
         supply_by_date: order.supply_by_date || order.planned_mfg_date || order.delivery_deadline || '—',
       }
     })
-  }, [reduxOrders, reduxCustomers])
+  }, [reduxOrders, reduxCustomers, verified])
 
   // Search & Filters in a single row
   const [search, setSearch] = useState('')
@@ -179,7 +205,9 @@ export default function Production() {
 
 
   // Silent invoice creation and redirection to /invoices (CHANGE 1)
-  const handleInvoiceClick = (order) => {
+  const invoiceCreationInProgress = useRef(false)
+  const handleInvoiceClick = async (order) => {
+    if (invoiceCreationInProgress.current) return
     // Check if invoice already exists for this order
     const existingInv = reduxInvoices.find(
       (inv) =>
@@ -193,7 +221,10 @@ export default function Production() {
     if (!existingInv) {
       const newId = Date.now()
       const invoiceNumber = generateInvoiceNumber(reduxInvoices)
-      const cust = reduxCustomers.find((c) => String(c.id) === String(order.customer) || c.name === order.customer_name)
+      const customerId = order.customer_id || order.customer
+      const cust = reduxCustomers.find((c) => customerId ? String(c.id) === String(customerId) : c.name === order.customer_name)
+      const gstin = customerGstin(order, cust)
+      const stateCode = deriveStateCode(gstin, cust?.state) || cust?.state_code || '24'
 
       let completedItems = []
       if (Array.isArray(order?.lines) && order.lines.length > 0) {
@@ -276,20 +307,20 @@ export default function Production() {
         reverse_charge: 'N',
         date_of_supply: new Date().toLocaleDateString('en-GB').replace(/\//g, '.'),
         state: (cust?.state || 'GUJARAT').toUpperCase(),
-        state_code: cust?.state_code || '24',
+        state_code: stateCode,
         place_of_supply: cust?.city || 'Ahmedabad',
         freight_type: 'To Pay',
         freight_amount: '',
         consignee_name: cust?.name || order.customer_name || '—',
         consignee_address: cust?.address || '—',
-        consignee_gstin: cust?.gstin || '—',
+        consignee_gstin: gstin,
         consignee_state: (cust?.state || 'GUJARAT').toUpperCase(),
-        consignee_code: cust?.state_code || '24',
+        consignee_code: stateCode,
         buyer_name: cust?.name || order.customer_name || '—',
         buyer_address: cust?.address || '—',
-        buyer_gstin: cust?.gstin || '—',
+        buyer_gstin: gstin,
         buyer_state: (cust?.state || 'GUJARAT').toUpperCase(),
-        buyer_code: cust?.state_code || '24',
+        buyer_code: stateCode,
         lines: formattedLines,
         postage_packing: '',
         rounding_off_override: null,
@@ -324,21 +355,26 @@ export default function Production() {
         sheetData: initialSheet,
       }
 
-      dispatch(addInvoice(newInvoice))
-      dispatch(saveOrderInvoice({ orderId: order.id, invoiceData: initialSheet }))
+      invoiceCreationInProgress.current = true
+      setError('')
       try {
         const cid = order.company_id || order.company || activeCompId || (compKey === 'tej' ? 3 : 2)
-        api
-          .post(`/v1/companies/${cid}/orders/${order.id}/documents/`, {
-            doc_type: 'INVOICE',
-            data: {
-              invoice_no: invoiceNumber,
-              total: grandTotal,
-              sheetData: initialSheet,
-            },
-          })
-          .catch(() => {})
-      } catch {}
+        await api.post(`/v1/companies/${cid}/orders/${order.id}/documents/`, {
+          doc_type: 'INVOICE',
+          data: {
+            invoice_no: invoiceNumber,
+            total: grandTotal,
+            sheetData: initialSheet,
+          },
+        })
+      } catch (err) {
+        setError(getErrorMessage(err))
+        return
+      } finally {
+        invoiceCreationInProgress.current = false
+      }
+      dispatch(addInvoice(newInvoice))
+      dispatch(saveOrderInvoice({ orderId: order.id, invoiceData: initialSheet }))
       targetId = newId
     }
 
@@ -366,6 +402,7 @@ export default function Production() {
         String(order.number || '').toLowerCase().includes(term) ||
         String(order.product_name || '').toLowerCase().includes(term) ||
         String(order.batch_no || '').toLowerCase().includes(term) ||
+        order.official_batch_numbers?.some((number) => number.toLowerCase().includes(term)) ||
         String(order.customer_name || '').toLowerCase().includes(term)
 
       const orderType = String(order.dosage_form || order.dosageForm || order.product_type || order.type || 'Liquid').toLowerCase()
@@ -604,6 +641,8 @@ export default function Production() {
           <div style={{ textAlign: 'center', padding: 50, color: '#64748b' }}>
             Loading production orders...
           </div>
+        ) : loadError && !verified ? (
+          <div className="prod-empty-state" role="alert">{loadError}</div>
         ) : filteredOrders.length === 0 ? (
           <div className="prod-empty-state">
             <h3>No production orders found</h3>
@@ -642,6 +681,9 @@ export default function Production() {
                   const prodStatus = order.production_status || 'In Planning'
                   const pkgStatus = order.packaging_status || 'Pending'
                   const dispatchStatus = order.dispatch_status || 'NO'
+                  const qaStatus = order.qa_status.toUpperCase()
+                  const qaReleased = qaStatus === 'APPROVED' || qaStatus === 'RELEASED'
+                  const qaRejected = qaStatus === 'REJECTED'
                   const dosageForm = order.dosage_form || order.dosageForm || order.product_type || order.type || 'Liquid'
 
                   return (
@@ -671,7 +713,9 @@ export default function Production() {
                       {/* 3. Batch No */}
                       <td>
                         <span style={{ fontWeight: 700, background: '#f1f5f9', padding: '3px 8px', borderRadius: 4 }}>
-                          {order.batch_no || '—'}
+                          {order.official_batch_numbers?.length
+                            ? order.official_batch_numbers.join(', ')
+                            : order.batch_no || (order.has_batch_plan ? 'Not allocated' : 'No batch plan')}
                         </span>
                       </td>
 
@@ -699,14 +743,16 @@ export default function Production() {
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${bmrStatus === 'YES' ? 'active-yes' : ''}`}
-                            onClick={() => handleUpdate(order.id, { bmr_status: 'YES' })}
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleUpdate(order.id, { bmr_status: 'YES' })}
                           >
                             Yes
                           </button>
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${bmrStatus === 'NO' ? 'active-no' : ''}`}
-                            onClick={() => handleUpdate(order.id, { bmr_status: 'NO' })}
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleUpdate(order.id, { bmr_status: 'NO' })}
                           >
                             No
                           </button>
@@ -718,7 +764,8 @@ export default function Production() {
                         <select
                           className="prod-table-select"
                           value={prodStatus}
-                          onChange={(e) => handleUpdate(order.id, { production_status: e.target.value })}
+                          disabled={!canEditProduction}
+                          onChange={(e) => canEditProduction && handleUpdate(order.id, { production_status: e.target.value })}
                         >
                           <option value="In Planning">In Planning</option>
                           <option value="In Process">In Process</option>
@@ -731,37 +778,25 @@ export default function Production() {
                         <input
                           type="text"
                           className="prod-table-input"
-                          placeholder="Type remark..."
+                          placeholder={canEditProduction ? 'Type remark...' : '—'}
                           defaultValue={order.production_remark || ''}
+                          readOnly={!canEditProduction}
+                          disabled={!canEditProduction}
                           onBlur={(e) => {
-                            if (e.target.value !== (order.production_remark || '')) {
+                            if (canEditProduction && e.target.value !== (order.production_remark || '')) {
                               handleUpdate(order.id, { remark: e.target.value })
                             }
                           }}
                         />
                       </td>
 
-                      {/* QA STATUS (Interactive selector for QA status) */}
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'center' }}>
-                          <select
-                            className="prod-table-select"
-                            value={order.qa_status || 'Pending'}
-                            onChange={(e) => handleUpdate(order.id, { qa_status: e.target.value })}
-                            style={{
-                              fontWeight: 700,
-                              fontSize: 12,
-                              color: order.qa_status === 'Approved' ? '#15803d' : order.qa_status === 'Rejected' ? '#b91c1c' : '#b45309',
-                              background: order.qa_status === 'Approved' ? '#dcfce7' : order.qa_status === 'Rejected' ? '#fee2e2' : '#fef3c7',
-                              borderColor: order.qa_status === 'Approved' ? '#86efac' : order.qa_status === 'Rejected' ? '#fca5a5' : '#fde68a',
-                            }}
-                          >
-                            <option value="Pending">Pending</option>
-                            <option value="Under Review">Under Review</option>
-                            <option value="Approved">Approved</option>
-                            <option value="Rejected">Rejected</option>
-                          </select>
-                          {order.qa_status === 'Rejected' && order.qa_remark && (
+                          <StatusPill tone={qaReleased ? 'success' : qaRejected ? 'danger' : 'warning'}>
+                            {order.qa_status}
+                          </StatusPill>
+                          <Link to="/quality">Open QA</Link>
+                          {qaRejected && order.qa_remark && (
                             <div
                               className="prod-qa-issue-cell"
                               title={order.qa_remark}
@@ -799,7 +834,8 @@ export default function Production() {
                         <select
                           className="prod-table-select"
                           value={pkgStatus}
-                          onChange={(e) => handleUpdate(order.id, { packaging_status: e.target.value })}
+                          disabled={!canEditProduction}
+                          onChange={(e) => canEditProduction && handleUpdate(order.id, { packaging_status: e.target.value })}
                         >
                           <option value="Pending">Pending</option>
                           <option value="In Process">In Process</option>
@@ -813,15 +849,17 @@ export default function Production() {
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${dispatchStatus === 'YES' ? 'active-yes' : ''}`}
-                            onClick={() => handleOpenDispatchModal(order)}
-                            title="Click to dispatch order"
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleOpenDispatchModal(order)}
+                            title={canEditProduction ? 'Click to dispatch order' : 'View only'}
                           >
                             Yes
                           </button>
                           <button
                             type="button"
                             className={`prod-row-yn-btn ${dispatchStatus === 'NO' ? 'active-no' : ''}`}
-                            onClick={() => handleUpdate(order.id, { dispatch: 'NO' })}
+                            disabled={!canEditProduction}
+                            onClick={() => canEditProduction && handleUpdate(order.id, { dispatch: 'NO' })}
                           >
                             No
                           </button>
@@ -830,7 +868,7 @@ export default function Production() {
 
                       {/* 13. Invoice (Enabled only when Prod=Completed, Pkg=Completed, BMR=Yes) */}
                       <td>
-                        {(() => {
+                        {canViewInvoices ? (() => {
                           const isProdDone = (prodStatus || '').toLowerCase() === 'completed'
                           const isPkgDone = (pkgStatus || '').toLowerCase() === 'completed'
                           const isBmrDone = (bmrStatus || '').toUpperCase() === 'YES'
@@ -859,7 +897,7 @@ export default function Production() {
                               🧾 Invoice
                             </button>
                           )
-                        })()}
+                        })() : <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>}
                       </td>
 
                       {/* 14. Actions: BMR + Brown Dispatch Button */}
@@ -872,32 +910,34 @@ export default function Production() {
                           >
                             📄 BMR
                           </button>
-                          <button
-                            type="button"
-                            className="prod-action-btn-records"
-                            style={{
-                              backgroundColor: '#78350f',
-                              color: '#ffffff',
-                              border: 'none',
-                              borderRadius: '6px',
-                              padding: '5px 12px',
-                              fontWeight: 700,
-                              fontSize: '12px',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                              transition: 'all 0.15s ease',
-                              whiteSpace: 'nowrap',
-                            }}
-                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#92400e')}
-                            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#78350f')}
-                            onClick={() => handleOpenDispatchModal(order)}
-                            title="Send this order to Records"
-                          >
-                            📋 Records
-                          </button>
+                          {canEditProduction && (
+                            <button
+                              type="button"
+                              className="prod-action-btn-records"
+                              style={{
+                                backgroundColor: '#78350f',
+                                color: '#ffffff',
+                                border: 'none',
+                                borderRadius: '6px',
+                                padding: '5px 12px',
+                                fontWeight: 700,
+                                fontSize: '12px',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
+                                transition: 'all 0.15s ease',
+                                whiteSpace: 'nowrap',
+                              }}
+                              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#92400e')}
+                              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#78350f')}
+                              onClick={() => handleOpenDispatchModal(order)}
+                              title="Send this order to Records"
+                            >
+                              📋 Records
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

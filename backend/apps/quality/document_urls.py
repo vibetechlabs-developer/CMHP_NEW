@@ -14,8 +14,16 @@ from apps.quality.document_views import (
     DocumentSummaryView,
     EligibleBatchesView,
 )
+from apps.quality.folder_views import (
+    QualityFolderFileDownloadView,
+    QualityFolderFilesView,
+    QualityFolderListCreateView,
+)
 
 urlpatterns = [
+    path("<int:company_id>/documents/folders/", QualityFolderListCreateView.as_view(), name="quality-folder-list-create"),
+    path("<int:company_id>/documents/folders/<int:folder_id>/files/", QualityFolderFilesView.as_view(), name="quality-folder-files"),
+    path("<int:company_id>/documents/folders/<int:folder_id>/files/<int:file_id>/download/", QualityFolderFileDownloadView.as_view(), name="quality-folder-file-download"),
     path("<int:company_id>/documents/summary/", DocumentSummaryView.as_view(), name="document-summary"),
     path("<int:company_id>/documents/eligible-batches/", EligibleBatchesView.as_view(), name="document-eligible-batches"),
     path("<int:company_id>/documents/bmr/", BMRDocumentListView.as_view(), name="bmr-document-list"),

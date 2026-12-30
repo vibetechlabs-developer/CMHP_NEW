@@ -15,7 +15,7 @@ from apps.bmr.models import BMRDocumentAttachment
 from apps.common.errors import translate_django_validation_error
 from apps.common.pagination import BoundedPageNumberPagination
 from apps.companies.services import active_companies_for_user
-from apps.permissions.services import user_has_permission
+from apps.permissions.services import user_has_page_access, user_has_permission
 from apps.quality.document_serializers import (
     BMRDocumentAttachmentSerializer,
     BMRDocumentUploadSerializer,
@@ -24,7 +24,10 @@ from apps.quality.document_serializers import (
     COADocumentUploadSerializer,
     COARejectionActionSerializer,
 )
+from apps.quality.batch_quality_services import require_release
+from django.utils import timezone
 from apps.quality.document_services import (
+    calculate_file_hash_and_size,
     approve_coa_document,
     get_document_register_summary,
     get_eligible_batches_for_documents,
@@ -44,6 +47,12 @@ def _get_company_for_read(request, company_id):
     company = active_companies_for_user(request.user).filter(pk=company_id).first()
     if company is None:
         raise exceptions.NotFound("Company not found or access denied.")
+    if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+        if not any(
+            user_has_page_access(request.user, pk, edit=False)
+            for pk in ("quality_assurance", "quality_control", "production", "records")
+        ):
+            raise exceptions.PermissionDenied("You do not have permission to view quality documents.")
     return company
 
 
@@ -116,6 +125,12 @@ class BMRDocumentListView(APIView):
 
     def post(self, request, company_id):
         company = _get_company_for_read(request, company_id)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not (
+                user_has_page_access(request.user, "production", edit=True)
+                or user_has_page_access(request.user, "quality_assurance", edit=True)
+            ):
+                raise exceptions.PermissionDenied("You do not have edit permission to upload BMR documents.")
         serializer = BMRDocumentUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -222,6 +237,12 @@ class COADocumentListView(APIView):
 
     def post(self, request, company_id):
         company = _get_company_for_read(request, company_id)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not (
+                user_has_page_access(request.user, "quality_control", edit=True)
+                or user_has_page_access(request.user, "quality_assurance", edit=True)
+            ):
+                raise exceptions.PermissionDenied("You do not have edit permission to upload COA documents.")
         serializer = COADocumentUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -264,14 +285,38 @@ class COADocumentDownloadView(APIView):
         company = _get_company_for_read(request, company_id)
         coa = get_object_or_404(COADocumentAttachment, pk=coa_id, company=company)
 
+        preview = request.query_params.get("inline", "").lower() == "true"
+        if coa.status != "APPROVED":
+            if not preview:
+                raise exceptions.PermissionDenied("Only approved certificates can be issued.")
+            _get_company_for_approval(request, company_id)
+        else:
+            case = coa.quality_case
+            if (not case or case.company_id != company.pk or case.batch_plan_id != coa.batch_plan_id
+                    or case.batch_number_snapshot != coa.batch_number
+                    or case.coa_document_reference != coa.coa_number
+                    or not coa.approved_at or not coa.approved_by_id
+                    or (coa.expiry_date and coa.expiry_date <= timezone.localdate())):
+                raise exceptions.PermissionDenied("Certificate is not current.")
+            try:
+                require_release(case, certificate=True)
+            except DjangoValidationError as exc:
+                raise exceptions.PermissionDenied("Batch release is not current.") from exc
         if not coa.file or not os.path.exists(coa.file.path):
             raise Http404("COA file does not exist on storage.")
 
-        inline = request.query_params.get("inline", "false").lower() == "true"
+        inline = preview
         content_type = coa.mime_type or "application/pdf"
 
+        stream = coa.file.open("rb")
+        try:
+            if calculate_file_hash_and_size(stream) != (coa.sha256_checksum, coa.file_size):
+                raise exceptions.PermissionDenied("Certificate integrity check failed.")
+        except Exception:
+            stream.close()
+            raise
         response = FileResponse(
-            open(coa.file.path, "rb"),
+            stream,
             content_type=content_type,
             as_attachment=not inline,
             filename=os.path.basename(coa.file.name),

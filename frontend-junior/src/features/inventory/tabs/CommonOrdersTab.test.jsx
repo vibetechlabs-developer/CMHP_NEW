@@ -240,7 +240,7 @@ describe('CommonOrdersTab', () => {
       fireEvent.click(detailsBtn)
     })
 
-    expect(screen.getByText(/Lines & Receipt Progress/i)).toBeTruthy()
+    expect(screen.getByText(/Item lines and receipt progress/i)).toBeTruthy()
     expect(screen.getByText('500.000 L')).toBeTruthy()
     expect(screen.getByText('200.000 L')).toBeTruthy()
     expect(screen.getByText('300.000 L')).toBeTruthy()

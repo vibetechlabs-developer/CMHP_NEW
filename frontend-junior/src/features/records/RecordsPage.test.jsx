@@ -6,6 +6,11 @@ import { configureStore } from '@reduxjs/toolkit'
 import { BrowserRouter } from 'react-router-dom'
 import RecordsPage from './RecordsPage'
 
+// Mock useAuth
+vi.mock('../../hooks/useAuth', () => ({
+  default: () => ({ user: { username: 'testuser', role: 'admin' } }),
+}))
+
 // Mock axios API
 vi.mock('../../api/axios', () => ({
   default: {
@@ -86,7 +91,7 @@ describe('Dispatch Page & Records Page Mode Verification', () => {
     renderWithStore(<RecordsPage mode="records" />)
 
     // Verify Records title
-    expect(await screen.findByText('📋 Records')).toBeTruthy()
+    expect(await screen.findByText(/📋 Records/)).toBeTruthy()
 
     // Verify attachment columns exist for compliance dossiers
     expect(screen.getByText('RM Requisition Slip')).toBeTruthy()

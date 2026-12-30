@@ -23,7 +23,8 @@ _CUSTOMER_ALWAYS_PROHIBITED = {
     "company_id",
 }
 _CUSTOMER_CREATE_PROHIBITED = _CUSTOMER_ALWAYS_PROHIBITED
-_CUSTOMER_UPDATE_PROHIBITED = _CUSTOMER_ALWAYS_PROHIBITED | {"code"}
+_CUSTOMER_UPDATE_PROHIBITED = _CUSTOMER_ALWAYS_PROHIBITED
+_CUSTOMER_UPDATE_PROHIBITED_NON_ADMIN = _CUSTOMER_ALWAYS_PROHIBITED | {"code"}
 
 _OPTIONAL_TEXT_FIELDS = ["contact_person", "phone", "city", "gst_number", "billing_address", "shipping_address", "notes"]
 
@@ -123,12 +124,15 @@ class CustomerUpdateSerializer(serializers.Serializer):
     key's mere absence must be distinguishable from an explicit empty
     value, same reasoning as apps.purchasing.serializers.
     PurchaseRequestUpdateSerializer - to clear an optional field, send it
-    as an empty string ("") explicitly. `code`/`company` are immutable
-    through this endpoint (rejected below, not silently ignored, if
-    supplied).
+    as an empty string ("") explicitly. `code` is immutable for regular
+    users (rejected below, not silently ignored, if supplied). Superusers
+    may supply `code` to change it — the view sets `allow_code_change=True`
+    before calling the service when the requesting user is a superuser.
+    `company` is always immutable (rejected regardless of user role).
     """
 
     expected_version = serializers.IntegerField()
+    code = serializers.CharField(required=False, max_length=32)
     name = serializers.CharField(required=False, max_length=255)
     contact_person = serializers.CharField(required=False, allow_blank=True, max_length=150)
     email = serializers.CharField(required=False, allow_blank=True)
@@ -142,6 +146,11 @@ class CustomerUpdateSerializer(serializers.Serializer):
 
     def validate_email(self, value):
         return _validate_optional_email(value)
+
+    def validate_code(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("Code cannot be blank.")
+        return value
 
     def validate_name(self, value):
         if not value.strip():

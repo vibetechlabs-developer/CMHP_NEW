@@ -303,7 +303,7 @@ def create_import_preview(*, actor, raw_bytes, source_filename):
     return batch
 
 
-def _build_material(actor, row, base_unit):
+def _build_material(row, base_unit):
     material = Material(
         code=row.code,
         name=row.name,
@@ -312,12 +312,9 @@ def _build_material(actor, row, base_unit):
         base_unit=base_unit,
         category=None,
     )
-    # Reuses Material's OWN validation/normalization (apps.catalog.
-    # models.Material.clean()) in memory, no query - the actual
-    # `base_unit.is_active` check is deliberately NOT in clean() (see that
-    # model's own docstring - it is a service-layer rule) and is instead
-    # done explicitly, under lock, by the caller before this is built.
-    material.clean()
+    # Commit checks every code in one query and the insert still relies on
+    # the database unique constraint if a competing request creates a code.
+    material.clean(check_code_uniqueness=False)
     return material
 
 
@@ -381,10 +378,10 @@ def commit_import(*, actor, batch_id, expected_version):
         )
 
     # --- Create -----------------------------------------------------
-    material_objs = [_build_material(actor, row, locked_units[row.resolved_base_unit_id]) for row in rows]
+    material_objs = [_build_material(row, locked_units[row.resolved_base_unit_id]) for row in rows]
     try:
         with transaction.atomic():
-            created = Material.objects.bulk_create(material_objs)
+            Material.objects.bulk_create(material_objs)
     except IntegrityError as exc:
         raise Conflict(
             "One or more codes were created by someone else at the exact moment of commit. "

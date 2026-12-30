@@ -1,0 +1,36 @@
+CMHP Phase 2 remediation — P0 review report
+
+Scope
+Audit baseline 5fae792 plus existing working-tree changes. Reviewed the 4.8/10 audit report in the conversation, the older repository report for context, and the persistent checklist. The current source was checked before editing. Existing Records document changes in the shared BMR views file were retained. No P1, P2, or P3 fixes were started.
+
+DIS-01 — Dispatch readiness
+The audit's isolated synthetic stage check reproduced the prior change from incomplete to all green with a pending invoice. Current source still contained that stage promotion and a confirmation shortcut that created an invoice from request data and forced the completion count. Records archiving also assigned production, packaging, BMR, or QC completion in some paths.
+Live Tracking and physical confirmation now use the same independent gates for confirmed sales order, QA, production and applicable BMR, QC, packaging, stock allocated to each sales order line, and a saved completed invoice snapshot with invoice number and sheet data. Stock matches company, product and unit and excludes reversed postings. The legacy QC fallback uses the latest bulk release status and requires saved form data. The confirmation endpoint no longer creates an invoice. Moving an order to Records requires production and packaging completion and preserves existing production, BMR, packaging, and QC decisions. The existing Records aliases remain available.
+
+SEC-01 — QC slip scope
+Code inspection confirmed that explicit company resolution previously queried Company directly and the list could query all slips when resolution failed. Every QC slip list, save, and status route now uses the same active membership check and scoped queryset. Read requires batch_quality.view. Writes also require batch_quality.qc_decide. Existing implicit aliases remain available for users with exactly one active company. For multiple companies, callers must use a company-scoped route. Denied routes were verified using isolated Django request tests with mocked membership data.
+
+Files changed for this priority
+- backend/apps/bmr/views.py
+- backend/apps/quality/qc_slip_views.py
+- frontend-junior/src/features/dispatch/DispatchPage.jsx
+- backend/tests/test_p0_dispatch_qc.py
+- audit-readonly-5fae792/audit-checklist.txt
+- audit-readonly-5fae792/p0-remediation-report.txt
+
+Database changes
+No schema changes, migrations, production writes, or data repair. The new regression suite is database-free. View/query unit tests validate routing, configured predicates, and decisions. They do not validate real PostgreSQL execution or live tenant assignments.
+
+Verification results
+- Django P0 suite: 13 passed, 0 failed. Django system checks passed.
+- QC slip service and QC list/tabs: 9 passed, 0 failed.
+- Material QC slips and Records saved-document viewer: 21 passed, 2 failed. Both failures are the audit-baseline Drops placeholder expectations. No newly observed failure in the executed suites.
+- frontend-junior production build passed, with existing Vite build warnings.
+- Full frontend suites were not rerun. The audit baselines were 297/304 in frontend-junior and 198/200 in frontend.
+
+Remaining risks and manual verification
+1. On disposable PostgreSQL, verify one successful dispatch and block each prerequisite independently using real sales-order, batch, QC, allocation, and invoice records. Include partial allocation, a reversed stock posting, and a returned COA. Recheck a legacy order whose BMR, QC form, or invoice predates the current save flow.
+2. Verify production and packaging steps before Send to Records, then confirm that archiving leaves the draft and decision states intact.
+3. With two companies, verify QC users can read and write only in assigned companies, view-only users cannot write, users without membership are denied, and approved clients use explicit company URLs when needed. Confirm deployed role grants before rollout.
+4. Invoice snapshot presence is a prerequisite only. Server-authoritative invoice lifecycle, numbering, balances and payments remain FIN-01. Dispatch write serialization and database uniqueness remain DIS-02. Historical statuses were not changed or certified.
+5. Review P0 before beginning P1. No deployment or production-readiness claim is based on these checks.

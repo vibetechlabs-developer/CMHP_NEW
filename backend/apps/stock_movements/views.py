@@ -16,13 +16,14 @@ from apps.companies.models import Company
 from apps.common.pagination import BoundedPageNumberPagination
 from apps.common.validation import parse_int_filter
 from apps.companies.services import active_companies_for_user
-from apps.permissions.services import store_user_has_permission, user_has_permission
+from apps.permissions.services import store_user_has_permission, user_has_page_access, user_has_permission
 from apps.stock_movements.models import MaterialIssue, MaterialReturn, ProductionCustody
 from apps.stock_movements.serializers import (
     COVERAGE_NOTICE,
     CutoverStockDraftCreateSerializer,
     CutoverStockDraftSerializer,
     IssuedBalanceSerializer,
+    LotArNumberSerializer,
     LotQualityStatusSerializer,
     MaterialIssueCancelSerializer,
     MaterialIssueCreateSerializer,
@@ -58,6 +59,7 @@ from apps.stock_movements.services import (
     list_production_custodies,
     material_issue_movements_queryset,
     material_register_balances,
+    material_stock_summary,
     net_recorded_balances,
     post_material_issue,
     record_defect_classification,
@@ -66,6 +68,7 @@ from apps.stock_movements.services import (
     record_unused_or_defective_return,
     set_lot_quality_status,
     stock_movements_queryset,
+    update_lot_ar_number,
     update_material_issue,
 )
 from apps.stores.services import active_stores_for_user
@@ -78,6 +81,35 @@ STOCK_ISSUE_POST = "stock_issue.post"
 STOCK_ISSUE_CANCEL = "stock_issue.cancel"
 
 ALLOWED_LIST_PARAMS = {"page", "page_size", "material", "posted_from", "posted_to"}
+STOCK_FILTER_PARAMS = {"search", "material_kind", "company_code"}
+SUPPLIER_CODE = "source_goods_receipt__source_purchase_order__supplier__code"
+
+
+def _stock_list_filter(params, *, receipt_sources=False):
+    filters = Q()
+    if kind := params.get("material_kind"):
+        filters &= Q(material__kind=kind)
+    if company := params.get("company_code"):
+        filters &= Q(source_company__code=company)
+    if search := params.get("search", "").strip():
+        matches = Q(material_code_snapshot__icontains=search) | Q(material_name_snapshot__icontains=search)
+        if receipt_sources:
+            matches |= (
+                Q(lot_reference__icontains=search)
+                | Q(source_goods_receipt__reference__icontains=search)
+                | Q(source_goods_receipt__supplier_invoice_reference__icontains=search)
+                | Q(source_goods_receipt__delivery_note_reference__icontains=search)
+                | Q(source_goods_receipt__supplier_name__icontains=search)
+                | Q(source_goods_receipt__source_purchase_order__supplier__display_name__icontains=search)
+                | Q(**{f"{SUPPLIER_CODE}__icontains": search})
+            )
+        else:
+            matches |= Q(source_company__code__icontains=search)
+        filters &= matches
+    if receipt_sources and (supplier := params.get("supplier")):
+        filters &= Q(**{SUPPLIER_CODE: supplier})
+    return filters
+
 
 
 def _get_store_for_action(request, store_id, *required_permissions):
@@ -164,7 +196,7 @@ class StockMovementListView(generics.ListAPIView):
     def get_queryset(self):
         store = _get_store_for_action(self.request, self.kwargs["store_id"], STOCK_VIEW)
         params = self.request.query_params
-        unknown = sorted(set(params.keys()) - ALLOWED_LIST_PARAMS)
+        unknown = sorted(set(params.keys()) - ALLOWED_LIST_PARAMS - STOCK_FILTER_PARAMS - {"supplier"})
         if unknown:
             raise exceptions.ValidationError({param: "Unknown query parameter." for param in unknown})
 
@@ -181,7 +213,7 @@ class StockMovementListView(generics.ListAPIView):
         if date_to is not None:
             queryset = queryset.filter(posted_at__date__lte=date_to)
 
-        return queryset.order_by("-created_at", "-id")
+        return queryset.filter(_stock_list_filter(params, receipt_sources=True)).order_by("-created_at", "-id")
 
     def list(self, request, *args, **kwargs):
         date_from, date_to = _posted_date_range(request.query_params)
@@ -219,7 +251,7 @@ class StockBalanceListView(generics.ListAPIView):
     def get_queryset(self):
         store = _get_store_for_action(self.request, self.kwargs["store_id"], STOCK_VIEW)
         params = self.request.query_params
-        unknown = sorted(set(params.keys()) - ALLOWED_LIST_PARAMS)
+        unknown = sorted(set(params.keys()) - ALLOWED_LIST_PARAMS - STOCK_FILTER_PARAMS)
         if unknown:
             raise exceptions.ValidationError({param: "Unknown query parameter." for param in unknown})
 
@@ -228,7 +260,7 @@ class StockBalanceListView(generics.ListAPIView):
         date_from, date_to = _posted_date_range(params)
         return compute_stock_balances(
             store=store, accessible_companies=companies, material_id=material_id,
-            posted_from=date_from, posted_to=date_to,
+            posted_from=date_from, posted_to=date_to, movement_filter=_stock_list_filter(params),
         )
 
     def list(self, request, *args, **kwargs):
@@ -240,6 +272,16 @@ class StockBalanceListView(generics.ListAPIView):
             "posted_to": date_to.isoformat() if date_to else None,
         }
         return response
+
+
+@method_decorator(never_cache, name="dispatch")
+class MaterialStockSummaryView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, store_id):
+        store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        companies = companies_with_receipt_view_access(request.user)
+        return Response(material_stock_summary(store=store, accessible_companies=companies))
 
 
 REGISTER_ALLOWED_PARAMS = {"page", "page_size", "posted_from", "posted_to", "search", "supplier"}
@@ -855,14 +897,32 @@ class LotQualityStatusView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, store_id, movement_id):
+    def _get_movement(self, request, store_id, movement_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not (
+                user_has_page_access(request.user, "quality_control", edit=True)
+                or user_has_page_access(request.user, "inventory_stock", edit=True)
+            ):
+                raise exceptions.PermissionDenied("You do not have edit permission to update lot QC status.")
         from apps.stock_movements.models import StockMovement
 
-        movement = get_object_or_404(StockMovement, pk=movement_id, store=store)
-        companies = companies_with_receipt_view_access(request.user)
-        if movement.source_company not in companies:
-            raise exceptions.NotFound("Stock movement not found.")
+        return get_object_or_404(
+            StockMovement, pk=movement_id, store=store,
+            source_company__in=companies_with_receipt_view_access(request.user),
+        )
+
+    def patch(self, request, store_id, movement_id):
+        movement = self._get_movement(request, store_id, movement_id)
+        serializer = LotArNumberSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        quality = update_lot_ar_number(
+            actor=request.user, stock_movement_id=movement.id, ar_no=serializer.validated_data["ar_no"],
+        )
+        return Response({"ar_no": quality.ar_no})
+
+    def post(self, request, store_id, movement_id):
+        movement = self._get_movement(request, store_id, movement_id)
         serializer = LotQualityStatusSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -904,6 +964,9 @@ class PhysicalCountDraftListCreateView(APIView):
 
     def post(self, request, store_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not user_has_page_access(request.user, "inventory_stock", edit=True):
+                raise exceptions.PermissionDenied("You do not have edit permission to record physical counts.")
         serializer = PhysicalCountDraftCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -937,6 +1000,9 @@ class CutoverStockDraftListCreateView(APIView):
 
     def post(self, request, store_id):
         store = _get_store_for_action(request, store_id, STOCK_VIEW)
+        if getattr(request.user, "page_access_configured", False) and not request.user.is_superuser:
+            if not user_has_page_access(request.user, "inventory_stock", edit=True):
+                raise exceptions.PermissionDenied("You do not have edit permission to record cutover stock.")
         serializer = CutoverStockDraftCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data

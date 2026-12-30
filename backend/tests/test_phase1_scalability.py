@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 import threading
 from django.core.exceptions import ValidationError
@@ -24,11 +25,22 @@ from apps.stock_movements.services import (
     compute_returned_balances,
     compute_stock_balances,
     create_material_issue,
+    material_stock_summary,
     net_recorded_balances,
     post_material_issue,
 )
 from apps.stores.models import SharedStore
 from apps.users.models import User
+
+
+def submit_lot_inspection(movement):
+    from apps.quality.services import create_incoming_inspection, submit_incoming_inspection
+    inspection = create_incoming_inspection(
+        actor=movement.posted_by, receipt_line_id=movement.source_receipt_line_id,
+        observations=[{"parameter_name": "Identity", "result": "Pass"}],
+    )
+    submit_incoming_inspection(actor=movement.posted_by, inspection_id=inspection.pk,
+                               expected_version=inspection.version)
 
 
 class Phase1ScalabilityTestCase(TestCase):
@@ -75,14 +87,14 @@ class Phase1ScalabilityTestCase(TestCase):
 
     def _create_receipt_movement(self, material, unit, quantity, status=LotQualityStatus.Status.APPROVED):
         posted_at = timezone.now()
-        gr = GoodsReceipt.objects.create(
+        gr = GoodsReceipt.objects.create(status="POSTED", supplier_name="Synthetic vendor", posted_at=posted_at, posted_by=self.user,
             store=self.store,
             company=self.company,
             reference=f"GR-{material.code}-{quantity}-{posted_at.timestamp()}",
             arrived_at=posted_at,
             created_by=self.user,
         )
-        gr_line = GoodsReceiptLine.objects.create(
+        gr_line = GoodsReceiptLine.objects.create(lot_reference="LOT", expiry_date=timezone.localdate()+timedelta(days=30),
             goods_receipt=gr,
             line_number=1,
             material=material,
@@ -93,7 +105,7 @@ class Phase1ScalabilityTestCase(TestCase):
             unit_code_snapshot=unit.code,
             unit_name_snapshot=unit.name,
         )
-        sm = StockMovement.objects.create(
+        sm = StockMovement.objects.create(lot_reference="LOT",
             movement_type=StockMovement.MovementType.RECEIPT_IN,
             source_goods_receipt=gr,
             source_receipt_line=gr_line,
@@ -109,6 +121,7 @@ class Phase1ScalabilityTestCase(TestCase):
             posted_by=self.user,
             posted_at=posted_at,
         )
+        submit_lot_inspection(sm)
         LotQualityStatus.objects.create(
             stock_movement=sm,
             status=status,
@@ -208,6 +221,13 @@ class Phase1ScalabilityTestCase(TestCase):
         self.assertEqual(bal[0]["net_quantity"], Decimal("0.000"))
         self.assertEqual(bal[0]["book_quantity"], Decimal("15.000"))
 
+        self._create_receipt_movement(self.material_b, self.unit_gm, "100.000")
+        self._create_receipt_movement(
+            self.material_c, self.unit_gm, "100.000", status=LotQualityStatus.Status.UNDER_TEST,
+        )
+        summary = material_stock_summary(store=self.store, accessible_companies=[self.company])
+        self.assertEqual(summary["in_stock"], 0)
+
         # Release to usable
         ret.disposition = "RELEASED_USABLE"
         ret.save()
@@ -215,6 +235,8 @@ class Phase1ScalabilityTestCase(TestCase):
             store=self.store, accessible_companies=[self.company], material_id=self.material_a.id
         )
         self.assertEqual(bal[0]["net_quantity"], Decimal("15.000"))
+        summary = material_stock_summary(store=self.store, accessible_companies=[self.company])
+        self.assertEqual(summary["in_stock"], 1)
 
     def test_multiple_materials_in_one_issue_batched(self):
         """6. Multiple materials in one multi-line issue slip."""
@@ -367,15 +389,16 @@ class ConcurrentPostingTests(TransactionTestCase):
         material = Material.objects.create(code="CONCMAT1", name="Conc Material", kind=Material.Kind.RAW_MATERIAL, base_unit=unit, is_active=True)
 
         posted_at = timezone.now()
-        gr = GoodsReceipt.objects.create(store=store, company=company, reference="GR-CONC-1", arrived_at=posted_at, created_by=user)
-        gr_line = GoodsReceiptLine.objects.create(
+        gr = GoodsReceipt.objects.create(status="POSTED", supplier_name="Synthetic vendor", posted_at=posted_at, posted_by=user, store=store, company=company, reference="GR-CONC-1", arrived_at=posted_at, created_by=user)
+        gr_line = GoodsReceiptLine.objects.create(lot_reference="LOT", expiry_date=timezone.localdate()+timedelta(days=30),
             goods_receipt=gr, line_number=1, material=material, unit=unit, received_quantity=Decimal("10.000"),
         )
-        sm = StockMovement.objects.create(
+        sm = StockMovement.objects.create(lot_reference="LOT",
             movement_type=StockMovement.MovementType.RECEIPT_IN, source_goods_receipt=gr, source_receipt_line=gr_line,
             store=store, source_company=company, material=material, unit=unit, quantity=Decimal("10.000"),
             posted_by=user, posted_at=posted_at,
         )
+        submit_lot_inspection(sm)
         LotQualityStatus.objects.create(stock_movement=sm, status=LotQualityStatus.Status.APPROVED, decided_by=user, decided_at=posted_at)
 
         from apps.customers.models import Customer
@@ -438,15 +461,16 @@ class ConcurrentPostingTests(TransactionTestCase):
 
         posted_at = timezone.now()
         for mat in [mat1, mat2]:
-            gr = GoodsReceipt.objects.create(store=store, company=company, reference=f"GR-{mat.code}", arrived_at=posted_at, created_by=user)
-            gr_line = GoodsReceiptLine.objects.create(
+            gr = GoodsReceipt.objects.create(status="POSTED", supplier_name="Synthetic vendor", posted_at=posted_at, posted_by=user, store=store, company=company, reference=f"GR-{mat.code}", arrived_at=posted_at, created_by=user)
+            gr_line = GoodsReceiptLine.objects.create(lot_reference="LOT", expiry_date=timezone.localdate()+timedelta(days=30),
                 goods_receipt=gr, line_number=1, material=mat, unit=unit, received_quantity=Decimal("100.000"),
             )
-            sm = StockMovement.objects.create(
+            sm = StockMovement.objects.create(lot_reference="LOT",
                 movement_type=StockMovement.MovementType.RECEIPT_IN, source_goods_receipt=gr, source_receipt_line=gr_line,
                 store=store, source_company=company, material=mat, unit=unit, quantity=Decimal("100.000"),
                 posted_by=user, posted_at=posted_at,
             )
+            submit_lot_inspection(sm)
             LotQualityStatus.objects.create(stock_movement=sm, status=LotQualityStatus.Status.APPROVED, decided_by=user, decided_at=posted_at)
 
         from apps.customers.models import Customer

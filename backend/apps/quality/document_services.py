@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.batch_plans.models import BatchPlan
+from apps.quality.batch_quality_services import record_coa_decision
 from apps.bmr.models import BMRDocumentAttachment
 from apps.quality.models import BatchQualityCase, BatchQualityDecision, COADocumentAttachment
 
@@ -179,18 +180,14 @@ def upload_coa_document(
         sha256_checksum=checksum,
         version=next_version,
         status=COADocumentAttachment.Status.PENDING_APPROVAL,
-        qc_status="PASSED",
+        qc_status=case.qc_status if case else "PENDING",
         qa_status="PENDING",
         remarks=remarks or "",
         uploaded_by=user,
     )
     coa.save()
 
-    # If linked to quality case, update coa_document_reference so existing screens see the reference
-    if case:
-        case.coa_document_reference = coa.coa_number
-        case.save(update_fields=["coa_document_reference", "updated_at"])
-
+    # Uploading evidence must never change an approved reference.
     return coa
 
 
@@ -201,8 +198,29 @@ def approve_coa_document(user, company, coa_id, remarks=""):
     except COADocumentAttachment.DoesNotExist:
         raise ValidationError({"detail": "COA document not found."})
 
-    if coa.status == COADocumentAttachment.Status.APPROVED:
-        raise ValidationError({"detail": "This COA document is already approved."})
+    if coa.status != COADocumentAttachment.Status.PENDING_APPROVAL:
+        raise ValidationError({"detail": "Only pending documents may receive a decision."})
+    if not coa.quality_case_id:
+        raise ValidationError({"detail": "A linked batch quality case is required."})
+    case = BatchQualityCase.objects.select_for_update().get(pk=coa.quality_case_id, company=company)
+    if (case.batch_number_snapshot != coa.batch_number or case.batch_plan_id != coa.batch_plan_id
+            or COADocumentAttachment.objects.filter(company=company, batch_number=coa.batch_number,
+                                                     version__gt=coa.version).exists()):
+        raise ValidationError({"detail": "Certificate is stale or belongs to a different batch."})
+    if not coa.coa_number.strip() or not coa.file or not coa.file_size:
+        raise ValidationError({"detail": "A numbered, nonempty certificate is required."})
+    if coa.expiry_date and coa.expiry_date <= timezone.localdate():
+        raise ValidationError({"detail": "This certificate has expired."})
+    try:
+        with coa.file.open("rb") as stored:
+            checksum, size = calculate_file_hash_and_size(stored)
+    except OSError as exc:
+        raise ValidationError({"detail": "Certificate file unavailable."}) from exc
+    if (checksum, size) != (coa.sha256_checksum, coa.file_size):
+        raise ValidationError({"detail": "Certificate integrity check failed."})
+    coa.qc_status = "PASSED"
+    record_coa_decision(user=user, quality_case_id=case.pk, expected_version=case.version,
+                        outcome="APPROVED", document_reference=coa.coa_number, remarks=remarks)
 
     now = timezone.now()
     coa.status = COADocumentAttachment.Status.APPROVED
@@ -211,29 +229,6 @@ def approve_coa_document(user, company, coa_id, remarks=""):
     coa.approved_at = now
     coa.approval_remarks = remarks or ""
     coa.save()
-
-    # Sync with BatchQualityCase and immutable BatchQualityDecision
-    case = coa.quality_case
-    if not case and coa.batch_plan_id:
-        case = BatchQualityCase.objects.filter(batch_plan_id=coa.batch_plan_id, company=company).first()
-
-    if case:
-        case.coa_status = BatchQualityCase.DecisionOutcome.APPROVED
-        case.coa_document_reference = coa.coa_number
-        case.version += 1
-        case.save(update_fields=["coa_status", "coa_document_reference", "version", "updated_at"])
-
-        BatchQualityDecision.objects.create(
-            quality_case=case,
-            decision_type=BatchQualityDecision.DecisionType.COA,
-            outcome=BatchQualityDecision.Outcome.APPROVED,
-            previous_status="PENDING",
-            new_status="APPROVED",
-            decided_by=user,
-            remarks=remarks or f"Approved physical COA {coa.coa_number}",
-            document_reference=coa.coa_number,
-        )
-
     return coa
 
 
@@ -247,34 +242,22 @@ def reject_coa_document(user, company, coa_id, reason):
     except COADocumentAttachment.DoesNotExist:
         raise ValidationError({"detail": "COA document not found."})
 
-    if coa.status == COADocumentAttachment.Status.APPROVED:
-        raise ValidationError({"detail": "An already approved COA document cannot be rejected directly. Upload a superseding revision."})
+    if coa.status != COADocumentAttachment.Status.PENDING_APPROVAL:
+        raise ValidationError({"detail": "Only pending documents may receive a decision."})
+    if not coa.quality_case_id:
+        raise ValidationError({"detail": "A linked batch quality case is required."})
+    case = BatchQualityCase.objects.select_for_update().get(pk=coa.quality_case_id, company=company)
+    if (case.batch_number_snapshot != coa.batch_number or case.batch_plan_id != coa.batch_plan_id
+            or COADocumentAttachment.objects.filter(company=company, batch_number=coa.batch_number,
+                                                     version__gt=coa.version).exists()):
+        raise ValidationError({"detail": "Certificate is stale or belongs to a different batch."})
+    record_coa_decision(user=user, quality_case_id=case.pk, expected_version=case.version,
+                        outcome="REJECTED", document_reference=coa.coa_number, remarks=reason)
 
     coa.status = COADocumentAttachment.Status.REJECTED
     coa.qa_status = "REJECTED"
     coa.rejection_reason = reason.strip()
     coa.save()
-
-    case = coa.quality_case
-    if not case and coa.batch_plan_id:
-        case = BatchQualityCase.objects.filter(batch_plan_id=coa.batch_plan_id, company=company).first()
-
-    if case:
-        case.coa_status = BatchQualityCase.DecisionOutcome.REJECTED
-        case.version += 1
-        case.save(update_fields=["coa_status", "version", "updated_at"])
-
-        BatchQualityDecision.objects.create(
-            quality_case=case,
-            decision_type=BatchQualityDecision.DecisionType.COA,
-            outcome=BatchQualityDecision.Outcome.REJECTED,
-            previous_status="PENDING",
-            new_status="REJECTED",
-            decided_by=user,
-            remarks=reason,
-            document_reference=coa.coa_number,
-        )
-
     return coa
 
 

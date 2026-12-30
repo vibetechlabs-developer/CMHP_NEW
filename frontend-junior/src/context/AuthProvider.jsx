@@ -7,7 +7,7 @@ import {
 } from 'react'
 
 import { restoreSession } from '../api/axios'
-import { fetchCurrentCapabilities } from '../features/auth/authService'
+import { fetchCurrentCapabilities, fetchMePageAccess } from '../features/auth/authService'
 
 import {
   AuthContext,
@@ -69,12 +69,34 @@ export function AuthProvider({
       .then(async (access) => {
         if (cancelled) return
         setToken(access)
-        // Refresh the capability hints from the server; a stale stored value is never kept.
+        // Refresh the capability hints & page access from the server; stale stored values are never kept.
         try {
-          const capabilities = await fetchCurrentCapabilities()
+          const [capabilities, pageAccess] = await Promise.all([
+            fetchCurrentCapabilities().catch(() => ({})),
+            fetchMePageAccess().catch(() => null),
+          ])
           const stored = storage.getUser()
           if (!cancelled && stored) {
-            const next = { ...stored, capabilities }
+            const next = {
+              ...stored,
+              capabilities,
+              ...(pageAccess
+                ? {
+                    is_superuser: Boolean(pageAccess.is_superuser),
+                    page_access: pageAccess.pages || {},
+                    profile: {
+                      ...(stored.profile || {}),
+                      role: pageAccess.role || stored.profile?.role || '',
+                      role_label: pageAccess.role_label || stored.profile?.role_label || 'User',
+                      can_access_common_inventory: Boolean(
+                        pageAccess.is_superuser ||
+                        pageAccess.has_inventory_access ||
+                        stored.profile?.can_access_common_inventory
+                      ),
+                    },
+                  }
+                : {}),
+            }
             storage.setUser(next)
             setUser(next)
           }

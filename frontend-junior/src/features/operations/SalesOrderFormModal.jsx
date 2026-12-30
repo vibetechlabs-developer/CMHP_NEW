@@ -1,6 +1,7 @@
 import { confirmAction } from '../../components/ConfirmProvider'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth'
 import RequirementCalculator from '../formulas/RequirementCalculator'
 import FormulasPage from '../formulas/FormulasPage'
@@ -207,7 +208,9 @@ function ReasonsList({ reasons, tone = 'blocking' }) {
     <ul className={`sof-reasons sof-reasons-${tone}`}>
       {reasons.map((reason, index) => (
         <li key={`${reason.code || index}-${reason.line_number ?? ''}`}>
-          {reason.message}
+          {reason.code === 'ZERO_PRICE_LINE'
+            ? 'Enter a unit price above zero, save the order, and review it again.'
+            : reason.message}
           {reason.line_number != null && ` (line ${reason.line_number})`}
         </li>
       ))}
@@ -227,6 +230,7 @@ function ReadOnly({ label, value, muted = false, title }) {
 }
 
 export default function SalesOrderFormModal({ realCompanyId, companyCode, companyName, orderId, permissions, onClose, onSaved }) {
+  const navigate = useNavigate()
   const { user } = useAuth()
   const canManageOrgSetup = user?.capabilities?.can_manage_organization_setup === true
   // ----- Order (sales_orders) -----
@@ -1248,6 +1252,19 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
     onClose()
   }
 
+  const canPlanProduction = !loading && !loadError && permissions.canViewBatch
+    && /^[1-9][0-9]*$/.test(String(order?.id))
+    && /^[1-9][0-9]*$/.test(String(order?.company_id))
+    && String(order.id) === String(currentOrderId)
+    && String(order.company_id) === String(realCompanyId)
+
+  const planProduction = async () => {
+    if (dirtyNames.length && !(await confirmAction(`Unsaved changes in ${dirtyNames.join(', ')}. Open Batch Planning without saving?`))) return
+    const query = new URLSearchParams({ company: String(order.company_id), order: String(order.id) })
+    onClose()
+    navigate(`/inventory/batch-planning?${query}`)
+  }
+
   const footer = (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1267,6 +1284,11 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
       </div>
 
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        {canPlanProduction && (
+          <Button variant="secondary" onClick={planProduction} disabled={orderBusy || batchBusy || storeBusy}>
+            Plan Production
+          </Button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={requestClose}>
           Close
         </button>
@@ -1603,7 +1625,7 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
                 </Button>
                 {preview && (
                   <span className="field-muted">
-                    Reviewed just now, against order version {preview.order.version}. {preview.preview.notice}
+                    Review complete
                   </span>
                 )}
               </div>
@@ -1633,6 +1655,53 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
 
               {preview && (
                 <div className="sof-review">
+                  <div className="sof-section-label">Confirmation eligibility</div>
+                  {preview.confirmation.policy.status !== 'CONFIGURED' ? (
+                    <Alert type="error">
+                      <div className="sof-confirmation-warning">
+                        <strong>Set up the company confirmation rules first.</strong>
+                        {canManageOrgSetup ? (
+                          <a
+                            href={`/organization-setup?tab=confirmation-policy&company=${encodeURIComponent(realCompanyId)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Open confirmation settings (new tab)
+                          </a>
+                        ) : (
+                          <p>Ask your administrator to set up the rules in Organization Setup.</p>
+                        )}
+                        <p>After saving the rules, return here and click Review order again.</p>
+                        {preview.lines.some((line) => Number(line.unit_price) === 0) && (
+                          <p>This order has a zero-price line. Check whether that price is intentional.</p>
+                        )}
+                      </div>
+                    </Alert>
+                  ) : (
+                    <p className="field-muted">
+                      Company policy (version {preview.confirmation.policy.version}): self-confirmation{' '}
+                      {preview.confirmation.policy.allow_self_confirmation ? 'allowed' : 'not allowed'}; zero-price lines{' '}
+                      {preview.confirmation.policy.allow_zero_price_lines ? 'allowed' : 'not allowed'}; past delivery dates{' '}
+                      {preview.confirmation.policy.allow_past_requested_delivery_dates ? 'allowed' : 'not allowed'}.
+                    </p>
+                  )}
+
+                  <ReasonsList
+                    reasons={preview.confirmation.blocking_reasons?.filter((reason) => reason.category !== 'POLICY_NOT_CONFIGURED')}
+                    tone="blocking"
+                  />
+                  <ReasonsList reasons={preview.confirmation.informational_observations} tone="info" />
+
+                  {preview.order.status === 'DRAFT' && (
+                    permissions.canConfirmOrder ? (
+                      <Button onClick={handleConfirm} disabled={!preview.confirmation.ready_to_attempt || orderDirty || confirmBusy} loading={confirmBusy}>
+                        Confirm order
+                      </Button>
+                    ) : (
+                      <p className="field-muted">You can review this order, but confirming it requires additional permission.</p>
+                    )
+                  )}
+
                   <div className="inv-form-grid">
                     <ReadOnly label="Reference" value={preview.order.reference} />
                     <ReadOnly label="Customer" value={`${preview.customer.code} · ${preview.customer.name}`} />
@@ -1669,38 +1738,7 @@ export default function SalesOrderFormModal({ realCompanyId, companyCode, compan
                     Subtotal: <strong>{preview.subtotal} {preview.order.currency}</strong> (server-calculated)
                   </p>
 
-                  <div className="sof-section-label">Confirmation eligibility</div>
-                  {preview.confirmation.policy.status !== 'CONFIGURED' ? (
-                    <Alert type="error">
-                      {preview.confirmation.policy_message}
-                      {' '}
-                      {canManageOrgSetup ? (
-                        <a href="/organization-setup">Configure the confirmation policy</a>
-                      ) : (
-                        'Ask an administrator to configure it in Organization Setup.'
-                      )}
-                    </Alert>
-                  ) : (
-                    <p className="field-muted">
-                      Company policy (version {preview.confirmation.policy.version}): self-confirmation{' '}
-                      {preview.confirmation.policy.allow_self_confirmation ? 'allowed' : 'not allowed'}; zero-price lines{' '}
-                      {preview.confirmation.policy.allow_zero_price_lines ? 'allowed' : 'not allowed'}; past delivery dates{' '}
-                      {preview.confirmation.policy.allow_past_requested_delivery_dates ? 'allowed' : 'not allowed'}.
-                    </p>
-                  )}
 
-                  <ReasonsList reasons={preview.confirmation.blocking_reasons} tone="blocking" />
-                  <ReasonsList reasons={preview.confirmation.informational_observations} tone="info" />
-
-                  {preview.order.status === 'DRAFT' && (
-                    permissions.canConfirmOrder ? (
-                      <Button onClick={handleConfirm} disabled={!preview.confirmation.ready_to_attempt || confirmBusy} loading={confirmBusy}>
-                        Confirm order
-                      </Button>
-                    ) : (
-                      <p className="field-muted">You can review this order, but confirming it requires additional permission.</p>
-                    )
-                  )}
                 </div>
               )}
             </section>

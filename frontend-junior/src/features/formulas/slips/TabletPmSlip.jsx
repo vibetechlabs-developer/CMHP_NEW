@@ -1,6 +1,8 @@
 import React from 'react'
 import TabletSlipHeader from './TabletSlipHeader'
 import { QcAutoCell } from '../../qc/qcSharedComponents'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import './TabletSlip.css'
 
 const DEFAULT_TABLET_PM_ITEMS = [
@@ -193,9 +195,8 @@ export default function TabletPmSlip({
           <div className="tablet-pm-footer-item">
             <span className="tablet-pm-footer-label">Checked By (Warehouse)</span>
             <div className="tablet-pm-footer-field">
-              <QcAutoCell
+              <SignDateField
                 value={footer.checked_by_warehouse || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('checked_by_warehouse', e.target.value)}
               />
             </div>
@@ -203,9 +204,8 @@ export default function TabletPmSlip({
           <div className="tablet-pm-footer-item">
             <span className="tablet-pm-footer-label">Received By (Production)</span>
             <div className="tablet-pm-footer-field">
-              <QcAutoCell
+              <SignDateField
                 value={footer.received_by_production || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('received_by_production', e.target.value)}
               />
             </div>
@@ -213,9 +213,8 @@ export default function TabletPmSlip({
           <div className="tablet-pm-footer-item">
             <span className="tablet-pm-footer-label">Verified by ( QA)</span>
             <div className="tablet-pm-footer-field">
-              <QcAutoCell
+              <SignDateField
                 value={footer.verified_by_qa || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('verified_by_qa', e.target.value)}
               />
             </div>
@@ -295,24 +294,24 @@ export default function TabletPmSlip({
             <tr>
               <td className="slip-approval-lbl">Date</td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={footer.date_prepared || ''}
-                  align="center"
                   onChange={(e) => handleFooterChange('date_prepared', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={footer.date_reviewed || ''}
-                  align="center"
                   onChange={(e) => handleFooterChange('date_reviewed', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={footer.date_approved || ''}
-                  align="center"
                   onChange={(e) => handleFooterChange('date_approved', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
             </tr>

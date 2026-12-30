@@ -16,6 +16,15 @@ class User(AbstractUser):
         RESIGNED = "resigned", "Resigned"
         TERMINATED = "terminated", "Terminated"
 
+    class Role(models.TextChoices):
+        ADMIN = "ADMIN", "Admin"
+        GENERAL_MANAGER = "GENERAL_MANAGER", "General Manager"
+        STORE_MANAGER = "STORE_MANAGER", "Store Manager"
+        QA = "QA", "QA"
+        QC = "QC", "QC"
+        PRODUCTION = "PRODUCTION", "Production"
+        HR = "HR", "HR"
+
     email = models.EmailField("email address", unique=True, blank=False)
     phone = models.CharField(max_length=30, blank=True, default="")
     employee_id = models.CharField(max_length=50, blank=True, default="")
@@ -29,6 +38,13 @@ class User(AbstractUser):
     )
     shift = models.CharField(max_length=50, blank=True, default="")
     common_inventory_access = models.BooleanField(default=False)
+    role = models.CharField(
+        max_length=32,
+        choices=Role.choices,
+        blank=True,
+        default="",
+    )
+    page_access_configured = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     REQUIRED_FIELDS = ["email"]

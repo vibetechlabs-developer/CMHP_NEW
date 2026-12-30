@@ -324,3 +324,13 @@
   color: #64748b;
   cursor: not-allowed;
 }
+
+.uf-role-picker summary {
+  cursor: pointer;
+}
+
+.uf-role-options {
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 4px 8px;
+}

@@ -1,5 +1,5 @@
 import api from '../../api/axios'
-import { productionService } from '../production/productionService'
+import { listCompletedProductionOrders } from '../operations/salesOrdersService'
 import { normalizeProductTypeKey, getProductTypeDisplayName } from '../production/bmrTemplates/index.js'
 
 const QC_SLIP_STORAGE_PREFIX = 'cmhp_qc_slip_v1_'
@@ -22,13 +22,12 @@ export const qcSlipService = {
   },
 
   /**
-   * Fetch all production orders (from the exact same source as BMR)
-   * merged with their QC status for the given slipKind ('bulk_release' | 'test_request').
+   * Load persisted sales orders whose production status is completed.
    */
   getOrdersForQc: async (companyId, slipKind) => {
-    // 1. Get orders from productionService (exact same orders as BMR)
-    const ords = await productionService.getOrders()
-    const orderList = Array.isArray(ords?.data) ? ords.data : (Array.isArray(ords) ? ords : [])
+    if (!companyId) return []
+
+    const orderList = await listCompletedProductionOrders(companyId)
 
     // 2. Fetch backend QC slip records for this slipKind
     let slipRecords = []
@@ -38,28 +37,34 @@ export const qcSlipService = {
       slipRecords = []
     }
 
-    // Build lookup map by order_id
-    const slipMap = {}
+    // The API returns newest records first. A status-only record can be newer than the saved form.
+    const slipMap = new Map()
+    const savedSlipMap = new Map()
     slipRecords.forEach((rec) => {
-      if (rec.order_id) {
-        slipMap[String(rec.order_id)] = rec
+      if (!rec.order_id) return
+      const orderId = String(rec.order_id)
+      if (!slipMap.has(orderId)) slipMap.set(orderId, rec)
+      if (!savedSlipMap.has(orderId) && rec.data && Object.keys(rec.data).length > 0) {
+        savedSlipMap.set(orderId, rec)
       }
     })
 
     // 3. Merge each order with its QC slip status
     return orderList.map((order) => {
       const orderIdStr = String(order.id)
-      const rawForm = order.dosage_form || order.dosageForm || order.product_type || order.category || 'Tablet'
+      const line = order.lines?.[0]
+      const batchNo = order.production_batch_no || order.production?.batch_no || ''
+      const rawForm = line?.product_type_snapshot || order.dosage_form || order.dosageForm || order.product_type || order.category || order.product_name || order.name || order.product || 'Tablet'
       const normType = normalizeProductTypeKey(rawForm)
       const displayType = getProductTypeDisplayName(normType || rawForm)
 
       // Check backend record first
-      const backendRec = slipMap[orderIdStr]
+      const backendRec = slipMap.get(orderIdStr)
 
       // Also check localStorage for local drafts or fallback
       let localRec = null
       try {
-        const localKey = `${QC_SLIP_STORAGE_PREFIX}${slipKind}_${normType}_${order.batch_no || order.id}`
+        const localKey = `${QC_SLIP_STORAGE_PREFIX}${slipKind}_${normType}_${batchNo || order.id}`
         const rawLocal = localStorage.getItem(localKey)
         if (rawLocal) localRec = JSON.parse(rawLocal)
       } catch {}
@@ -85,15 +90,17 @@ export const qcSlipService = {
       return {
         ...order,
         orderId: order.id,
-        orderNumber: order.number || order.order_number || `ORD-${order.id}`,
-        productName: order.product_name || order.name || order.product || '—',
+        orderNumber: order.reference || `ORD-${order.id}`,
+        productName: line?.product_name || line?.product_code || '—',
         productType: normType,
         productTypeDisplay: displayType,
-        batchNo: order.batch_no || order.batch || '—',
-        batchSize: order.batch_size || (order.quantity != null ? `${order.quantity} Units` : '—'),
+        product_code: line?.product_code || '',
+        batchNo,
+        batchSize: line?.quantity != null ? [line.quantity, line.sales_uom_code].filter(Boolean).join(' ') : '—',
+        mfg_date: order.planned_manufacturing_date || '',
         orderDate,
         qcStatus, // 'PENDING' | 'SAVED' | 'COMPLETED'
-        qcRecord: backendRec || localRec || null,
+        qcRecord: savedSlipMap.get(orderIdStr) || localRec || backendRec || null,
         qcCompletedAt: backendRec?.completed_at || null,
       }
     })
@@ -147,30 +154,24 @@ export const qcSlipService = {
    */
   updateSlipStatus: async (companyId, orderId, slipKind, status, extra = {}) => {
     const orderIdStr = String(orderId)
+    const url = companyId
+      ? `/v1/companies/${companyId}/qc-slips/${orderIdStr}/status/`
+      : `/v1/qc/slips/${orderIdStr}/status/`
+    const res = await api.post(url, {
+      order_id: orderIdStr,
+      slip_kind: slipKind,
+      product_type: extra.product_type || '',
+      sub_kind: extra.sub_kind || '',
+      batch_no: extra.batch_no || '',
+      status,
+    })
 
-    // 1. Mirror to localStorage
+    // Cache the status only after the server confirms the change.
     try {
       const statusKey = `cmhp_qc_status_${slipKind}_${orderIdStr}`
       localStorage.setItem(statusKey, status)
     } catch {}
 
-    // 2. Persist to Backend Django API
-    try {
-      const url = companyId
-        ? `/v1/companies/${companyId}/qc-slips/${orderIdStr}/status/`
-        : `/v1/qc/slips/${orderIdStr}/status/`
-      const res = await api.post(url, {
-        order_id: orderIdStr,
-        slip_kind: slipKind,
-        product_type: extra.product_type || '',
-        sub_kind: extra.sub_kind || '',
-        batch_no: extra.batch_no || '',
-        status,
-      })
-      return res?.data
-    } catch (err) {
-      console.warn('[qcSlipService] backend status update failed, updated locally:', err?.message)
-      return { success: true, status, localOnly: true }
-    }
+    return res?.data
   },
 }

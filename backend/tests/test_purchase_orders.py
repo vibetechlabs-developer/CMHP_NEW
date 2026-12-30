@@ -7,7 +7,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -782,14 +783,14 @@ class PurchaseOrderCancelTests(PurchaseOrderTestCase):
             {"expected_version": 1, "cancellation_reason": "dup"}, self.token,
         )
         new_version = first.json()["version"]
-        AuditLog.objects.filter(target_type="purchase_order", action="purchase_order.cancelled").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         second = post_json(
             self.client_, po_cancel_url(self.company.id, self.po.id),
             {"expected_version": new_version, "cancellation_reason": "dup"}, self.token,
         )
         self.assertEqual(second.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="purchase_order", action="purchase_order.cancelled").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="purchase_order", action="purchase_order.cancelled").count(), 0
         )
 
     def test_cancel_different_reason_while_cancelled_409(self):
@@ -912,7 +913,7 @@ class PurchaseOrderIssueTests(PurchaseOrderTestCase):
             self.client_, po_issue_url(self.company.id, po.id), {"expected_version": po.version}, self.token
         )
         new_version = first.json()["version"]
-        AuditLog.objects.filter(target_type="purchase_order", action="purchase_order.issued").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         snapshot_count_before = PurchaseOrderIssueSnapshot.objects.count()
         second = post_json(
             self.client_, po_issue_url(self.company.id, po.id), {"expected_version": new_version}, self.token
@@ -920,7 +921,7 @@ class PurchaseOrderIssueTests(PurchaseOrderTestCase):
         self.assertEqual(second.status_code, 200)
         self.assertEqual(second.json()["version"], new_version)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="purchase_order", action="purchase_order.issued").count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="purchase_order", action="purchase_order.issued").count(), 0
         )
         self.assertEqual(PurchaseOrderIssueSnapshot.objects.count(), snapshot_count_before)
 
@@ -1245,8 +1246,7 @@ class PurchaseOrderAuditTests(PurchaseOrderTestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentPurchaseOrderCreationTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentPurchaseOrderCreationTests(SerializedPostgresTestCase):
 
     def test_concurrent_create_produces_exactly_one_po(self):
         from django.db import connection
@@ -1299,8 +1299,7 @@ class ConcurrentPurchaseOrderCreationTests(TransactionTestCase):
         self.assertEqual(PurchaseOrder.objects.filter(source_purchase_request=pr).count(), 1)
 
 
-class ConcurrentIssueVersusCancelTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentIssueVersusCancelTests(SerializedPostgresTestCase):
 
     def test_concurrent_issue_and_cancel_produce_exactly_one_winner(self):
         """Issue and cancel both lock the same PurchaseOrder row

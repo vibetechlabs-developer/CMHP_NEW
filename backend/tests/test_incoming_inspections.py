@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -575,8 +576,7 @@ class IncomingInspectionDuplicateTests(IncomingInspectionTestCase):
         self.assertNotEqual(second.json()["id"], first_id)
 
 
-class ConcurrentInspectionCreationTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentInspectionCreationTests(SerializedPostgresTestCase):
 
     def test_concurrent_creation_allows_only_one_active_inspection(self):
         superuser = make_superuser("concurrentqcadmin")
@@ -1188,8 +1188,7 @@ class IncomingInspectionSubmitTests(IncomingInspectionTestCase):
         self.assertEqual(response.json()["status"], "CANCELLED")
 
 
-class ConcurrentSubmitEditTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentSubmitEditTests(SerializedPostgresTestCase):
 
     def test_concurrent_submit_and_edit_never_produce_a_torn_state(self):
         """Two racing calls on the same fresh (version=1) inspection - one

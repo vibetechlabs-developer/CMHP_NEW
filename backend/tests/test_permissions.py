@@ -300,12 +300,14 @@ class EffectivePermissionsTests(TestCase):
         CompanyMembership.objects.create(user=staff_user, company=self.company_a)
         self.assertEqual(effective_permission_codes(staff_user, self.company_a), frozenset())
 
-    def test_superuser_flag_does_not_bypass_permissions(self):
+    def test_superuser_flag_grants_company_permissions(self):
         superuser = User.objects.create_superuser(
             username="admin", email="admin@example.com", password="super-strong-pass-1"
         )
         CompanyMembership.objects.create(user=superuser, company=self.company_a)
-        self.assertEqual(effective_permission_codes(superuser, self.company_a), frozenset())
+        codes = effective_permission_codes(superuser, self.company_a)
+        self.assertIn("orders.view", codes)
+        self.assertIn("orders.create", codes)
 
     def test_role_deactivation_reflected_on_next_lookup(self):
         role_a = make_role(self.company_a, "MANAGER", permissions=[self.view])

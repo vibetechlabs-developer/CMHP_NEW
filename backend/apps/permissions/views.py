@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.db.models import Q
@@ -6,6 +7,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework import exceptions, generics
 from rest_framework.exceptions import NotFound
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,6 +18,7 @@ from apps.common.validation import parse_strict_bool
 from apps.companies.models import Company
 from apps.companies.services import active_companies_for_user
 from apps.permissions.models import CompanyRole, PermissionDefinition, StoreRole
+from apps.permissions.page_registry import GROUPS, PAGES, ROLE_DEFAULTS, ROLE_LABELS, ROLES
 from apps.permissions.serializers import (
     CompanyRoleCreateSerializer,
     CompanyRoleSerializer,
@@ -36,13 +39,18 @@ from apps.permissions.services import (
     deactivate_store_role,
     effective_permission_codes,
     effective_store_permission_codes,
+    get_me_page_access_payload,
+    get_user_page_access_map,
     replace_role_permissions,
     replace_store_role_permissions,
     update_company_role,
     update_store_role,
+    update_user_page_access,
 )
-from apps.stores.models import SharedStore
+from apps.stores.models import SharedStore, StoreMembership
 from apps.stores.services import active_stores_for_user
+
+User = get_user_model()
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -420,3 +428,101 @@ class StoreRolePermissionsView(APIView):
             raise translate_django_validation_error(exc) from exc
 
         return Response({"role": StoreRoleSerializer(role).data, "permission_codes": codes})
+
+
+def _user_page_access_response(target_user):
+    role_code = "ADMIN" if target_user.is_superuser else (getattr(target_user, "role", "") or "")
+    active_stores = list(
+        SharedStore.objects.filter(is_active=True)
+        .order_by("code", "id")
+        .values("id", "code", "name")
+    )
+    user_store_ids = list(
+        StoreMembership.objects.filter(
+            user=target_user, is_active=True, store__is_active=True
+        ).values_list("store_id", flat=True)
+    )
+    return {
+        "user": {
+            "id": target_user.id,
+            "username": target_user.username,
+            "first_name": target_user.first_name,
+            "last_name": target_user.last_name,
+            "email": target_user.email,
+            "role": role_code,
+            "role_label": ROLE_LABELS.get(role_code, role_code or "Legacy / Custom"),
+            "is_superuser": bool(target_user.is_superuser),
+        },
+        "pages": get_user_page_access_map(target_user),
+        "role_defaults": ROLE_DEFAULTS,
+        "store_ids": user_store_ids,
+        "stores": active_stores,
+    }
+
+
+@method_decorator(never_cache, name="dispatch")
+class PageAccessRegistryView(APIView):
+    """GET /api/v1/page-access/registry/ - superuser only."""
+
+    permission_classes = [IsActiveSuperuser]
+
+    def get(self, request):
+        active_stores = list(
+            SharedStore.objects.filter(is_active=True)
+            .order_by("code", "id")
+            .values("id", "code", "name")
+        )
+        return Response(
+            {
+                "roles": ROLES,
+                "groups": GROUPS,
+                "pages": PAGES,
+                "role_defaults": ROLE_DEFAULTS,
+                "stores": active_stores,
+            }
+        )
+
+
+@method_decorator(never_cache, name="dispatch")
+class UserPageAccessView(APIView):
+    """GET/PUT /api/v1/users/<user_id>/page-access/ - superuser only."""
+
+    permission_classes = [IsActiveSuperuser]
+
+    def get(self, request, user_id):
+        target_user = get_object_or_404(User, pk=user_id)
+        return Response(_user_page_access_response(target_user))
+
+    def put(self, request, user_id):
+        target_user = get_object_or_404(User, pk=user_id)
+        pages_dict = request.data.get("pages")
+        store_id = request.data.get("store_id")
+        if store_id is not None and store_id != "":
+            try:
+                store_id = int(store_id)
+            except (TypeError, ValueError):
+                raise exceptions.ValidationError({"store_id": "Invalid store_id."})
+        else:
+            store_id = None
+
+        try:
+            update_user_page_access(
+                actor=request.user,
+                target_user=target_user,
+                pages_dict=pages_dict,
+                store_id=store_id,
+            )
+        except DjangoValidationError as exc:
+            raise translate_django_validation_error(exc) from exc
+
+        return Response(_user_page_access_response(target_user))
+
+
+@method_decorator(never_cache, name="dispatch")
+class MePageAccessView(APIView):
+    """GET /api/v1/me/page-access/ - any authenticated user."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(get_me_page_access_payload(request.user))

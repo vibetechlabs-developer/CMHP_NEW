@@ -18,7 +18,13 @@ import {
   generateInvoiceNumber,
   amountInWordsINR,
 } from './invoiceService'
+import { cleanGstin, customerGstin, deriveStateCode, fillInvoiceCustomerGstin } from './invoiceGstin'
+import AsyncSearchSelect from '../operations/AsyncSearchSelect'
+import { listCustomers } from '../operations/customersService'
 import api from '../../api/axios'
+import { getErrorMessage } from '../../utils/errors'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './InvoiceViewPage.css'
 
 
@@ -78,69 +84,6 @@ export function filterNumericInput(val, allowNegative = false) {
   if (allowNegative && val === '-') return '-'
   const regex = allowNegative ? /^-?\d*\.?\d{0,4}$/ : /^\d*\.?\d{0,4}$/
   return regex.test(val) ? val : null
-}
-
-// Official GST state mapping: Telangana is 36, Gujarat is 24, Maharashtra is 27, etc.
-export const GST_STATE_MAP = {
-  'JAMMU AND KASHMIR': '01',
-  'HIMACHAL PRADESH': '02',
-  'PUNJAB': '03',
-  'CHANDIGARH': '04',
-  'UTTARAKHAND': '05',
-  'HARYANA': '06',
-  'DELHI': '07',
-  'RAJASTHAN': '08',
-  'UTTAR PRADESH': '09',
-  'BIHAR': '10',
-  'SIKKIM': '11',
-  'ARUNACHAL PRADESH': '12',
-  'NAGALAND': '13',
-  'MANIPUR': '14',
-  'MIZORAM': '15',
-  'TRIPURA': '16',
-  'MEGHALAYA': '17',
-  'ASSAM': '18',
-  'WEST BENGAL': '19',
-  'JHARKHAND': '20',
-  'ODISHA': '21',
-  'CHHATTISGARH': '22',
-  'MADHYA PRADESH': '23',
-  'GUJARAT': '24',
-  'DAMAN AND DIU': '25',
-  'DADRA AND NAGAR HAVELI': '26',
-  'MAHARASHTRA': '27',
-  'ANDHRA PRADESH': '37',
-  'KARNATAKA': '29',
-  'GOA': '30',
-  'LAKSHADWEEP': '31',
-  'KERALA': '32',
-  'TAMIL NADU': '33',
-  'PUDUCHERRY': '34',
-  'ANDAMAN AND NICOBAR ISLANDS': '35',
-  'TELANGANA': '36',
-  'LADAKH': '38',
-}
-
-export function deriveStateCode(gstin, state) {
-  if (gstin && typeof gstin === 'string') {
-    const cleaned = gstin.trim()
-    const prefix = cleaned.substring(0, 2)
-    if (/^\d{2}$/.test(prefix)) {
-      return prefix
-    }
-  }
-  if (state && typeof state === 'string') {
-    const cleaned = state.trim().toUpperCase()
-    if (GST_STATE_MAP[cleaned]) {
-      return GST_STATE_MAP[cleaned]
-    }
-    for (const [name, code] of Object.entries(GST_STATE_MAP)) {
-      if (cleaned.includes(name) || name.includes(cleaned)) {
-        return code
-      }
-    }
-  }
-  return ''
 }
 
 /* ==========================================================================
@@ -1001,13 +944,52 @@ function InvoiceSheet({
 /* ==========================================================================
    INVOICE VIEW PAGE (MAIN CONTROLLER)
    ========================================================================== */
-export default function InvoiceViewPage({ isNew: isNewProp = false }) {
+export default function InvoiceViewPage(props) {
+  const { id } = useParams()
+  const companyId = useSelector(selectActiveCompanyId)
+  if (id?.startsWith('history-')) {
+    return <InvoiceHistorySheet key={`${companyId}:${id}`} companyId={companyId} documentId={id.slice(8)} />
+  }
+  return <InvoiceEditor {...props} />
+}
+
+function InvoiceHistorySheet({ companyId, documentId }) {
+  const navigate = useNavigate()
+  const [snapshot, setSnapshot] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    api.get(`/v1/companies/${companyId}/invoice-history/${documentId}/`, { signal: controller.signal })
+      .then(({ data }) => setSnapshot(data))
+      .catch((err) => {
+        if (!controller.signal.aborted) setError(getErrorMessage(err))
+      })
+    return () => controller.abort()
+  }, [companyId, documentId])
+
+  if (snapshot) return <InvoiceEditor historySnapshot={snapshot} />
+  return (
+    <div className="inv-view-wrapper">
+      <button type="button" className="inv-view-btn-back" onClick={() => navigate('/invoices', { state: { showInvoiceHistory: true } })}>← Back to Invoices</button>
+      <p role={error ? 'alert' : 'status'}>{error || 'Loading saved invoice…'}</p>
+    </div>
+  )
+}
+
+function InvoiceEditor({ isNew: isNewProp = false, historySnapshot = null }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const dispatch = useDispatch()
+  const { canEdit } = usePageAccess()
+  const readOnlyEditor = Boolean(historySnapshot) || !canEdit('invoices')
 
   const isNew = Boolean(isNewProp || id === 'new' || !id)
   const [createdId, setCreatedId] = useState(null)
+  const [savingHistory, setSavingHistory] = useState(false)
+  const invoiceVersions = useRef(new Map())
+  const historySaveInProgress = useRef(false)
+  const newInvoiceId = useRef(null)
 
   const compKey = useSelector(selectActiveCompanyKey)
   const compId = useSelector(selectActiveCompanyId)
@@ -1024,6 +1006,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
   // Target invoice
   const currentInvoice = useMemo(() => {
+    if (historySnapshot) return null
     if (isNew && !createdId) return null
     const targetId = createdId || id
     return (reduxInvoices || []).find(
@@ -1032,26 +1015,36 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         String(inv.order) === String(targetId) ||
         String(inv.number) === String(targetId)
     )
-  }, [reduxInvoices, id, isNew, createdId])
+  }, [reduxInvoices, id, isNew, createdId, historySnapshot])
 
   // Target order
   const order = useMemo(() => {
+    if (historySnapshot) return null
     if (isNew && !createdId) return null
     const orderId = currentInvoice?.order || currentInvoice?.order_id || id
     return (reduxOrders || []).find(
       (o) => String(o.id) === String(orderId) || String(o.number) === String(orderId)
     )
-  }, [currentInvoice, reduxOrders, id, isNew, createdId])
+  }, [currentInvoice, reduxOrders, id, isNew, createdId, historySnapshot])
 
   // Target customer
   const customer = useMemo(() => {
     if (isNew && !createdId) return null
-    const custId = currentInvoice?.customer || order?.customer
+    const custId = order?.customer_id || order?.customer || currentInvoice?.customer
     const custName = currentInvoice?.customer_name || order?.customer_name
     return (reduxCustomers || []).find(
-      (c) => (custId && String(c.id) === String(custId)) || (custName && c.name === custName)
+      (c) => custId ? String(c.id) === String(custId) : custName && c.name === custName
     )
   }, [currentInvoice, order, reduxCustomers, isNew, createdId])
+
+  const linkedGstin = customerGstin(order, customer)
+  const linkedCustomerName = order?.customer_name || customer?.name || currentInvoice?.customer_name
+  const [selectedCustomer, setSelectedCustomer] = useState(null)
+  const searchCustomers = useCallback(async (search) => {
+    if (!compId) return []
+    const result = await listCustomers(compId, { search, pageSize: 25, isActive: true })
+    return result.results || []
+  }, [compId])
 
   // UI state
   const isTej = isTejBiocare(currentInvoice) || isTejBiocare(order) || isTejBiocare(compKey) || isTejBiocare()
@@ -1183,12 +1176,12 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         ? 'Same as Billed Address'
         : (billingAddress || 'Same as Billed Address')
 
-    const consigneeGstin = customer?.gstin || ''
+    const consigneeGstin = linkedGstin
     const consigneeState = (customer?.state || '').toUpperCase()
     const consigneeCode = deriveStateCode(consigneeGstin, consigneeState)
 
     const buyerName = customer?.shipping_name || consigneeName
-    const buyerGstin = customer?.shipping_gstin || consigneeGstin
+    const buyerGstin = cleanGstin(customer?.shipping_gstin) || consigneeGstin
     const buyerState = (customer?.shipping_state || consigneeState).toUpperCase()
     const buyerCode = deriveStateCode(buyerGstin, buyerState)
 
@@ -1305,7 +1298,8 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
       return {
         id: item.id || `line-${Date.now()}-${idx}`,
-        description: item.description || item.product_name || prod?.name || '',
+        product_id: item.product_id ?? prod?.id ?? null,
+        description: item.product_name_snapshot || item.product_name || item.description || prod?.name || '',
         pkg,
         hsn,
         batch_no: batchNo,
@@ -1385,10 +1379,11 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       cert_statement: 'Ceritified that the particulars given above are true and correct',
       authorised_signatory: 'Authorised signatory',
     }
-  }, [currentInvoice, order, customer, reduxInvoices, reduxBatches, reduxProducts, isNew, createdId])
+  }, [currentInvoice, order, customer, linkedGstin, reduxInvoices, reduxBatches, reduxProducts, isNew, createdId, branding])
 
   // Sheet State: auto-heal any legacy or incorrect state
   const [sheet, setSheet] = useState(() => {
+    if (historySnapshot) return { ...historySnapshot, lines: historySnapshot.lines || [] }
     if (isNew && !createdId) {
       return buildInitialData()
     }
@@ -1408,7 +1403,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
     const supplierCode = '24'
 
     // Heal consignee code derived from customer gstin/state
-    const custGstin = saved.consignee_gstin || initial.consignee_gstin
+    const custGstin = cleanGstin(saved.consignee_gstin) || initial.consignee_gstin
     const custState = saved.consignee_state || initial.consignee_state
     const derivedCustCode = deriveStateCode(custGstin, custState) || saved.consignee_code || '24'
 
@@ -1423,18 +1418,49 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         ? `${saved.company_factory_line1} ${saved.company_factory_line2 || ''}`.trim()
         : initial.company_factory_address)
 
-    return {
+    return fillInvoiceCustomerGstin({
       ...initial,
       ...saved,
+      company_gstin: cleanGstin(saved.company_gstin) || initial.company_gstin,
+      consignee_gstin: saved.consignee_gstin || '',
+      buyer_gstin: saved.buyer_gstin || '',
       company_factory_address: factoryAddr,
       supplier_state: supplierState,
       supplier_code: supplierCode,
       consignee_code: derivedCustCode,
-      buyer_code: derivedCustCode,
+      buyer_code: deriveStateCode(saved.buyer_gstin, saved.buyer_state) || saved.buyer_code || derivedCustCode,
       consignee_address: consigneeAddr,
       buyer_address: buyerAddr,
-    }
+    }, linkedGstin, linkedCustomerName)
   })
+
+  useEffect(() => {
+    if (!historySnapshot && linkedGstin) {
+      setSheet((current) => fillInvoiceCustomerGstin(current, linkedGstin, linkedCustomerName))
+    }
+  }, [historySnapshot, linkedGstin, linkedCustomerName])
+
+  const selectInvoiceCustomer = (option) => {
+    setSelectedCustomer(option)
+    if (!option) return
+
+    const gstin = customerGstin(null, option)
+    const state = option.state || ''
+    const stateCode = deriveStateCode(gstin, state)
+    setSheet((current) => ({
+      ...current,
+      consignee_name: option.name,
+      consignee_address: option.shipping_address || option.billing_address || '',
+      consignee_gstin: gstin,
+      consignee_state: state,
+      consignee_code: stateCode,
+      buyer_name: option.name,
+      buyer_address: option.billing_address || option.shipping_address || '',
+      buyer_gstin: gstin,
+      buyer_state: state,
+      buyer_code: stateCode,
+    }))
+  }
 
   // Field change handlers with state code auto-derivation
   const handleFieldChange = useCallback((field, value) => {
@@ -1668,9 +1694,9 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
     }
   }, [computed.processedLines])
 
-  // Save to Redux store
   const handleSave = useCallback(
-    (isManualSave = true) => {
+    async (isManualSave = true, saveToHistory = isManualSave) => {
+      if (historySnapshot || historySaveInProgress.current) return null
       setValidationError('')
 
       const custName = (sheet.consignee_name || sheet.buyer_name || '').trim()
@@ -1693,9 +1719,33 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       const finalTotal = Math.round(computed.finalTotalAfterTax)
       const todayIso = new Date().toISOString().slice(0, 10)
 
+      const persistInvoice = async (key, savedSheet) => {
+        historySaveInProgress.current = true
+        setSavingHistory(true)
+        try {
+          const version = invoiceVersions.current.get(key) ?? currentInvoice?.version
+          const reason = version ? window.prompt('Reason for invoice amendment')?.trim() : undefined
+          if (version && !reason) return false
+          const response = await api.post(`/v1/companies/${compId}/orders/${key}/documents/`, {
+            ...(version ? { expected_version: version, amendment_reason: reason } : {}),
+            doc_type: 'INVOICE',
+            data: { invoice_no: savedSheet.invoice_no, total: finalTotal, sheetData: savedSheet },
+          })
+          if (response?.data?.document?.version) invoiceVersions.current.set(key, response.data.document.version)
+          return true
+        } catch (err) {
+          setValidationError(getErrorMessage(err))
+          return false
+        } finally {
+          historySaveInProgress.current = false
+          setSavingHistory(false)
+        }
+      }
+
       if (isNew && !createdId) {
         // Create new invoice in Redux
-        const newId = Date.now()
+        newInvoiceId.current ??= Date.now()
+        const newId = newInvoiceId.current
         const targetNumber = sheet.invoice_no || generateInvoiceNumber(reduxInvoices, new Date())
 
         const matchedCustomer = reduxCustomers.find(
@@ -1708,7 +1758,9 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
           invoice_no: targetNumber,
           company: compId ? Number(compId) : (compKey === 'tej' ? 2 : 1),
           companyId: compKey || 'cmhp',
-          customer: matchedCustomer?.id || newId,
+          customer: selectedCustomer?.name?.trim().toLowerCase() === custName.toLowerCase()
+            ? selectedCustomer.id
+            : matchedCustomer?.id || newId,
           customer_name: custName,
           order: null,
           order_number: '—',
@@ -1735,6 +1787,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
           },
         }
 
+        if (!await persistInvoice(`direct-invoice-${newId}`, newInvoiceRecord.sheetData)) return null
         dispatch(addInvoice(newInvoiceRecord))
         dispatch(
           saveOrderInvoice({
@@ -1742,23 +1795,6 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             invoiceData: newInvoiceRecord.sheetData,
           })
         )
-
-        const orderIdToSync = order?.id || currentInvoice?.order
-        if (orderIdToSync) {
-          try {
-            const apiCid = compId || (compKey === 'tej' ? 3 : 2)
-            api
-              .post(`/v1/companies/${apiCid}/orders/${orderIdToSync}/documents/`, {
-                doc_type: 'INVOICE',
-                data: {
-                  invoice_no: newInvoiceRecord.number,
-                  total: finalTotal,
-                  sheetData: newInvoiceRecord.sheetData,
-                },
-              })
-              .catch(() => {})
-          } catch {}
-        }
 
         setCreatedId(newId)
         window.history.replaceState(null, '', `/invoices/view/${newId}`)
@@ -1770,7 +1806,12 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       } else {
         // Updating existing invoice or newly created invoice
         const targetInvoiceId = createdId || currentInvoice?.id || id
-        const targetOrderId = order?.id || currentInvoice?.order || targetInvoiceId
+        const linkedOrderId = currentInvoice?.order || currentInvoice?.order_id || (!currentInvoice && order?.id)
+        const targetOrderId = linkedOrderId || targetInvoiceId
+        if (saveToHistory) {
+          const documentKey = linkedOrderId || `direct-invoice-${targetInvoiceId}`
+          if (!await persistInvoice(documentKey, sheet)) return null
+        }
 
         if (targetOrderId) {
           dispatch(
@@ -1787,19 +1828,6 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
               },
             })
           )
-          try {
-            const apiCid = compId || (compKey === 'tej' ? 3 : 2)
-            api
-              .post(`/v1/companies/${apiCid}/orders/${targetOrderId}/documents/`, {
-                doc_type: 'INVOICE',
-                data: {
-                  invoice_no: sheet.invoice_no,
-                  total: finalTotal,
-                  sheetData: sheet,
-                },
-              })
-              .catch(() => {})
-          } catch {}
         }
 
         if (targetInvoiceId) {
@@ -1825,7 +1853,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
           if (isNew) {
             navigate('/invoices', { state: { highlightInvoiceId: targetInvoiceId } })
           } else {
-            setSaveFeedback('✓ Saved to Redux')
+            setSaveFeedback('✓ Saved to Invoice History')
             setTimeout(() => setSaveFeedback(''), 2500)
           }
         }
@@ -1834,6 +1862,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
     },
     [
       sheet,
+      historySnapshot,
       computed,
       order,
       currentInvoice,
@@ -1845,19 +1874,22 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
       compId,
       compKey,
       reduxCustomers,
+      selectedCustomer,
       dueDate,
       navigate,
     ]
   )
 
-  // Debounced auto-save for existing invoices only (never for unsaved new invoice)
+  // Keep local edits between visits. Explicit Save and Print update server history.
+  const lastLocalSave = useRef({ sheet, dueDate })
   useEffect(() => {
-    if (isNew && !createdId) return
-    const timer = setTimeout(() => {
-      handleSave(false)
+    if (historySnapshot || (isNew && !createdId)) return
+    if (lastLocalSave.current.sheet === sheet && lastLocalSave.current.dueDate === dueDate) return
+    const timer = setTimeout(async () => {
+      if (await handleSave(false)) lastLocalSave.current = { sheet, dueDate }
     }, 800)
     return () => clearTimeout(timer)
-  }, [sheet, handleSave, isNew, createdId])
+  }, [sheet, dueDate, handleSave, isNew, createdId, historySnapshot, savingHistory])
 
   // Unsaved changes check
   const isDirty = useMemo(() => {
@@ -1887,7 +1919,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         return
       }
     }
-    navigate('/invoices')
+    navigate('/invoices', { state: historySnapshot ? { showInvoiceHistory: true } : undefined })
   }
 
   // Robust print runner waiting for images and layout commit
@@ -1941,12 +1973,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
   // Print invoice (saves unsaved new invoice first, then prints)
   const handlePrint = async () => {
-    if (isNew && !createdId) {
-      const savedId = handleSave(false)
-      if (!savedId) return
-    } else {
-      handleSave(false)
-    }
+    if (!historySnapshot && !await handleSave(false, true)) return
     await prepareAndPrint()
   }
 
@@ -2018,12 +2045,12 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             Invoice: {sheet.invoice_no || currentInvoice?.number || '—'}
           </span>
 
-          <span className={`inv-view-status-badge ${(currentInvoice?.status || (isNew ? 'PENDING' : 'ISSUED')).toLowerCase()}`}>
+          {!historySnapshot && <span className={`inv-view-status-badge ${(currentInvoice?.status || (isNew ? 'PENDING' : 'ISSUED')).toLowerCase()}`}>
             ● {currentInvoice?.status || (isNew ? 'PENDING' : 'ISSUED')}
-          </span>
+          </span>}
 
           {/* Small Screen-Only Due Date field */}
-          <div className="inv-toolbar-due-date">
+          {!historySnapshot && <div className="inv-toolbar-due-date">
             <label className="inv-toolbar-due-label">Due Date:</label>
             <input
               type="date"
@@ -2032,7 +2059,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
               onChange={(e) => setDueDate(e.target.value)}
               title="Screen only: sets invoice due date for Invoicing register"
             />
-          </div>
+          </div>}
 
           {saveFeedback && <span className="inv-view-save-feedback">{saveFeedback}</span>}
           {validationError && <span className="inv-view-error-feedback">⚠️ {validationError}</span>}
@@ -2054,16 +2081,16 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             ))}
           </div>
 
-          <button
+          {!readOnlyEditor && <button
             type="button"
             className="inv-view-btn-secondary inv-add-row-btn"
             onClick={handleAddLine}
             title="Add a manual item row"
           >
             + Add Line
-          </button>
+          </button>}
 
-          {!isNew && (
+          {!readOnlyEditor && !isNew && (
             <button
               type="button"
               className="inv-view-btn-reset"
@@ -2074,7 +2101,7 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             </button>
           )}
 
-          {!isNew && currentInvoice?.status !== 'PAID' && (
+          {!readOnlyEditor && !isNew && currentInvoice?.status !== 'PAID' && (
             <button
               type="button"
               className="inv-view-btn-pay"
@@ -2087,13 +2114,14 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
             </button>
           )}
 
-          <button
+          {!readOnlyEditor && <button
             type="button"
             className="inv-view-btn-save"
+            disabled={savingHistory}
             onClick={() => handleSave(true)}
           >
-            {isNew ? 'Save Invoice' : 'Save'}
-          </button>
+            {savingHistory ? 'Saving…' : isNew ? 'Save Invoice' : 'Save'}
+          </button>}
 
           <button
             type="button"
@@ -2105,6 +2133,26 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
         </div>
       </div>
 
+      {!historySnapshot && isNew && !createdId && compId && (
+        <div className="inv-invoice-customer-picker no-print">
+          <label htmlFor="invoice-customer">Customer company</label>
+          <AsyncSearchSelect
+            key={compId}
+            id="invoice-customer"
+            value={selectedCustomer?.id || ''}
+            selected={selectedCustomer}
+            onChange={selectInvoiceCustomer}
+            fetchOptions={async (search) => {
+              const { results } = await listCustomers(compId, { search, pageSize: 25, isActive: true })
+              return results
+            }}
+            getOptionLabel={(option) => option.name}
+            getOptionMeta={(option) => [option.code, customerGstin(null, option)].filter(Boolean).join(' · ')}
+            placeholder="Search Customer Master"
+          />
+        </div>
+      )}
+
       {/* WARNING BANNER IF ITEMS EXCEED 20 */}
       {isOverLimit && (
         <div className="inv-view-warning no-print">
@@ -2114,20 +2162,24 @@ export default function InvoiceViewPage({ isNew: isNewProp = false }) {
 
       {/* SHEET CONTAINER (Centered white A4 sheet) */}
       <div className="inv-view-sheet-outer">
-        <div className="inv-sheet-zoom-wrapper" style={zoomStyle}>
-          {/* THE SINGLE MASTER INVOICE SHEET */}
-          <InvoiceSheet
-            sheet={sheet}
-            computed={computed}
-            allTableRows={allTableRows}
-            densityClass={densityClass}
-            onFieldChange={handleFieldChange}
-            onNumericFieldChange={handleNumericFieldChange}
-            onLineChange={handleLineChange}
-            onGhostLineChange={handleGhostLineChange}
-            onRemoveLine={handleRemoveLine}
-          />
-        </div>
+        <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+          <div className="inv-sheet-zoom-wrapper" style={zoomStyle}>
+            {/* THE SINGLE MASTER INVOICE SHEET */}
+            <fieldset disabled={readOnlyEditor || savingHistory} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <InvoiceSheet
+                sheet={sheet}
+                computed={computed}
+                allTableRows={allTableRows}
+                densityClass={densityClass}
+                onFieldChange={handleFieldChange}
+                onNumericFieldChange={handleNumericFieldChange}
+                onLineChange={handleLineChange}
+                onGhostLineChange={handleGhostLineChange}
+                onRemoveLine={handleRemoveLine}
+              />
+            </fieldset>
+          </div>
+        </DocumentScaleWrapper>
       </div>
 
       {/* RECORD PAYMENT MODAL */}

@@ -576,10 +576,10 @@ class UnitApiTests(CatalogTestCase):
     def test_deactivate_idempotent_no_duplicate_audit(self):
         unit = make_unit("KG")
         post_json(self.client_, unit_deactivate_url(unit.id), {}, self.superuser_token)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(self.client_, unit_deactivate_url(unit.id), {}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="unit_of_measure").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="unit_of_measure").count(), 0)
 
     def test_deactivate_blocked_while_active_material_references_it(self):
         unit = make_unit("KG")
@@ -686,6 +686,41 @@ class MaterialApiTests(CatalogTestCase):
         self.assertEqual(body["code"], "MAT1")
         self.assertIsNone(body["category_id"])
         self.assertEqual(body["base_unit_id"], self.unit.id)
+
+    def test_raw_material_type_is_saved_and_filters_the_catalog(self):
+        payload = {"code": "CHEM1", "name": "Chemical", "kind": "RAW_MATERIAL", "base_unit_id": self.unit.id}
+        response = post_json(
+            self.client_, MATERIALS_URL, {**payload, "raw_material_type": "CHEMICALS"}, self.superuser_token,
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["raw_material_type"], "CHEMICALS")
+        chemical_id = response.json()["id"]
+        herb = make_material("HERB1", self.unit, raw_material_type="HERBS_DRUGS")
+        make_material("UNCLASSIFIED", self.unit)
+        make_material("PACK1", self.unit, kind="PACKAGING_MATERIAL")
+
+        for raw_type, material_id in (("CHEMICALS", chemical_id), ("HERBS_DRUGS", herb.id)):
+            result = get_json(self.client_, f"{MATERIALS_URL}?raw_material_type={raw_type}", self.superuser_token)
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual([row["id"] for row in result.json()["results"]], [material_id])
+
+        result = get_json(self.client_, f"{MATERIALS_URL}?raw_material_type=UNKNOWN", self.superuser_token)
+        self.assertEqual(result.status_code, 400)
+
+    def test_raw_material_type_can_be_edited_and_only_applies_to_raw_materials(self):
+        material = make_material("RAW1", self.unit)
+        url = material_url(material.id)
+        response = patch_json(self.client_, url, {"raw_material_type": "HERBS_DRUGS"}, self.superuser_token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["raw_material_type"], "HERBS_DRUGS")
+
+        response = patch_json(self.client_, url, {"kind": "PACKAGING_MATERIAL"}, self.superuser_token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["raw_material_type"], "")
+
+        response = patch_json(self.client_, url, {"raw_material_type": "CHEMICALS"}, self.superuser_token)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("raw_material_type", response.json())
 
     def test_create_with_category(self):
         response = post_json(
@@ -816,10 +851,10 @@ class MaterialApiTests(CatalogTestCase):
 
     def test_patch_noop_creates_no_audit_entry(self):
         material = make_material("MAT1", base_unit=self.unit, name="Herb")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(self.client_, material_url(material.id), {"name": "Herb"}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="material").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="material").count(), 0)
 
     def test_kind_filter(self):
         make_material("MAT1", base_unit=self.unit, kind="RAW_MATERIAL")
@@ -904,9 +939,9 @@ class MaterialApiTests(CatalogTestCase):
 
     def test_audit_snapshot_before_after(self):
         material = make_material("MAT1", base_unit=self.unit, name="Herb")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(self.client_, material_url(material.id), {"name": "Renamed Herb"}, self.superuser_token)
-        entry = AuditLog.objects.filter(target_type="material", target_id=material.id).get()
+        entry = AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="material", target_id=material.id).get()
         self.assertEqual(entry.before["name"], "Herb")
         self.assertEqual(entry.after["name"], "Renamed Herb")
         self.assertIsNone(entry.company_id)

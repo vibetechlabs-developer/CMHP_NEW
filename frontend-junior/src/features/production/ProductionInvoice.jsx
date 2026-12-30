@@ -11,6 +11,9 @@ import {
 } from '../../utils/companySelectors'
 import { resolveOrderDosageForm } from './productionService'
 import { getCompanyBranding } from '../../utils/companyBranding.js'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import { customerGstin, deriveStateCode, fillInvoiceCustomerGstin } from '../invoice/invoiceGstin'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './ProductionInvoice.css'
 
 // Format YYYY-MM-DD or ISO date string to DD.MM.YYYY
@@ -112,7 +115,9 @@ export function generateInvoiceNumber(existingInvoices, date = new Date()) {
   return `G/${fy}/${String(nextSerial).padStart(3, '0')}`
 }
 
-export default function ProductionInvoice({ initialOrderId = null, readOnly = false, onBack = null } = {}) {
+export default function ProductionInvoice({ initialOrderId = null, readOnly: propReadOnly = false, onBack = null } = {}) {
+  const { canEdit } = usePageAccess()
+  const readOnly = Boolean(propReadOnly || !canEdit('invoices'))
   const { orderId: paramOrderId } = useParams()
   const orderId = initialOrderId || paramOrderId
   const navigate = useNavigate()
@@ -141,10 +146,14 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
   // Find customer linked to order
   const customer = useMemo(() => {
     if (!order) return null
+    const customerId = order.customer_id || order.customer
     return (customers || []).find(
-      (c) => String(c.id) === String(order.customer) || c.name === order.customer_name
+      (c) => customerId ? String(c.id) === String(customerId) : c.name === order.customer_name
     )
   }, [order, customers])
+
+  const linkedGstin = customerGstin(order, customer)
+  const linkedCustomerName = order?.customer_name || customer?.name
 
   // Notification / message states
   const [successMsg, setSuccessMsg] = useState('')
@@ -165,9 +174,9 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
       consigneeAddress2 = parts[1] || `${customer.city || ''} ${customer.pincode || ''}`.trim()
     }
 
-    const consigneeGstin = customer?.gstin || '—'
+    const consigneeGstin = linkedGstin
     const consigneeState = (customer?.state || 'GUJARAT').toUpperCase()
-    const consigneeCode = customer?.state_code || '24'
+    const consigneeCode = deriveStateCode(consigneeGstin, consigneeState) || customer?.state_code || '24'
     const placeOfSupply = customer?.city || 'Ahmedabad'
 
     // Order dates
@@ -305,17 +314,23 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
   // Invoice state initialized from saved Redux invoice or initial auto-fill
   const [invoice, setInvoice] = useState(() => {
     if (orderId && savedOrderInvoices[String(orderId)]) {
-      return savedOrderInvoices[String(orderId)]
+      const saved = savedOrderInvoices[String(orderId)]
+      return readOnly ? saved : fillInvoiceCustomerGstin(saved, linkedGstin, linkedCustomerName)
     }
     return buildInitialData()
   })
 
-  // Synchronize if saved invoice loads after mount
+  // Synchronize if the saved invoice or linked customer data loads later.
+  const savedInvoice = orderId ? savedOrderInvoices[String(orderId)] : null
   useEffect(() => {
-    if (orderId && savedOrderInvoices[String(orderId)]) {
-      setInvoice(savedOrderInvoices[String(orderId)])
+    if (savedInvoice) setInvoice(savedInvoice)
+  }, [savedInvoice])
+
+  useEffect(() => {
+    if (!readOnly && linkedGstin) {
+      setInvoice((current) => fillInvoiceCustomerGstin(current, linkedGstin, linkedCustomerName))
     }
-  }, [orderId, savedOrderInvoices])
+  }, [savedInvoice, linkedGstin, linkedCustomerName, readOnly])
 
   // Handle scalar field changes
   const handleFieldChange = (field, value) => {
@@ -567,7 +582,8 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
 
       {/* PRINTABLE A4 INVOICE SHEET (EXACT REPLICA OF USER FORMAT) */}
       <div className="invoice-sheet-wrapper">
-        <div className="invoice-printable-sheet" id="invoice-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
+        <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+          <div className="invoice-printable-sheet" id="invoice-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
           {/* TOP STRIP (Row 1) */}
           <div className="inv-top-strip">
             <span className="inv-top-strip-left">{invoice.top_title_left}</span>
@@ -1274,7 +1290,8 @@ export default function ProductionInvoice({ initialOrderId = null, readOnly = fa
             </div>
           </div>
         </div>
-      </div>
+      </DocumentScaleWrapper>
     </div>
+  </div>
   )
 }

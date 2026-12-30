@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -158,6 +159,34 @@ class Base(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         return formula, response.json()
+
+
+class FormulaAlcoholSettingsTests(Base):
+    def test_saves_revision_alcohol_settings_without_replacing_the_rm_slip(self):
+        formula = self.make_formula()
+        revision_id = self.rev(formula)["id"]
+        url = f"/api/v1/companies/{self.company.id}/formula-slips/"
+        identity = {"product_id": self.product.id, "revision_id": revision_id}
+        saved = post_json(
+            self.client_, url,
+            {**identity, "slip_type": "RM", "data": {"compositions": [{"name": "Existing"}]}},
+            self.token,
+        )
+        self.assertEqual(saved.status_code, 200, saved.content)
+        settings = {
+            "alcCalcMode": "AUTO", "targetAlcoholPct": 0, "alcoholStrengthPct": 96,
+            "manualGrossAlcohol": None, "manualGrossAlcoholUnit": "lit",
+        }
+        response = patch_json(self.client_, url, {**identity, **settings}, self.token)
+        self.assertEqual(response.status_code, 200, response.content)
+
+        query = f"?product_id={self.product.id}&revision_id={revision_id}&slip_type=RM"
+        reloaded = get_json(self.client_, url + query, self.token)
+        self.assertEqual(reloaded.json()["data"], {"compositions": [{"name": "Existing"}], **settings})
+
+        invalid = patch_json(self.client_, url, {**identity, **settings, "alcoholStrengthPct": 0}, self.token)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(get_json(self.client_, url + query, self.token).json()["data"]["alcoholStrengthPct"], 96)
 
 
 class AccessTests(Base):
@@ -469,10 +498,10 @@ class MetadataTests(Base):
     def test_no_op_and_blank_name(self):
         formula = self.make_formula()
         url = formula_url(self.company.id, formula["id"])
-        AuditLog.objects.filter(action="formula.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(self.client_, url, {"expected_version": 1, "name": "  Tonic formula ", "notes": ""}, self.token)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(action="formula.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="formula.updated").count(), 0)
         self.assertEqual(patch_json(self.client_, url, {"expected_version": 1, "name": "  "}, self.token).status_code, 400)
 
     def test_audit_failure_rolls_back(self):
@@ -790,7 +819,7 @@ class RevisionEditTests(Base):
     def test_stale_and_no_op(self):
         formula, revision = self.formula_with_lines()
         self.assertEqual(self.edit_rev(formula, revision, {"expected_version": 1, "notes": "x"}).status_code, 409)
-        AuditLog.objects.filter(action="formula_revision.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         line_entries = [
             {"id": l["id"], "material_id": l["material_id"], "quantity": l["quantity"], "notes": l["notes"]}
             for l in revision["lines"]
@@ -800,7 +829,7 @@ class RevisionEditTests(Base):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 2)
-        self.assertEqual(AuditLog.objects.filter(action="formula_revision.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="formula_revision.updated").count(), 0)
 
     def test_revision_version_independent_of_formula_version(self):
         formula, revision = self.formula_with_lines()
@@ -990,8 +1019,7 @@ class AdminTests(TestCase):
             self.assertFalse(instance.has_change_permission(None))
 
 
-class ConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix):
         superuser = make_superuser(f"cfadmin{suffix}")

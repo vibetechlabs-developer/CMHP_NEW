@@ -1,0 +1,128 @@
+.control-samples {
+  display: grid;
+  gap: 18px;
+}
+
+.control-samples h1,
+.control-sample-entry h2 {
+  margin: 0;
+  color: #0f172a;
+}
+
+.control-sample-entry {
+  padding: 18px;
+  border: 1px solid #9ccdf4;
+  border-left: 4px solid #1677c6;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.control-sample-entry h2 {
+  font-size: 18px;
+}
+
+.control-sample-entry p {
+  margin: 5px 0 16px;
+  color: #52677d;
+}
+
+.control-sample-entry summary {
+  cursor: pointer;
+  color: #14588c;
+  font-weight: 600;
+}
+
+.control-sample-entry details .control-samples-field-grid {
+  margin-top: 12px;
+}
+
+.control-samples-tabs,
+.control-samples-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.control-samples-actions {
+  justify-content: flex-end;
+}
+
+.control-samples-filters {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(220px, 2fr) minmax(140px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #dbe5ef;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.control-samples-filters label,
+.control-samples-form label {
+  display: grid;
+  gap: 6px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.control-samples-filters .ci-input,
+.control-samples-filters .ci-select,
+.control-samples-form .ci-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.control-samples-empty {
+  margin: 0;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.control-samples-empty p,
+.control-samples td small {
+  color: #52677d;
+}
+
+.control-samples td small {
+  display: block;
+}
+
+.control-sample-batch {
+  color: #14588c;
+  white-space: nowrap;
+}
+
+.control-samples-form {
+  display: grid;
+  gap: 16px;
+}
+
+.control-samples-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+}
+
+.control-samples-details {
+  margin-top: 16px;
+}
+
+.control-samples-details dt {
+  font-weight: 650;
+  color: #334155;
+}
+
+.control-samples-details dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 850px) {
+  .control-samples-filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  }
+}

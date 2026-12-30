@@ -8,6 +8,7 @@ import ProductionInvoice from '../production/ProductionInvoice'
 import Attachment6TransferSlip, { getInitialAttachment6Data } from '../quality/slips/Attachment6TransferSlip'
 import Button from '../../components/Button'
 import { triggerSlipPrint } from '../../utils/slipPrintService'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
 
 /**
  * OrderDocumentViewerModal
@@ -257,11 +258,13 @@ export default function OrderDocumentViewerModal({
             }}
           >
             <div style={{ pointerEvents: 'none', userSelect: 'text' }}>
-              <TestRequestSlipEditor
-                initialData={slipInitialData}
-                productType={productType}
-                readOnly={true}
-              />
+              <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+                <TestRequestSlipEditor
+                  initialData={slipInitialData}
+                  productType={productType}
+                  readOnly={true}
+                />
+              </DocumentScaleWrapper>
             </div>
           </div>
         </div>
@@ -387,11 +390,13 @@ export default function OrderDocumentViewerModal({
             }}
           >
             <div style={{ pointerEvents: 'none', userSelect: 'text' }}>
-              <BulkReleaseSlipEditor
-                initialData={slipInitialData}
-                productType={productType}
-                readOnly={true}
-              />
+              <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+                <BulkReleaseSlipEditor
+                  initialData={slipInitialData}
+                  productType={productType}
+                  readOnly={true}
+                />
+              </DocumentScaleWrapper>
             </div>
           </div>
         </div>
@@ -519,10 +524,12 @@ export default function OrderDocumentViewerModal({
             }}
           >
             <div style={{ pointerEvents: 'none', userSelect: 'text' }}>
-              <Attachment6TransferSlip
-                data={att6Data}
-                readOnly={true}
-              />
+              <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+                <Attachment6TransferSlip
+                  data={att6Data}
+                  readOnly={true}
+                />
+              </DocumentScaleWrapper>
             </div>
           </div>
         </div>

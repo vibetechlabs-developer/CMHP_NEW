@@ -1,6 +1,8 @@
 import React from 'react'
 import TabletSlipHeader from './TabletSlipHeader'
 import { QcAutoCell } from '../../qc/qcSharedComponents'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import './TabletSlip.css'
 
 const DEFAULT_OIL_PM_ITEMS = [
@@ -173,10 +175,10 @@ export default function OilPmSlip({
         <div style={{ display: 'flex', alignItems: 'center', width: 220 }}>
           <span style={{ fontWeight: 'bold', whiteSpace: 'nowrap', marginRight: 6 }}>Date</span>
           <div style={{ flex: 1, borderBottom: '1px solid #000' }}>
-            <QcAutoCell
+            <AppDateField
               value={meta.date || ''}
-              placeholder=""
               onChange={(e) => handleMetaChange('date', e.target.value)}
+              style={{ width: '100%' }}
             />
           </div>
         </div>
@@ -250,31 +252,31 @@ export default function OilPmSlip({
       <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <span style={{ minWidth: 200, fontSize: '10.5pt', fontWeight: 'normal' }}>Checked By (Warehouse)</span>
-          <div style={{ width: 280, borderBottom: '1px dotted #000' }}>
-            <QcAutoCell
+          <div style={{ width: 280 }}>
+            <SignDateField
               value={signoff.checked_by_warehouse || ''}
-              placeholder=""
               onChange={(e) => handleSignoffChange('checked_by_warehouse', e.target.value)}
+              style={{ width: '100%' }}
             />
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <span style={{ minWidth: 200, fontSize: '10.5pt', fontWeight: 'normal' }}>Received By (Production)</span>
-          <div style={{ width: 280, borderBottom: '1px dotted #000' }}>
-            <QcAutoCell
+          <div style={{ width: 280 }}>
+            <SignDateField
               value={signoff.received_by_production || ''}
-              placeholder=""
               onChange={(e) => handleSignoffChange('received_by_production', e.target.value)}
+              style={{ width: '100%' }}
             />
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center' }}>
           <span style={{ minWidth: 200, fontSize: '10.5pt', fontWeight: 'normal' }}>Verified by ( QA)</span>
-          <div style={{ width: 280, borderBottom: '1px dotted #000' }}>
-            <QcAutoCell
+          <div style={{ width: 280 }}>
+            <SignDateField
               value={signoff.verified_by_qa || ''}
-              placeholder=""
               onChange={(e) => handleSignoffChange('verified_by_qa', e.target.value)}
+              style={{ width: '100%' }}
             />
           </div>
         </div>
@@ -349,24 +351,24 @@ export default function OilPmSlip({
             <tr>
               <td className="slip-approval-lbl">Date</td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={approval.prep_date || ''}
-                  align="center"
                   onChange={(e) => handleApprovalChange('prep_date', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={approval.rev_date || ''}
-                  align="center"
                   onChange={(e) => handleApprovalChange('rev_date', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={approval.app_date || ''}
-                  align="center"
                   onChange={(e) => handleApprovalChange('app_date', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
             </tr>

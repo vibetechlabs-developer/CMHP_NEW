@@ -190,15 +190,33 @@ export const PRODUCT_TYPE_LABELS = {
 export function normalizeProductTypeKey(input) {
   if (!input) return ''
   const str = String(input).trim().toLowerCase().replace(/_/g, '-')
-  if (str === 'mt' || str.includes('mother') || str.includes('tincture')) return 'mother-tincture'
+  if (str === 'mt' || str.includes('mother') || str.includes('tincture') || str.includes('calendula')) return 'mother-tincture'
   if (str.includes('syrup')) return 'syrup'
-  if (str.includes('drop')) return 'drops'
-  if (str.includes('tab')) return 'tablet'
-  if (str.includes('oil')) return 'oil'
+  if (
+    str.includes('drop') ||
+    str.includes('viba') ||
+    str.includes('pregacure') ||
+    str.includes('cure renol') ||
+    str.includes('curerenol') ||
+    str.includes('homoeovet') ||
+    str.includes('svl')
+  ) {
+    return 'drops'
+  }
+  if (
+    str.includes('tab') ||
+    str.includes('flexicare') ||
+    str.includes('hydromett') ||
+    str.includes('paracetamol') ||
+    str.includes('vitamin c')
+  ) {
+    return 'tablet'
+  }
+  if (str.includes('oil') || str.includes('massage')) return 'oil'
   if (str.includes('kit')) return 'kits'
   if (str.includes('pill')) return 'pills'
-  if (str.includes('liquid') || str.includes('suspension')) return 'liquid'
-  if (str.includes('cap')) return 'capsule'
+  if (str.includes('suspension') || str.includes('liquid')) return 'liquid'
+  if (str.includes('cap') || str.includes('omeprazole')) return 'capsule'
   return str
 }
 

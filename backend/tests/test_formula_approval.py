@@ -16,7 +16,8 @@ from django.contrib import admin as django_admin
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import F
-from django.test import RequestFactory, TransactionTestCase
+from django.test import RequestFactory
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
@@ -784,9 +785,17 @@ class BackfillMigrationTests(ApprovalBase):
 
     def test_missing_creation_event_stays_incomplete(self):
         formula, revision = self.formula_with_lines()
-        AuditLog.objects.filter(action="formula.created", target_id=formula["id"]).delete()
+        # Seed a legacy formula with no creation event, preserving existing history.
+        original = FormulaRevision.objects.get(pk=revision["id"])
+        legacy = Formula.objects.create(company=self.company, product=original.formula.product,
+                                        code="LEGACY", name="Legacy", created_by=self.user)
+        row = FormulaRevision.objects.create(formula=legacy, revision_number=1,
+                                             base_output_quantity=original.base_output_quantity,
+                                             output_uom=original.output_uom, created_by=self.user,
+                                             contributor_history_complete=True)
         self.run_backfill()
-        self.assertFalse(FormulaRevision.objects.get(pk=revision["id"]).contributor_history_complete)
+        row.refresh_from_db()
+        self.assertFalse(row.contributor_history_complete)
 
     def test_backfill_does_not_change_content_or_audit(self):
         formula, revision = self.formula_with_lines()
@@ -798,8 +807,7 @@ class BackfillMigrationTests(ApprovalBase):
         self.assertEqual(FormulaRevision.objects.get(pk=revision["id"]).status, "DRAFT")
 
 
-class ApprovalConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ApprovalConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix):
         superuser = tf.make_superuser(f"apadmin{suffix}")

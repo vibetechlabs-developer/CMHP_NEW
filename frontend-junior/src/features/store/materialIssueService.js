@@ -167,8 +167,15 @@ export async function decideMaterialReturnDisposition(storeId, returnId, { dispo
   return response.data
 }
 
+const lotQualityPath = (storeId, movementId) => `/v1/stores/${storeId}/stock-movements/${movementId}/quality-status/`
+
+export async function updateLotArNumber(storeId, movementId, arNo) {
+  const response = await api.patch(lotQualityPath(storeId, movementId), { ar_no: arNo })
+  return response.data
+}
+
 export async function setLotQualityStatus(storeId, movementId, { status, arNo = '', chemist = '', remarks = '' } = {}) {
-  const response = await api.post(`/v1/stores/${storeId}/stock-movements/${movementId}/quality-status/`, {
+  const response = await api.post(lotQualityPath(storeId, movementId), {
     status,
     ar_no: arNo,
     chemist,

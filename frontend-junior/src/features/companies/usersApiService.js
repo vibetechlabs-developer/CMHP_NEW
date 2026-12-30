@@ -68,17 +68,44 @@ export async function deactivateUserRole(userId, membershipId, assignmentId) {
   return response.data
 }
 
-export async function listCompanies() {
-  const response = await api.get('/v1/companies/', { params: { is_active: true, page_size: 100 } })
+export async function listMyCompanies() {
+  const response = await api.get('/v1/companies/mine/')
+  const rows = response.data?.results || response.data || []
+  return Array.isArray(rows) ? rows : []
+}
+
+export async function listCompanies({ skipForbiddenHandler = false } = {}) {
+  const response = await api.get('/v1/companies/', {
+    params: { is_active: true, page_size: 100 },
+    _skipForbiddenHandler: skipForbiddenHandler,
+  })
   return response.data.results || []
 }
 
-export async function listCompanyRoles(companyId) {
-  const response = await api.get(`/v1/companies/${companyId}/roles/`, { params: { is_active: true, page_size: 100 } })
+export async function listCompanyRoles(companyId, { skipForbiddenHandler = false } = {}) {
+  const response = await api.get(`/v1/companies/${companyId}/roles/`, {
+    params: { is_active: true, page_size: 100 },
+    _skipForbiddenHandler: skipForbiddenHandler,
+  })
   return response.data.results || response.data || []
 }
 
 export async function setUserPassword(userId, newPassword) {
   const response = await api.post(`${BASE}${userId}/set-password/`, { new_password: newPassword })
+  return response.data
+}
+
+export async function getPageAccessRegistry() {
+  const response = await api.get('/v1/page-access/registry/')
+  return response.data
+}
+
+export async function getUserPageAccess(userId) {
+  const response = await api.get(`${BASE}${userId}/page-access/`)
+  return response.data
+}
+
+export async function updateUserPageAccess(userId, payload) {
+  const response = await api.put(`${BASE}${userId}/page-access/`, payload)
   return response.data
 }

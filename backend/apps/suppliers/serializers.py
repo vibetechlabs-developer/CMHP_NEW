@@ -20,7 +20,7 @@ _COMMON_PROHIBITED = {
     "company",
     "owner",
 }
-_PROHIBITED_ON_UPDATE = _COMMON_PROHIBITED | {"code"}
+_PROHIBITED_ON_UPDATE = _COMMON_PROHIBITED
 
 _OPTIONAL_TEXT_FIELDS = [
     "display_name",
@@ -101,10 +101,11 @@ class SupplierCreateSerializer(serializers.ModelSerializer):
 
 
 class SupplierUpdateSerializer(serializers.ModelSerializer):
-    """PATCH-only: legal_name/display_name/contact_name/email/phone/
+    """PATCH-only: code (superuser-only)/legal_name/display_name/contact_name/email/phone/
     address_line_1/address_line_2/city/state_region/postal_code/
-    country_code. `code` is immutable through this API. Omitted fields
-    are left unchanged (this serializer is always used with
+    country_code. `code` is immutable for regular users through this API
+    (the view rejects it for non-superusers; superusers may change it).
+    Omitted fields are left unchanged (this serializer is always used with
     `partial=True`). To clear an optional field, send it as an empty
     string ("") explicitly - the same convention already used by
     apps.catalog.serializers.MaterialCategoryUpdateSerializer.description
@@ -115,6 +116,7 @@ class SupplierUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Supplier
         fields = [
+            "code",
             "legal_name",
             "display_name",
             "contact_name",
@@ -128,6 +130,7 @@ class SupplierUpdateSerializer(serializers.ModelSerializer):
             "country_code",
         ]
         extra_kwargs = {
+            "code": {"required": False},
             "legal_name": {"required": False},
             "email": {"required": False, "allow_blank": True},
             **{field: {"required": False, "allow_blank": True} for field in _OPTIONAL_TEXT_FIELDS},

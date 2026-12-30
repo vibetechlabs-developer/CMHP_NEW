@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
 import { Link, useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import useWorkspace from '../../hooks/useWorkspace'
 
 import {
@@ -15,12 +16,14 @@ import {
   selectActiveCompanyId,
   selectActiveCompanyKey,
 } from '../../utils/companySelectors'
-import { inventoryService } from '../inventory/inventoryService'
-import { listSalesOrders } from '../operations/salesOrdersService'
+import { getSalesOrderSummary, listSalesOrders } from '../operations/salesOrdersService'
 import { listProducts } from '../products/productsService'
 import { listUsers } from '../companies/usersApiService'
 import { getMyStores, getStoreSummary } from '../store/storeService'
 import { listPurchaseOrders } from '../inventory/purchasingService'
+import { hrService } from '../hrms/hrService'
+import { currentMonth } from '../hrms/hrUtils'
+import api from '../../api/axios'
 import { getErrorMessage } from '../../utils/errors'
 
 import './Dashboard.css'
@@ -68,6 +71,27 @@ function isWithinRange(dateStr, rangeType, customStart, customEnd) {
   }
 
   return true
+}
+
+function orderDateBounds(range, from, to) {
+  const now = new Date()
+  const localDate = (date) => (
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  )
+  const today = localDate(now)
+  switch (range) {
+    case 'TODAY': return { from: today, to: today }
+    case 'THIS_WEEK': {
+      const start = new Date(now)
+      start.setDate(start.getDate() - 7)
+      return { from: localDate(start), to: today }
+    }
+    case 'THIS_MONTH':
+      return { from: localDate(new Date(now.getFullYear(), now.getMonth(), 1)), to: localDate(new Date(now.getFullYear(), now.getMonth() + 1, 0)) }
+    case 'THIS_YEAR': return { from: `${now.getFullYear()}-01-01`, to: `${now.getFullYear()}-12-31` }
+    case 'CUSTOM': return { from, to }
+    default: return {}
+  }
 }
 
 function getTimeBasedGreeting(hour) {
@@ -153,17 +177,23 @@ export default function Dashboard() {
   }, [realCompanies, targetCompanyId])
 
   const isCompanyB = targetCompanyId === 3 || activeWorkspace?.id === 'company_b'
-  const compKey = isCompanyB ? 'tej' : 'cmhp'
 
-  // User role checking
+  const { canView, hasInventoryAccess, loaded: pageAccessLoaded } = usePageAccess()
   const role = String(user?.profile?.role || user?.role || '').toUpperCase()
-  const isSuperAdmin = Boolean(user?.is_superuser) || role === 'SUPER_ADMIN'
-  const isAdminOrManager =
-    isSuperAdmin ||
-    role === 'MANAGEMENT' ||
-    role === 'HR_ADMINISTRATOR' ||
-    role === 'HR_MANAGER' ||
-    role === 'QUALITY_HEAD'
+  const canViewOrders = canView('orders')
+  const canViewProducts = canView('products')
+  const canViewInvoices = canView('invoices')
+  const canViewHrDash = canView('hr_dashboard')
+  const canViewEmployees = canView('employees')
+  const canViewAttendance = canView('attendance')
+  const canViewLeave = canView('leave')
+  const canViewHolidaysShifts = canView('holidays_shifts')
+  const canViewAudit = canView('hr_reports_audit')
+  const canViewUsers = canView('user_management')
+  const canViewSelfService = canView('self_service')
+  const hasOperationalOverview = Boolean(
+    canViewOrders || canViewProducts || canViewInvoices || canViewHrDash || canViewEmployees
+  )
 
   // Time & Greeting
   const [currentHour] = useState(() => new Date().getHours())
@@ -185,100 +215,193 @@ export default function Dashboard() {
   const [customEnd, setCustomEnd] = useState('')
 
   // Live Backend Data
-  const [invSummary, setInvSummary] = useState(null)
-  const [_invError, setInvError] = useState('')
-  const [realOrders, setRealOrders] = useState([])
-  const [realProducts, setRealProducts] = useState([])
-  const [realUsers, setRealUsers] = useState([])
+  const [orderData, setOrderData] = useState(null)
+  const [productData, setProductData] = useState(null)
+  const [orderSummaryData, setOrderSummary] = useState(null)
+  const [invoiceData, setInvoiceData] = useState(null)
+  const [realUsers, setRealUsers] = useState(null)
   const [realStoreSummary, setRealStoreSummary] = useState(null)
-  const [realPurchaseOrders, setRealPurchaseOrders] = useState([])
+  const [purchaseOrderCount, setPurchaseOrderCount] = useState(null)
+  // Live HRMS summary: { kpis: { totalEmployees, presentToday, onLeaveToday, ... }, ... }
+  const [realHrmsSummary, setRealHrmsSummary] = useState(null)
+  const [realHrmsAuditLogs, setRealHrmsAuditLogs] = useState([])
+  const [mySelfSummary, setMySelfSummary] = useState({
+    profile: null,
+    todayAttendance: null,
+    balances: [],
+    structure: null,
+  })
   const [loadingData, setLoadingData] = useState(false)
 
   useEffect(() => {
-    inventoryService
-      .getDashboardSummary(targetCompanyId)
-      .then((res) => setInvSummary(res.data))
-      .catch((err) => setInvError(getErrorMessage(err)))
-  }, [targetCompanyId])
+    if (!targetCompanyId || !pageAccessLoaded) return
+    let active = true
+    setLoadingData(true)
+    setPurchaseOrderCount(null)
+    setRealStoreSummary(null)
+
+    const tasks = []
+
+    if (canViewSelfService || canViewAttendance || canViewLeave || canViewHolidaysShifts) {
+      tasks.push(
+        Promise.all([
+          hrService.getMyProfile().catch(() => ({ data: null })),
+          canViewAttendance ? hrService.getMyTodayAttendance(user?.id).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
+          canViewLeave ? hrService.getLeaveBalances(user?.id).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+          canViewSelfService ? hrService.getSalaryStructures(null, user?.id).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        ]).then(([profRes, attRes, balRes, structRes]) => {
+          const structs = Array.isArray(structRes?.data) ? structRes.data : []
+          const balRaw = balRes?.data?.balances ?? balRes?.data
+          setMySelfSummary({
+            profile: profRes?.data || null,
+            todayAttendance: attRes?.data || null,
+            balances: Array.isArray(balRaw) ? balRaw : [],
+            structure: structs[0] || null,
+          })
+        })
+      )
+    }
+
+    if (canViewOrders) {
+      tasks.push(
+        listSalesOrders(targetCompanyId, { pageSize: 100 })
+          .then((data) => { if (active) setOrderData({ companyId: targetCompanyId, ...data }) })
+          .catch(() => { if (active) setOrderData(null) })
+      )
+    }
+
+    if (canViewProducts) {
+      tasks.push(
+        listProducts(targetCompanyId, { pageSize: 5 })
+          .then((data) => { if (active) setProductData({ companyId: targetCompanyId, ...data }) })
+          .catch(() => { if (active) setProductData(null) })
+      )
+    }
+
+    if (canView('purchasing')) {
+      tasks.push(
+        listPurchaseOrders(targetCompanyId, { pageSize: 1 })
+          .then((res) => { if (active) setPurchaseOrderCount(res.count) })
+          .catch(() => { if (active) setPurchaseOrderCount(null) })
+      )
+    }
+
+    if (canViewUsers) {
+      tasks.push(
+        listUsers({ companyId: targetCompanyId })
+          .then((users) => setRealUsers(users || []))
+          .catch(() => setRealUsers(null))
+      )
+    }
+
+    if (hasInventoryAccess) {
+      tasks.push(
+        getMyStores()
+          .then(async (stores) => {
+            if (stores && stores.length > 0) {
+              const sum = await getStoreSummary(stores[0].id)
+              if (active) setRealStoreSummary(sum)
+            }
+          })
+          .catch(() => {})
+      )
+    }
+
+    if (canViewHrDash) {
+      tasks.push(
+        api.get(`/v1/companies/${targetCompanyId}/hrms/dashboard/summary/`)
+          .then((res) => setRealHrmsSummary(res.data))
+          .catch(() => setRealHrmsSummary(null))
+      )
+    }
+
+    if (canViewAudit) {
+      tasks.push(
+        hrService.getAuditLogs()
+          .then((res) => setRealHrmsAuditLogs(Array.isArray(res?.data) ? res.data : []))
+          .catch(() => setRealHrmsAuditLogs([]))
+      )
+    }
+
+    Promise.allSettled(tasks).finally(() => { if (active) setLoadingData(false) })
+    return () => { active = false }
+  }, [
+    targetCompanyId,
+    pageAccessLoaded,
+    user?.id,
+    canViewOrders,
+    canViewProducts,
+    canViewUsers,
+    canViewHrDash,
+    canViewAudit,
+    canViewAttendance,
+    canViewLeave,
+    canViewHolidaysShifts,
+    canViewSelfService,
+    hasInventoryAccess,
+    canView,
+  ])
 
   useEffect(() => {
-    if (!targetCompanyId) return
-    setLoadingData(true)
+    setOrderSummary(null)
+    if (!targetCompanyId || !canViewOrders) return
+    const bounds = orderDateBounds(dateRange, customStart, customEnd)
+    if (bounds.from && bounds.to && bounds.from > bounds.to) return
 
-    // 1. Live Sales Orders API
-    listSalesOrders(targetCompanyId, { pageSize: 100 })
-      .then((res) => setRealOrders(res.results || []))
-      .catch(() => setRealOrders([]))
+    let active = true
+    getSalesOrderSummary(targetCompanyId, bounds)
+      .then((summary) => { if (active) setOrderSummary({ companyId: targetCompanyId, summary }) })
+      .catch(() => { if (active) setOrderSummary(null) })
+    return () => { active = false }
+  }, [targetCompanyId, canViewOrders, dateRange, customStart, customEnd])
 
-    // 2. Live Products API
-    listProducts(targetCompanyId, { pageSize: 100 })
-      .then((res) => setRealProducts(res.results || []))
-      .catch(() => setRealProducts([]))
-
-    // 3. Live Purchase Orders API
-    listPurchaseOrders(targetCompanyId, { pageSize: 100 })
-      .then((res) => setRealPurchaseOrders(res.results || []))
-      .catch(() => setRealPurchaseOrders([]))
-
-    // 4. Live Staff / Users API
-    listUsers({ companyId: targetCompanyId })
-      .then((users) => {
-        if (users && users.length > 0) {
-          setRealUsers(users)
-        } else {
-          listUsers().then((all) => setRealUsers(all || [])).catch(() => {})
+  useEffect(() => {
+    if (!targetCompanyId || !canViewInvoices) return
+    const controller = new AbortController()
+    api.get(`/v1/companies/${targetCompanyId}/invoice-history/`, { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted && Array.isArray(data?.results)) {
+          setInvoiceData({ companyId: targetCompanyId, rows: data.results })
         }
       })
-      .catch(() => {
-        listUsers().then((all) => setRealUsers(all || [])).catch(() => {})
-      })
-
-    // 5. Live Store & Stock Summary API
-    getMyStores()
-      .then(async (stores) => {
-        if (stores && stores.length > 0) {
-          const sum = await getStoreSummary(stores[0].id)
-          setRealStoreSummary(sum)
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoadingData(false))
-  }, [targetCompanyId])
+      .catch(() => { if (!controller.signal.aborted) setInvoiceData(null) })
+    return () => controller.abort()
+  }, [targetCompanyId, canViewInvoices])
 
   /* =========================================================
      COMPANY DATA EXTRACTION (Strict Company Separation)
      ========================================================= */
 
-  const companyProducts = useMemo(() => {
-    if (realProducts && realProducts.length > 0) return realProducts
-    const list = erpState.byCompany?.[compKey]?.products || erpState.products || []
-    return list.filter((p) => !p.company || Number(p.company) === targetCompanyId)
-  }, [realProducts, erpState, compKey, targetCompanyId])
+  const companyProducts = useMemo(
+    () => canViewProducts && productData?.companyId === targetCompanyId ? productData.results || [] : [],
+    [canViewProducts, productData, targetCompanyId],
+  )
+  const totalProducts = canViewProducts && productData?.companyId === targetCompanyId
+    ? productData.count
+    : null
 
-  const companyOrders = useMemo(() => {
-    if (realOrders && realOrders.length > 0) return realOrders
-    const list = erpState.byCompany?.[compKey]?.orders || erpState.orders || []
-    return list.filter((o) => !o.company || Number(o.company) === targetCompanyId)
-  }, [realOrders, erpState, compKey, targetCompanyId])
+  const companyOrders = useMemo(
+    () => canViewOrders && orderData?.companyId === targetCompanyId ? orderData.results || [] : [],
+    [canViewOrders, orderData, targetCompanyId],
+  )
 
-  const companyInvoices = useMemo(() => {
-    const list = erpState.byCompany?.[compKey]?.invoices || erpState.invoices || []
-    return list.filter((i) => !i.company || Number(i.company) === targetCompanyId)
-  }, [erpState, compKey, targetCompanyId])
+  const companyInvoices = canViewInvoices && invoiceData?.companyId === targetCompanyId ? invoiceData.rows : null
+
+  const totalInvoiced = useMemo(() => {
+    if (!companyInvoices) return null
+    const { from, to } = orderDateBounds(dateRange, customStart, customEnd)
+    return companyInvoices.reduce((total, invoice) => {
+      if (!invoice.has_sheet || !invoice.number || (invoice.status && invoice.status !== 'COMPLETED')) return total
+      const date = String(invoice.date || '').replace(/^(\d{2})[.\/-](\d{2})[.\/-](\d{4})$/, '$3-$2-$1').slice(0, 10)
+      if ((from && date < from) || (to && date > to)) return total
+      const value = Number(invoice.total)
+      return Number.isFinite(value) ? total + Math.round(value * 100) : total
+    }, 0) / 100
+  }, [companyInvoices, dateRange, customStart, customEnd])
 
   const companyEmployees = useMemo(() => {
-    if (realUsers && realUsers.length > 0) return realUsers
-    return (erpState.users || []).filter(
-      (u) =>
-        Number(u.primary_company) === targetCompanyId ||
-        (Array.isArray(u.companies) && u.companies.map(Number).includes(targetCompanyId))
-    )
-  }, [realUsers, erpState.users, targetCompanyId])
-
-  const companyAttendance = useMemo(() => {
-    const empIds = new Set(companyEmployees.map((e) => Number(e.id)))
-    return (erpState.attendance || []).filter((a) => empIds.has(Number(a.user)))
-  }, [erpState.attendance, companyEmployees])
+    return Array.isArray(realUsers) ? realUsers : []
+  }, [realUsers])
 
   const companyAuditLogs = useMemo(() => {
     if (realStoreSummary?.recent_activity_items && realStoreSummary.recent_activity_items.length > 0) {
@@ -289,10 +412,8 @@ export default function Dashboard() {
         timestamp: item.posted_at,
       }))
     }
-    return (erpState.auditLogs || [])
-      .filter((a) => !a.company || Number(a.company) === targetCompanyId)
-      .slice(0, 6)
-  }, [realStoreSummary, erpState.auditLogs, targetCompanyId])
+    return (realHrmsAuditLogs || []).slice(0, 6)
+  }, [realStoreSummary, realHrmsAuditLogs])
 
   /* =========================================================
      DATE-FILTERED DATA & METRICS
@@ -304,75 +425,26 @@ export default function Dashboard() {
     )
   }, [companyOrders, dateRange, customStart, customEnd])
 
-  const filteredInvoices = useMemo(() => {
-    return companyInvoices.filter((i) =>
-      isWithinRange(i.invoice_date || i.created_at, dateRange, customStart, customEnd)
-    )
-  }, [companyInvoices, dateRange, customStart, customEnd])
+  const orderSummary = canViewOrders && orderSummaryData?.companyId === targetCompanyId
+    ? orderSummaryData.summary
+    : null
 
   // KPI Metrics
   const kpiData = useMemo(() => {
-    // Orders
-    const totalOrders = filteredOrders.length
-    let pendingOrders = 0
-    let overdueOrders = 0
+    const totalOrders = orderSummary?.total ?? null
+    const pendingOrders = orderSummary?.pending ?? null
+    const overdueOrders = orderSummary?.overdue ?? null
+    const stockFeature = realStoreSummary?.features?.low_stock
+    const lowStockProducts = stockFeature?.configured
+      ? stockFeature.low_stock_count
+      : (realStoreSummary?.low_stock ?? realStoreSummary?.low_stock_items?.length ?? null)
+    const totalRevenue = orderSummary ? Number(orderSummary.order_value) : null
+    const confirmedValue = orderSummary ? Number(orderSummary.confirmed_value) : null
+    const draftValue = orderSummary ? totalRevenue - confirmedValue : null
 
-    const todayStr = new Date().toISOString().slice(0, 10)
-    filteredOrders.forEach((o) => {
-      const st = String(o.status || 'DRAFT').toUpperCase()
-      if (['DRAFT', 'PENDING', 'CONFIRMED', 'IN_PRODUCTION', 'QC_PENDING'].includes(st)) {
-        pendingOrders++
-      }
-      const deadline = o.requested_delivery_date || o.delivery_deadline || o.delivery_date
-      if (deadline && deadline < todayStr && !['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(st)) {
-        overdueOrders++
-      }
-    })
-
-    // Products & Stock
-    const totalProducts = companyProducts.length
-    let lowStockProducts = 0
-    if (realStoreSummary?.low_stock_items?.length !== undefined) {
-      lowStockProducts = realStoreSummary.low_stock_items.length
-    } else {
-      companyProducts.forEach((p) => {
-        const stock = Number(p.current_stock || 0)
-        const reorder = Number(p.reorder_level || 0)
-        if (stock <= reorder) lowStockProducts++
-      })
-    }
-
-    // Invoices & Revenue
-    let totalRevenue = 0
-    let amountCollected = 0
-    filteredInvoices.forEach((inv) => {
-      const amount = Number(inv.total_amount || inv.grand_total || inv.amount || 0)
-      totalRevenue += amount
-      const st = String(inv.status || 'DRAFT').toUpperCase()
-      if (st === 'PAID') {
-        amountCollected += amount
-      } else if (inv.paid_amount) {
-        amountCollected += Number(inv.paid_amount)
-      }
-    })
-
-    // Calculate revenue from real Sales Orders if standalone invoices are 0
-    if (totalRevenue === 0 && filteredOrders.length > 0) {
-      filteredOrders.forEach((o) => {
-        const val = Number(o.subtotal || 0) || (o.lines || []).reduce((sum, l) => sum + (Number(l.line_amount) || Number(l.quantity) * Number(l.unit_price) || 0), 0)
-        totalRevenue += val
-        if (String(o.status).toUpperCase() === 'CONFIRMED') {
-          amountCollected += val
-        }
-      })
-    }
-    const outstandingRevenue = Math.max(0, totalRevenue - amountCollected)
-
-    // Staff / HRMS
-    const totalEmployees = companyEmployees.length
-    const presentToday = companyAttendance.length > 0
-      ? companyAttendance.filter((a) => a.date === todayStr && ['PRESENT', 'LATE', 'HALF_DAY'].includes(a.status)).length
-      : totalEmployees
+    // Staff / HRMS — live PostgreSQL counts from HRMS Dashboard Summary API
+    const totalEmployees = realHrmsSummary?.kpis?.totalEmployees ?? companyEmployees.length
+    const presentToday = realHrmsSummary?.kpis?.presentToday ?? 0
 
     return {
       totalOrders,
@@ -380,21 +452,19 @@ export default function Dashboard() {
       overdueOrders,
       totalProducts,
       lowStockProducts,
-      totalRevenue,
-      amountCollected,
-      outstandingRevenue,
+      confirmedValue,
+      draftValue,
       totalEmployees,
       presentToday,
-      totalPurchaseOrders: realPurchaseOrders.length,
+      totalPurchaseOrders: purchaseOrderCount,
     }
   }, [
-    filteredOrders,
-    companyProducts,
+    orderSummary,
+    totalProducts,
     realStoreSummary,
-    filteredInvoices,
     companyEmployees,
-    companyAttendance,
-    realPurchaseOrders,
+    purchaseOrderCount,
+    realHrmsSummary,
   ])
 
   /* =========================================================
@@ -474,23 +544,41 @@ export default function Dashboard() {
 
   // 3. Revenue vs Collected Monthly Comparison
   const revenueComparisonData = useMemo(() => {
-    const months = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    return months.map((m, idx) => {
-      if (idx === 3) {
-        // Current month
-        return {
-          label: m,
-          revenue: kpiData.totalRevenue,
-          collected: kpiData.amountCollected,
+    const now = new Date()
+    const months = []
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      const label = d.toLocaleDateString('en-IN', { month: 'short' })
+      months.push({ key, label, revenue: 0, collected: 0 })
+    }
+
+    const monthMap = new Map(months.map((m) => [m.key, m]))
+
+    companyOrders.forEach((o) => {
+      if (o.currency !== 'INR') return
+      const dateStr = o.order_date || o.created_at || ''
+      const key = dateStr.slice(0, 7)
+      if (monthMap.has(key)) {
+        const item = monthMap.get(key)
+        const val = Number(o.subtotal || 0) || (o.lines || []).reduce(
+          (sum, l) => sum + (Number(l.line_amount) || Number(l.quantity) * Number(l.unit_price) || 0),
+          0,
+        )
+        item.revenue += val
+        const st = String(o.status || 'DRAFT').toUpperCase()
+        if (st === 'CONFIRMED') {
+          item.collected += val
         }
       }
-      return {
-        label: m,
-        revenue: Math.round(kpiData.totalRevenue * 0.7 * (0.8 + idx * 0.05)),
-        collected: Math.round(kpiData.amountCollected * 0.75 * (0.8 + idx * 0.05)),
-      }
     })
-  }, [kpiData])
+
+    return months.map(({ label, revenue, collected }) => ({
+      label,
+      revenue,
+      collected,
+    }))
+  }, [companyOrders])
 
   // 4. Upcoming Order Deadlines (Nearest first)
   const upcomingDeadlines = useMemo(() => {
@@ -524,45 +612,45 @@ export default function Dashboard() {
         isMaterial: true,
       }))
     }
-    return companyProducts
-      .filter((p) => Number(p.current_stock || 0) <= Number(p.reorder_level || 0))
-      .slice(0, 5)
-  }, [realStoreSummary, companyProducts])
+    return []
+  }, [realStoreSummary])
 
   // 7. HR Snapshot
   const hrSnapshot = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const onLeaveToday = (erpState.leaveRequests || []).filter(
-      (l) =>
-        l.status === 'APPROVED' &&
-        l.start_date <= todayStr &&
-        l.end_date >= todayStr &&
-        companyEmployees.some((e) => Number(e.id) === Number(l.user))
-    ).length
+    const onLeaveToday = realHrmsSummary?.kpis?.onLeaveToday ?? 0
 
-    const upcomingHolidays = (erpState.holidays || [])
-      .filter((h) => h.date >= todayStr)
-      .slice(0, 2)
+    const upcomingHolidays =
+      Array.isArray(realHrmsSummary?.upcomingHolidays) && realHrmsSummary.upcomingHolidays.length > 0
+        ? realHrmsSummary.upcomingHolidays.slice(0, 2)
+        : []
 
     return {
-      totalEmployees: companyEmployees.length,
+      totalEmployees: kpiData.totalEmployees,
       presentToday: kpiData.presentToday,
       onLeaveToday,
       upcomingHolidays,
     }
-  }, [erpState, companyEmployees, kpiData])
+  }, [realHrmsSummary, kpiData])
 
   /* =========================================================
-     NON-ADMIN EMPLOYEE VIEW
+     MINIMAL SELF-SERVICE VIEW (users without operational overview)
      ========================================================= */
 
-  if (!isAdminOrManager) {
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const myAttendance = companyAttendance.find(
-      (a) => Number(a.user) === Number(user?.id) && a.date === todayStr
-    )
-    const myRecord = companyEmployees.find((e) => Number(e.id) === Number(user?.id)) || user
-    const shift = (erpState.shifts || []).find((s) => Number(s.id) === Number(myRecord?.shift))
+  if (!hasOperationalOverview) {
+    const myAttendance = mySelfSummary.todayAttendance
+    const myRecord = mySelfSummary.profile || user
+    const shift = myRecord?.shift_details || (typeof myRecord?.shift === 'object' ? myRecord.shift : null)
+    const totalRemainingLeaves = (mySelfSummary.balances || [])
+      .filter((b) => b.is_paid !== false)
+      .reduce((acc, b) => acc + Number(b.remaining || 0), 0)
+    const struct = mySelfSummary.structure
+    const monthlyPay = struct
+      ? Number(struct.basic || 0) +
+        Number(struct.allowances || 0) +
+        Number(struct.incentives || 0) +
+        Number(struct.bonus || 0) +
+        Number(struct.other || 0)
+      : Number(myRecord?.monthly_salary || 0)
 
     return (
       <div className="dash">
@@ -584,116 +672,136 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* Employee Cards */}
+        {/* Employee Cards — gated per page access */}
         <section className="dash-kpis-grid">
-          <div className="dash-kpi-link">
-            <div className="dash-kpi-head">
-              <span className="dash-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
-                ✓
-              </span>
-              <span className="dash-deadline-badge dash-deadline-normal">Today</span>
+          {canViewAttendance && (
+            <div className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
+                  ✓
+                </span>
+                <span className="dash-deadline-badge dash-deadline-normal">Today</span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: myAttendance ? '#16a34a' : '#d97706', fontSize: 20 }}>
+                {myAttendance ? myAttendance.status : 'Not Marked'}
+              </div>
+              <div className="dash-kpi-title">Daily Attendance</div>
+              <div className="dash-kpi-footer">
+                <Link to="/hrms/attendance" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
+                  Mark Attendance →
+                </Link>
+              </div>
             </div>
-            <div className="dash-kpi-val" style={{ color: myAttendance ? '#16a34a' : '#d97706', fontSize: 20 }}>
-              {myAttendance ? myAttendance.status : 'Not Marked'}
-            </div>
-            <div className="dash-kpi-title">Daily Attendance</div>
-            <div className="dash-kpi-footer">
-              <Link to="/hrms/attendance" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
-                Mark Attendance →
-              </Link>
-            </div>
-          </div>
+          )}
 
-          <div className="dash-kpi-link">
-            <div className="dash-kpi-head">
-              <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
-                🕒
-              </span>
-              <span className="dash-deadline-badge dash-deadline-normal">Shift</span>
+          {canViewHolidaysShifts && (
+            <div className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
+                  🕒
+                </span>
+                <span className="dash-deadline-badge dash-deadline-normal">Shift</span>
+              </div>
+              <div className="dash-kpi-val" style={{ fontSize: 18 }}>
+                {shift?.name || myRecord?.shift_name || 'Unassigned'}
+              </div>
+              <div className="dash-kpi-title">Assigned Timings</div>
+              <div className="dash-kpi-footer">
+                <span>
+                  {shift?.start_time && shift?.end_time
+                    ? `${shift.start_time} - ${shift.end_time}`
+                    : 'Check schedule'}
+                </span>
+              </div>
             </div>
-            <div className="dash-kpi-val" style={{ fontSize: 18 }}>
-              {shift?.name || 'General Shift'}
-            </div>
-            <div className="dash-kpi-title">Assigned Timings</div>
-            <div className="dash-kpi-footer">
-              <span>{shift?.start_time || '09:00'} - {shift?.end_time || '18:00'}</span>
-            </div>
-          </div>
+          )}
 
-          <div className="dash-kpi-link">
-            <div className="dash-kpi-head">
-              <span className="dash-kpi-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>
-                🌴
-              </span>
-              <span className="dash-deadline-badge dash-deadline-normal">Balance</span>
+          {canViewLeave && (
+            <div className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>
+                  🌴
+                </span>
+                <span className="dash-deadline-badge dash-deadline-normal">Balance</span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#ca8a04' }}>
+                {totalRemainingLeaves} Days
+              </div>
+              <div className="dash-kpi-title">Paid Leave Balance</div>
+              <div className="dash-kpi-footer">
+                <Link to="/hrms/leave" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
+                  Apply Leave →
+                </Link>
+              </div>
             </div>
-            <div className="dash-kpi-val" style={{ color: '#ca8a04' }}>
-              18 Days
-            </div>
-            <div className="dash-kpi-title">Annual Leave</div>
-            <div className="dash-kpi-footer">
-              <Link to="/hrms/leave" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
-                Apply Leave →
-              </Link>
-            </div>
-          </div>
+          )}
 
-          <div className="dash-kpi-link">
-            <div className="dash-kpi-head">
-              <span className="dash-kpi-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>
-                💳
-              </span>
-              <span className="dash-deadline-badge dash-deadline-normal">Payroll</span>
+          {canViewSelfService && (
+            <div className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>
+                  💳
+                </span>
+                <span className="dash-deadline-badge dash-deadline-normal">Payroll</span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#16a34a', fontSize: 20 }}>
+                {monthlyPay > 0 ? `₹${monthlyPay.toLocaleString('en-IN')}` : 'Not Set'}
+              </div>
+              <div className="dash-kpi-title">Configured Gross Pay</div>
+              <div className="dash-kpi-footer">
+                <Link to="/hrms/my-salary" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
+                  Download Salary Slip →
+                </Link>
+              </div>
             </div>
-            <div className="dash-kpi-val" style={{ color: '#16a34a', fontSize: 20 }}>
-              ₹{Number(myRecord?.basic_salary || myRecord?.monthly_salary || 35000).toLocaleString('en-IN')}
-            </div>
-            <div className="dash-kpi-title">Monthly Pay</div>
-            <div className="dash-kpi-footer">
-              <Link to="/hrms/my-salary" style={{ color: '#2563eb', fontWeight: 600, textDecoration: 'none' }}>
-                Download Salary Slip →
-              </Link>
-            </div>
-          </div>
+          )}
         </section>
 
         {/* Quick Actions Panel */}
         <div className="dash-panel">
           <div className="dash-panel-header">
             <div>
-              <h3>Employee Fast Links</h3>
-              <p>Quick shortcuts to your personal modules</p>
+              <h3>Quick Links</h3>
+              <p>Shortcuts to modules available on your account</p>
             </div>
           </div>
           <div className="dash-modules-grid">
-            <Link to="/hrms/attendance" className="dash-module-card">
-              <div className="dash-module-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>📅</div>
-              <div className="dash-module-info">
-                <span className="dash-module-name">Attendance</span>
-                <span className="dash-module-desc">Log daily check-ins</span>
-              </div>
-            </Link>
-            <Link to="/hrms/leave" className="dash-module-card">
-              <div className="dash-module-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>🏖️</div>
-              <div className="dash-module-info">
-                <span className="dash-module-name">Leave Requests</span>
-                <span className="dash-module-desc">Submit time off</span>
-              </div>
-            </Link>
-            <Link to="/hrms/shifts" className="dash-module-card">
-              <div className="dash-module-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>⏰</div>
-              <div className="dash-module-info">
-                <span className="dash-module-name">My Shift</span>
-                <span className="dash-module-desc">View schedule &amp; timings</span>
-              </div>
-            </Link>
-            <Link to="/hrms/my-salary" className="dash-module-card">
-              <div className="dash-module-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>💰</div>
-              <div className="dash-module-info">
-                <span className="dash-module-name">My Payslip</span>
-                <span className="dash-module-desc">Download salary slips</span>
-              </div>
-            </Link>
+            {canViewAttendance && (
+              <Link to="/hrms/attendance" className="dash-module-card">
+                <div className="dash-module-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>📅</div>
+                <div className="dash-module-info">
+                  <span className="dash-module-name">Attendance</span>
+                  <span className="dash-module-desc">Log daily check-ins</span>
+                </div>
+              </Link>
+            )}
+            {canViewLeave && (
+              <Link to="/hrms/leave" className="dash-module-card">
+                <div className="dash-module-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>🏖️</div>
+                <div className="dash-module-info">
+                  <span className="dash-module-name">Leave Requests</span>
+                  <span className="dash-module-desc">Submit time off</span>
+                </div>
+              </Link>
+            )}
+            {canViewHolidaysShifts && (
+              <Link to="/hrms/shifts" className="dash-module-card">
+                <div className="dash-module-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>⏰</div>
+                <div className="dash-module-info">
+                  <span className="dash-module-name">My Shift</span>
+                  <span className="dash-module-desc">View schedule &amp; timings</span>
+                </div>
+              </Link>
+            )}
+            {canViewSelfService && (
+              <Link to="/hrms/my-salary" className="dash-module-card">
+                <div className="dash-module-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>💰</div>
+                <div className="dash-module-info">
+                  <span className="dash-module-name">My Payslip</span>
+                  <span className="dash-module-desc">Download salary slips</span>
+                </div>
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -810,581 +918,713 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* 2. Clickable KPI Cards Row (10 Core Operational Cards) */}
+      {/* 2. Clickable KPI Cards Row (gated by page access) */}
       <section className="dash-kpis-grid">
-        {/* Card 1: Total Orders */}
-        <Link to="/orders" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
-              📋
-            </span>
-            <Sparkline data={[8, 12, 10, 15, 14, 18, Math.max(kpiData.totalOrders, 1)]} color="#2563eb" />
-          </div>
-          <div className="dash-kpi-val">{kpiData.totalOrders}</div>
-          <div className="dash-kpi-title">Total Orders</div>
-          <div className="dash-kpi-footer">
-            <span style={{ color: '#16a34a', fontWeight: 600 }}>↑ Active</span>
-            <span>View Orders →</span>
-          </div>
-        </Link>
+        {canViewOrders && (
+          <>
+            {/* Card 1: Total Orders */}
+            <Link to="/orders" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>
+                  📋
+                </span>
+                <Sparkline data={ordersTrendData.map((d) => d.value)} color="#2563eb" />
+              </div>
+              <div className="dash-kpi-val">{kpiData.totalOrders ?? '—'}</div>
+              <div className="dash-kpi-title">Total Orders</div>
+              <div className="dash-kpi-footer">
+                <span>View Orders →</span>
+              </div>
+            </Link>
 
-        {/* Card 2: Pending Orders */}
-        <Link to="/orders" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>
-              ⏳
-            </span>
-            <Sparkline data={[5, 7, 4, 8, 6, 9, Math.max(kpiData.pendingOrders, 1)]} color="#ca8a04" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#ca8a04' }}>
-            {kpiData.pendingOrders}
-          </div>
-          <div className="dash-kpi-title">Pending Orders</div>
-          <div className="dash-kpi-footer">
-            <span>In production/draft</span>
-            <span style={{ color: '#ca8a04', fontWeight: 600 }}>Needs Action →</span>
-          </div>
-        </Link>
+            {/* Card 2: Pending Orders */}
+            <Link to="/orders" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>
+                  ⏳
+                </span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#ca8a04' }}>
+                {kpiData.pendingOrders ?? '—'}
+              </div>
+              <div className="dash-kpi-title">Pending Orders</div>
+              <div className="dash-kpi-footer">
+                <span>In production/draft</span>
+                <span style={{ color: '#ca8a04', fontWeight: 600 }}>Needs Action →</span>
+              </div>
+            </Link>
 
-        {/* Card 3: Overdue Orders */}
-        <Link to="/orders" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#fef2f2', color: '#dc2626' }}>
-              ⚠️
-            </span>
-            <Sparkline data={[2, 1, 3, 2, 4, 1, Math.max(kpiData.overdueOrders, 1)]} color="#dc2626" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#dc2626' }}>
-            {kpiData.overdueOrders}
-          </div>
-          <div className="dash-kpi-title">Overdue Orders</div>
-          <div className="dash-kpi-footer">
-            <span style={{ color: '#dc2626', fontWeight: 600 }}>Past Deadline</span>
-            <span>Review →</span>
-          </div>
-        </Link>
+            {/* Card 3: Overdue Orders */}
+            <Link to="/orders" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#fef2f2', color: '#dc2626' }}>
+                  ⚠️
+                </span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#dc2626' }}>
+                {kpiData.overdueOrders ?? '—'}
+              </div>
+              <div className="dash-kpi-title">Overdue Orders</div>
+              <div className="dash-kpi-footer">
+                <span style={{ color: '#dc2626', fontWeight: 600 }}>Past Deadline</span>
+                <span>Review →</span>
+              </div>
+            </Link>
+          </>
+        )}
 
-        {/* Card 4: Total Products */}
-        <Link to="/products" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#0284c7' }}>
-              💊
-            </span>
-            <Sparkline data={[12, 14, 16, 15, 18, 20, Math.max(kpiData.totalProducts, 1)]} color="#0284c7" />
-          </div>
-          <div className="dash-kpi-val">{kpiData.totalProducts}</div>
-          <div className="dash-kpi-title">Formulation SKUs</div>
-          <div className="dash-kpi-footer">
-            <span>Catalog items</span>
-            <span>View Products →</span>
-          </div>
-        </Link>
+        {canViewProducts && (
+          <>
+            {/* Card 4: Total Products */}
+            <Link to="/products" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#eff6ff', color: '#0284c7' }}>
+                  💊
+                </span>
+              </div>
+              <div className="dash-kpi-val">{kpiData.totalProducts ?? '—'}</div>
+              <div className="dash-kpi-title">Formulation SKUs</div>
+              <div className="dash-kpi-footer">
+                <span>Catalog items</span>
+                <span>View Products →</span>
+              </div>
+            </Link>
 
-        {/* Card 5: Low Stock Items */}
-        <Link to="/products" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#fff7ed', color: '#ea580c' }}>
-              📉
-            </span>
-            <Sparkline data={[4, 3, 5, 2, 4, 6, Math.max(kpiData.lowStockProducts, 1)]} color="#ea580c" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#ea580c' }}>
-            {kpiData.lowStockProducts}
-          </div>
-          <div className="dash-kpi-title">Low Stock Items</div>
-          <div className="dash-kpi-footer">
-            <span style={{ color: '#ea580c', fontWeight: 600 }}>At/below reorder</span>
-            <span>Replenish →</span>
-          </div>
-        </Link>
+            {/* Card 5: Low Stock Items */}
+            <Link to="/products" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#fff7ed', color: '#ea580c' }}>
+                  📉
+                </span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#ea580c' }}>
+                {kpiData.lowStockProducts ?? '—'}
+              </div>
+              <div className="dash-kpi-title">Low Stock Items</div>
+              <div className="dash-kpi-footer">
+                <span style={{ color: '#ea580c', fontWeight: 600 }}>{realStoreSummary?.features?.low_stock?.configured === false ? 'Set reorder levels' : 'At/below reorder'}</span>
+                <span>Replenish →</span>
+              </div>
+            </Link>
+          </>
+        )}
 
-        {/* Card 6: Total Invoiced Revenue */}
-        <Link to="/invoices" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>
-              ₹
-            </span>
-            <Sparkline data={[100, 140, 130, 180, 170, 210, Math.max(kpiData.totalRevenue / 1000, 1)]} color="#7c3aed" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#7c3aed', fontSize: 20 }}>
-            ₹{kpiData.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-          </div>
-          <div className="dash-kpi-title">Total Invoiced</div>
-          <div className="dash-kpi-footer">
-            <span>In range</span>
-            <span>Invoices →</span>
-          </div>
-        </Link>
+        {canViewInvoices && (
+          <>
+            {/* Card 6: Total Invoiced Revenue */}
+            <Link to="/invoices" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>
+                  ₹
+                </span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#7c3aed', fontSize: 20 }}>
+                {totalInvoiced === null ? '—' : `₹${totalInvoiced.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`}
+              </div>
+              <div className="dash-kpi-title">Total Invoiced</div>
+              <div className="dash-kpi-footer">
+                <span>In range</span>
+                <span>Invoices →</span>
+              </div>
+            </Link>
 
-        {/* Card 7: Amount Collected */}
-        <Link to="/invoices" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
-              💵
-            </span>
-            <Sparkline data={[80, 110, 100, 150, 140, 180, Math.max(kpiData.amountCollected / 1000, 1)]} color="#16a34a" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#16a34a', fontSize: 20 }}>
-            ₹{kpiData.amountCollected.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-          </div>
-          <div className="dash-kpi-title">Amount Collected</div>
-          <div className="dash-kpi-footer">
-            <span style={{ color: '#16a34a', fontWeight: 600 }}>Realized Cash</span>
-            <span>Collections →</span>
-          </div>
-        </Link>
+          </>
+        )}
 
-        {/* Card 8: Outstanding Balance */}
-        <Link to="/invoices" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>
-              🧾
-            </span>
-            <Sparkline data={[20, 30, 30, 30, 30, 30, Math.max(kpiData.outstandingRevenue / 1000, 1)]} color="#e11d48" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#e11d48', fontSize: 20 }}>
-            ₹{kpiData.outstandingRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-          </div>
-          <div className="dash-kpi-title">Outstanding Due</div>
-          <div className="dash-kpi-footer">
-            <span style={{ color: '#e11d48', fontWeight: 600 }}>Receivables</span>
-            <span>Track →</span>
-          </div>
-        </Link>
+        {canViewOrders && (
+          <>
+            {/* Card 7: Confirmed Order Value */}
+            <Link to="/orders" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>
+                  💵
+                </span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#16a34a', fontSize: 20 }}>
+                {kpiData.confirmedValue === null ? '—' : `₹${kpiData.confirmedValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+              </div>
+              <div className="dash-kpi-title">Confirmed Order Value</div>
+              <div className="dash-kpi-footer">
+                <span style={{ color: '#16a34a', fontWeight: 600 }}>Confirmed orders</span>
+                <span>Orders →</span>
+              </div>
+            </Link>
 
-        {/* Card 9: Total Employees */}
-        <Link to="/hrms/employees" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#f0fdfa', color: '#0d9488' }}>
-              👥
-            </span>
-            <Sparkline data={[5, 6, 7, 7, 8, 8, Math.max(kpiData.totalEmployees, 1)]} color="#0d9488" />
-          </div>
-          <div className="dash-kpi-val">{kpiData.totalEmployees}</div>
-          <div className="dash-kpi-title">Staff Members</div>
-          <div className="dash-kpi-footer">
-            <span>Active roster</span>
-            <span>HRMS →</span>
-          </div>
-        </Link>
+            {/* Card 8: Outstanding Balance */}
+            <Link to="/orders" className="dash-kpi-link">
+              <div className="dash-kpi-head">
+                <span className="dash-kpi-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>
+                  🧾
+                </span>
+              </div>
+              <div className="dash-kpi-val" style={{ color: '#e11d48', fontSize: 20 }}>
+                {kpiData.draftValue === null ? '—' : `₹${kpiData.draftValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`}
+              </div>
+              <div className="dash-kpi-title">Draft Order Value</div>
+              <div className="dash-kpi-footer">
+                <span style={{ color: '#e11d48', fontWeight: 600 }}>Unconfirmed orders</span>
+                <span>Track →</span>
+              </div>
+            </Link>
+          </>
+        )}
 
-        {/* Card 10: Present Today */}
-        <Link to="/hrms/attendance" className="dash-kpi-link">
-          <div className="dash-kpi-head">
-            <span className="dash-kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
-              ✅
-            </span>
-            <Sparkline data={[4, 5, 5, 6, 7, 6, Math.max(kpiData.presentToday, 1)]} color="#059669" />
-          </div>
-          <div className="dash-kpi-val" style={{ color: '#059669' }}>
-            {kpiData.presentToday}
-          </div>
-          <div className="dash-kpi-title">Present Today</div>
-          <div className="dash-kpi-footer">
-            <span style={{ color: '#059669', fontWeight: 600 }}>Attendance Marked</span>
-            <span>Roster →</span>
-          </div>
-        </Link>
+        {canViewEmployees && (
+          <Link to="/hrms/employees" className="dash-kpi-link">
+            <div className="dash-kpi-head">
+              <span className="dash-kpi-icon" style={{ background: '#f0fdfa', color: '#0d9488' }}>
+                👥
+              </span>
+            </div>
+            <div className="dash-kpi-val">{kpiData.totalEmployees}</div>
+            <div className="dash-kpi-title">Staff Members</div>
+            <div className="dash-kpi-footer">
+              <span>Active roster</span>
+              <span>HRMS →</span>
+            </div>
+          </Link>
+        )}
+
+        {(canViewHrDash || canViewEmployees) && canViewAttendance && (
+          <Link to="/hrms/attendance" className="dash-kpi-link">
+            <div className="dash-kpi-head">
+              <span className="dash-kpi-icon" style={{ background: '#ecfdf5', color: '#059669' }}>
+                ✅
+              </span>
+              {realHrmsSummary?.attendanceTrend?.length > 1 && (
+                <Sparkline data={realHrmsSummary.attendanceTrend.map((d) => d.value)} color="#059669" />
+              )}
+            </div>
+            <div className="dash-kpi-val" style={{ color: '#059669' }}>
+              {kpiData.presentToday}
+            </div>
+            <div className="dash-kpi-title">Present Today</div>
+            <div className="dash-kpi-footer">
+              <span style={{ color: '#059669', fontWeight: 600 }}>Attendance Marked</span>
+              <span>Roster →</span>
+            </div>
+          </Link>
+        )}
       </section>
 
       {/* 3. Deep-Dive Analytics & Charts Grid */}
-      <section className="dash-sections-grid">
-        {/* Chart A: Orders Trend Over Time */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Orders Velocity Trend</h3>
-              <p>Daily volume of commercial sales orders</p>
-            </div>
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#2563eb' }}>
-              {kpiData.totalOrders} Orders
-            </span>
-          </div>
-          <AreaTrendChart data={ordersTrendData} color="#2563eb" />
-        </div>
-
-        {/* Chart B: Orders by Status Donut */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Orders Pipeline Distribution</h3>
-              <p>Breakdown across dispatch &amp; production phases</p>
-            </div>
-            <Link to="/orders" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              View Pipeline →
-            </Link>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', gap: 20, flexWrap: 'wrap' }}>
-            <div style={{ width: 140, height: 140 }}>
-              <DonutChart
-                data={ordersStatusData}
-                centerValue={String(kpiData.totalOrders)}
-                centerLabel="Orders"
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 160 }}>
-              {ordersStatusData.map((item) => (
-                <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span style={{ width: 10, height: 10, borderRadius: 2, background: item.color }} />
-                    <span style={{ color: '#334155', fontWeight: 500 }}>{item.label}</span>
-                  </span>
-                  <strong style={{ color: '#0f172a' }}>{item.value}</strong>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Chart C: Revenue vs Collected */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Revenue vs Collections</h3>
-              <p>Invoiced revenue compared to realized cash</p>
-            </div>
-            <Link to="/invoices" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              View Invoices →
-            </Link>
-          </div>
-          <GroupedBarChart data={revenueComparisonData} />
-        </div>
-
-        {/* Chart D: Product Stock Health */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Formulation Stock Availability</h3>
-              <p>Current on-hand inventory vs minimum threshold</p>
-            </div>
-            <Link to="/products" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              All Products →
-            </Link>
-          </div>
-
-          {companyProducts.length === 0 ? (
-            <div style={{ padding: '30px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
-              📦 No products created for {companyName} yet.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {companyProducts.slice(0, 5).map((p) => {
-                const stock = Number(p.current_stock || 0)
-                const reorder = Number(p.reorder_level || 0)
-                const isLow = stock <= reorder
-                const maxBar = Math.max(reorder * 2, stock, 100)
-                const pct = Math.min((stock / maxBar) * 100, 100)
-
-                return (
-                  <div key={p.id}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
-                      <span style={{ fontWeight: 600, color: '#1e293b' }}>{p.name} ({p.code})</span>
-                      <span style={{ color: isLow ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
-                        {stock} {p.uom || 'units'} {isLow && '⚠️ Low'}
-                      </span>
-                    </div>
-                    <div className="ci-progress-bar-bg" style={{ height: 8 }}>
-                      <div
-                        className="ci-progress-segment"
-                        style={{
-                          width: `${Math.max(pct, 5)}%`,
-                          background: isLow ? '#dc2626' : '#16a34a',
-                        }}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* 4. Lists & Operations Tables Grid */}
-      <section className="dash-sections-grid">
-        {/* Section 4A: Upcoming Order Deadlines */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Upcoming Order Deadlines</h3>
-              <p>Delivery deadlines sorted by urgency</p>
-            </div>
-            <Link to="/orders" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              View All Orders →
-            </Link>
-          </div>
-
-          {upcomingDeadlines.length === 0 ? (
-            <div style={{ padding: '24px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
-              ✓ No orders with upcoming deadlines in this workspace.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {upcomingDeadlines.map((ord) => {
-                const deadline = ord.requested_delivery_date || ord.delivery_deadline || ord.delivery_date
-                const badge = getDeadlineBadge(deadline, ord.status)
-                const cust = (erpState.customers || []).find((c) => Number(c.id) === Number(ord.customer))
-                const amount = Number(ord.subtotal || ord.total_amount || 0)
-
-                return (
-                  <div
-                    key={ord.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '10px 14px',
-                      background: '#f8fafc',
-                      border: '1px solid #e2e8f0',
-                      borderRadius: 10,
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
-                        {ord.reference || ord.number || `SO-${ord.id}`} &middot; {ord.customer_name || cust?.name || 'Customer'}
-                      </div>
-                      <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                        Deadline: {deadline || 'N/A'} &middot; ₹{amount.toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <span className={`dash-deadline-badge ${badge.className}`}>{badge.label}</span>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Section 4B: Low Stock & Reorder Alerts */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Low Stock Inventory Alerts</h3>
-              <p>Formulations requiring batch production</p>
-            </div>
-            <Link to="/products" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              Restock Products →
-            </Link>
-          </div>
-
-          {lowStockAlerts.length === 0 ? (
-            <div style={{ padding: '24px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
-              ✓ All {companyName} products are above minimum safety stock.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {lowStockAlerts.map((prod) => (
-                <div
-                  key={prod.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '10px 14px',
-                    background: '#fef2f2',
-                    border: '1px solid #fecaca',
-                    borderRadius: 10,
-                  }}
-                >
+      {(canViewOrders || canViewInvoices || canViewProducts) && (
+        <section className="dash-sections-grid">
+          {canViewOrders && (
+            <>
+              {/* Chart A: Orders Trend Over Time */}
+              <div className="dash-panel">
+                <div className="dash-panel-header">
                   <div>
-                    <strong style={{ color: '#991b1b', fontSize: 13 }}>{prod.code}</strong> &middot; {prod.name}
-                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                      Current: <strong style={{ color: '#dc2626' }}>{prod.current_stock || 0}</strong> &middot; Reorder: {prod.reorder_level || 0} {prod.uom}
-                    </div>
+                    <h3>Orders Velocity Trend</h3>
+                    <p>Daily volume from the latest 100 orders</p>
                   </div>
-                  <Link
-                    to="/products"
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 6,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      background: '#ffffff',
-                      color: '#dc2626',
-                      border: '1px solid #fca5a5',
-                      textDecoration: 'none',
-                    }}
-                  >
-                    Adjust Stock →
+                  <span style={{ fontSize: 13, fontWeight: 700, color: '#2563eb' }}>
+                    {kpiData.totalOrders ?? '—'} Orders
+                  </span>
+                </div>
+                <AreaTrendChart data={ordersTrendData} color="#2563eb" />
+              </div>
+
+              {/* Chart B: Orders by Status Donut */}
+              <div className="dash-panel">
+                <div className="dash-panel-header">
+                  <div>
+                    <h3>Orders Pipeline Distribution</h3>
+                    <p>Status breakdown from the latest 100 orders</p>
+                  </div>
+                  <Link to="/orders" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                    View Pipeline →
                   </Link>
                 </div>
-              ))}
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-around', gap: 20, flexWrap: 'wrap' }}>
+                  <div style={{ width: 140, height: 140 }}>
+                    <DonutChart
+                      data={ordersStatusData}
+                      centerValue={String(filteredOrders.length)}
+                      centerLabel="Orders"
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 160 }}>
+                    {ordersStatusData.map((item) => (
+                      <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ width: 10, height: 10, borderRadius: 2, background: item.color }} />
+                          <span style={{ color: '#334155', fontWeight: 500 }}>{item.label}</span>
+                        </span>
+                        <strong style={{ color: '#0f172a' }}>{item.value}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {canViewInvoices && (
+            <div className="dash-panel">
+              <div className="dash-panel-header">
+                <div>
+                  <h3>Order Value vs Confirmed Value</h3>
+                  <p>INR values from the latest 100 orders</p>
+                </div>
+                <Link to="/invoices" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                  View Invoices →
+                </Link>
+              </div>
+              <GroupedBarChart data={revenueComparisonData} />
             </div>
           )}
-        </div>
-      </section>
+
+          {canViewProducts && (
+            <div className="dash-panel">
+              <div className="dash-panel-header">
+                <div>
+                  <h3>Formulation Stock Availability</h3>
+                  <p>Current on-hand inventory vs minimum threshold</p>
+                </div>
+                <Link to="/products" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                  All Products →
+                </Link>
+              </div>
+
+              {companyProducts.length === 0 ? (
+                <div style={{ padding: '30px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                  📦 No products created for {companyName} yet.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {companyProducts.slice(0, 5).map((p) => {
+                    const stock = Number(p.current_stock || 0)
+                    const reorder = Number(p.reorder_level || 0)
+                    const isLow = stock <= reorder
+                    const maxBar = Math.max(reorder * 2, stock, 100)
+                    const pct = Math.min((stock / maxBar) * 100, 100)
+
+                    return (
+                      <div key={p.id}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                          <span style={{ fontWeight: 600, color: '#1e293b' }}>{p.name} ({p.code})</span>
+                          <span style={{ color: isLow ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
+                            {stock} {p.uom || 'units'} {isLow && '⚠️ Low'}
+                          </span>
+                        </div>
+                        <div className="ci-progress-bar-bg" style={{ height: 8 }}>
+                          <div
+                            className="ci-progress-segment"
+                            style={{
+                              width: `${Math.max(pct, 5)}%`,
+                              background: isLow ? '#dc2626' : '#16a34a',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 4. Lists & Operations Tables Grid */}
+      {(canViewOrders || canViewProducts) && (
+        <section className="dash-sections-grid">
+          {canViewOrders && (
+            <div className="dash-panel">
+              <div className="dash-panel-header">
+                <div>
+                  <h3>Upcoming Order Deadlines</h3>
+                  <p>Delivery deadlines sorted by urgency</p>
+                </div>
+                <Link to="/orders" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                  View All Orders →
+                </Link>
+              </div>
+
+              {upcomingDeadlines.length === 0 ? (
+                <div style={{ padding: '24px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                  ✓ No orders with upcoming deadlines in this workspace.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {upcomingDeadlines.map((ord) => {
+                    const deadline = ord.requested_delivery_date || ord.delivery_deadline || ord.delivery_date
+                    const badge = getDeadlineBadge(deadline, ord.status)
+                    const cust = (erpState.customers || []).find((c) => Number(c.id) === Number(ord.customer))
+                    const amount = Number(ord.subtotal || ord.total_amount || 0)
+
+                    return (
+                      <div
+                        key={ord.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '10px 14px',
+                          background: '#f8fafc',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: 10,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
+                            {ord.reference || ord.number || `SO-${ord.id}`} &middot; {ord.customer_name || cust?.name || 'Customer'}
+                          </div>
+                          <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                            Deadline: {deadline || 'N/A'} &middot; ₹{amount.toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                        <span className={`dash-deadline-badge ${badge.className}`}>{badge.label}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {canViewProducts && (
+            <div className="dash-panel">
+              <div className="dash-panel-header">
+                <div>
+                  <h3>Low Stock Inventory Alerts</h3>
+                  <p>Formulations requiring batch production</p>
+                </div>
+                <Link to="/products" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                  Restock Products →
+                </Link>
+              </div>
+
+              {lowStockAlerts.length === 0 ? (
+                <div style={{ padding: '24px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                  ✓ All {companyName} products are above minimum safety stock.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {lowStockAlerts.map((prod) => (
+                    <div
+                      key={prod.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '10px 14px',
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        borderRadius: 10,
+                      }}
+                    >
+                      <div>
+                        <strong style={{ color: '#991b1b', fontSize: 13 }}>{prod.code}</strong> &middot; {prod.name}
+                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                          Current: <strong style={{ color: '#dc2626' }}>{prod.current_stock || 0}</strong> &middot; Reorder: {prod.reorder_level || 0} {prod.uom}
+                        </div>
+                      </div>
+                      <Link
+                        to="/products"
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          background: '#ffffff',
+                          color: '#dc2626',
+                          border: '1px solid #fca5a5',
+                          textDecoration: 'none',
+                        }}
+                      >
+                        Adjust Stock →
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 5. Recent Activity Feed & HR Snapshot */}
-      <section className="dash-sections-grid">
-        {/* Activity Feed */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>Recent Workspace Activity</h3>
-              <p>Audit trail events for {companyName}</p>
-            </div>
-            <Link to="/hrms/reports" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              Full Audit Log →
-            </Link>
-          </div>
-
-          {companyAuditLogs.length === 0 ? (
-            <div style={{ padding: '24px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
-              No recent audit activity recorded for this workspace.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {companyAuditLogs.map((log) => (
-                <div
-                  key={log.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '8px 12px',
-                    background: '#f8fafc',
-                    borderRadius: 8,
-                    border: '1px solid #f1f5f9',
-                    fontSize: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 4, background: '#2563eb' }} />
-                    <div>
-                      <strong style={{ color: '#0f172a' }}>{log.action}</strong>
-                      <div style={{ color: '#64748b', fontSize: 11 }}>{log.description}</div>
-                    </div>
-                  </div>
-                  <span style={{ color: '#94a3b8', fontSize: 11, whiteSpace: 'nowrap' }}>
-                    {formatRelativeTime(log.timestamp)}
-                  </span>
+      {(canViewAudit || canViewHrDash) && (
+        <section className="dash-sections-grid">
+          {canViewAudit && (
+            <div className="dash-panel">
+              <div className="dash-panel-header">
+                <div>
+                  <h3>Recent Workspace Activity</h3>
+                  <p>Audit trail events for {companyName}</p>
                 </div>
-              ))}
+                <Link to="/hrms/audit-log" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                  Full Audit Log →
+                </Link>
+              </div>
+
+              {companyAuditLogs.length === 0 ? (
+                <div style={{ padding: '24px 10px', textAlign: 'center', color: '#64748b', fontSize: 13 }}>
+                  No recent audit activity recorded for this workspace.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {companyAuditLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '8px 12px',
+                        background: '#f8fafc',
+                        borderRadius: 8,
+                        border: '1px solid #f1f5f9',
+                        fontSize: 12,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span style={{ width: 8, height: 8, borderRadius: 4, background: '#2563eb' }} />
+                        <div>
+                          <strong style={{ color: '#0f172a' }}>{log.action}</strong>
+                          <div style={{ color: '#64748b', fontSize: 11 }}>{log.description}</div>
+                        </div>
+                      </div>
+                      <span style={{ color: '#94a3b8', fontSize: 11, whiteSpace: 'nowrap' }}>
+                        {formatRelativeTime(log.timestamp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-        </div>
 
-        {/* HR & Team Snapshot */}
-        <div className="dash-panel">
-          <div className="dash-panel-header">
-            <div>
-              <h3>HR &amp; Team Snapshot</h3>
-              <p>Workforce presence and upcoming leaves</p>
+          {canViewHrDash && (
+            <div className="dash-panel">
+              <div className="dash-panel-header">
+                <div>
+                  <h3>HR &amp; Team Snapshot</h3>
+                  <p>Workforce presence and upcoming leaves</p>
+                </div>
+                <Link to="/hrms" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
+                  HRMS Overview →
+                </Link>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                  <div style={{ padding: '12px', background: '#f8fafc', borderRadius: 10, textAlign: 'center', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: '#0f172a' }}>{hrSnapshot.totalEmployees}</div>
+                    <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginTop: 2 }}>Total Staff</div>
+                  </div>
+                  <div style={{ padding: '12px', background: '#f0fdf4', borderRadius: 10, textAlign: 'center', border: '1px solid #bbf7d0' }}>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: '#16a34a' }}>{hrSnapshot.presentToday}</div>
+                    <div style={{ fontSize: 11, color: '#16a34a', fontWeight: 600, marginTop: 2 }}>Present Today</div>
+                  </div>
+                  <div style={{ padding: '12px', background: '#fefce8', borderRadius: 10, textAlign: 'center', border: '1px solid #fde68a' }}>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: '#ca8a04' }}>{hrSnapshot.onLeaveToday}</div>
+                    <div style={{ fontSize: 11, color: '#ca8a04', fontWeight: 600, marginTop: 2 }}>On Leave</div>
+                  </div>
+                </div>
+
+                {hrSnapshot.upcomingHolidays.length > 0 && (
+                  <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: 8, border: '1px solid #bfdbfe', fontSize: 12 }}>
+                    <strong style={{ color: '#1d4ed8' }}>Upcoming Holiday:</strong>{' '}
+                    {hrSnapshot.upcomingHolidays[0].name} ({hrSnapshot.upcomingHolidays[0].date})
+                  </div>
+                )}
+              </div>
             </div>
-            <Link to="/hrms/dashboard" style={{ fontSize: 12, fontWeight: 600, color: '#2563eb', textDecoration: 'none' }}>
-              HRMS Overview →
-            </Link>
-          </div>
+          )}
+        </section>
+      )}
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-              <div style={{ padding: '12px', background: '#f8fafc', borderRadius: 10, textAlign: 'center', border: '1px solid #e2e8f0' }}>
-                <div style={{ fontSize: 20, fontWeight: 800, color: '#0f172a' }}>{hrSnapshot.totalEmployees}</div>
-                <div style={{ fontSize: 11, color: '#64748b', fontWeight: 600, marginTop: 2 }}>Total Staff</div>
-              </div>
-              <div style={{ padding: '12px', background: '#f0fdf4', borderRadius: 10, textAlign: 'center', border: '1px solid #bbf7d0' }}>
-                <div style={{ fontSize: 20, fontWeight: 800, color: '#16a34a' }}>{hrSnapshot.presentToday}</div>
-                <div style={{ fontSize: 11, color: '#16a34a', fontWeight: 600, marginTop: 2 }}>Present Today</div>
-              </div>
-              <div style={{ padding: '12px', background: '#fefce8', borderRadius: 10, textAlign: 'center', border: '1px solid #fde68a' }}>
-                <div style={{ fontSize: 20, fontWeight: 800, color: '#ca8a04' }}>{hrSnapshot.onLeaveToday}</div>
-                <div style={{ fontSize: 11, color: '#ca8a04', fontWeight: 600, marginTop: 2 }}>On Leave</div>
-              </div>
-            </div>
-
-            {hrSnapshot.upcomingHolidays.length > 0 && (
-              <div style={{ padding: '10px 14px', background: '#eff6ff', borderRadius: 8, border: '1px solid #bfdbfe', fontSize: 12 }}>
-                <strong style={{ color: '#1d4ed8' }}>Upcoming Holiday:</strong>{' '}
-                {hrSnapshot.upcomingHolidays[0].name} ({hrSnapshot.upcomingHolidays[0].date})
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 6. Main Module Shortcuts Grid */}
+      {/* 6. Main Module Shortcuts Grid — strictly gated per page access */}
       <section className="dash-panel" style={{ marginTop: 4 }}>
         <div className="dash-panel-header">
           <div>
-            <h3>{companyName} Core Modules</h3>
-            <p>Direct navigation across pharmaceutical departments</p>
+            <h3>{companyName} Modules</h3>
+            <p>Direct navigation across departments enabled on your account</p>
           </div>
         </div>
 
         <div className="dash-modules-grid">
-          <Link to="/products" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>💊</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Products &amp; Formulations</span>
-              <span className="dash-module-desc">Formulations, Revisions, Batches</span>
-              <span className="dash-module-count">{companyProducts.length} items</span>
-            </div>
-          </Link>
+          {canViewProducts && (
+            <Link to="/products" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>💊</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Products &amp; Formulations</span>
+                <span className="dash-module-desc">Formulations, Revisions, Batches</span>
+                <span className="dash-module-count">{totalProducts ?? '—'} items</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/orders" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>📋</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Commercial Orders</span>
-              <span className="dash-module-desc">Customer Orders &amp; Dispatches</span>
-              <span className="dash-module-count">{companyOrders.length} orders</span>
-            </div>
-          </Link>
+          {canViewOrders && (
+            <Link to="/orders" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>📋</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Commercial Orders</span>
+                <span className="dash-module-desc">Customer Orders &amp; Dispatches</span>
+                <span className="dash-module-count">{companyOrders.length} orders</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/invoices" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>🧾</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Invoicing &amp; GST</span>
-              <span className="dash-module-desc">Tax Invoices, E-Way &amp; Collections</span>
-              <span className="dash-module-count">{companyInvoices.length} invoices</span>
-            </div>
-          </Link>
+          {canView('production') && (
+            <Link to="/production" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#fff7ed', color: '#f97316' }}>🏭</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Production &amp; BMR</span>
+                <span className="dash-module-desc">Batch Manufacturing &amp; Status</span>
+                <span className="dash-module-count">Operations</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/qc" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>🔬</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Quality Control (QC)</span>
-              <span className="dash-module-desc">Batch Release &amp; Testing</span>
-              <span className="dash-module-count">Active Lab</span>
-            </div>
-          </Link>
+          {canViewInvoices && (
+            <Link to="/invoices" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#f5f3ff', color: '#7c3aed' }}>🧾</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Invoicing &amp; GST</span>
+                <span className="dash-module-desc">Tax Invoices, E-Way &amp; Collections</span>
+                <span className="dash-module-count">{companyInvoices?.length ?? '—'} invoices</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/qa" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>🛡️</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Quality Assurance (QA)</span>
-              <span className="dash-module-desc">CAPA, SOPs &amp; Compliance</span>
-              <span className="dash-module-count">Audits</span>
-            </div>
-          </Link>
+          {canView('dispatch') && (
+            <Link to="/dispatch" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#fefce8', color: '#854d0e' }}>🚚</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Dispatch Tracking</span>
+                <span className="dash-module-desc">Shipment &amp; Readiness</span>
+                <span className="dash-module-count">Dispatch</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/hrms/dashboard" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#f0fdfa', color: '#0d9488' }}>👥</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">HRMS &amp; Staff</span>
-              <span className="dash-module-desc">Shifts, Attendance &amp; Payroll</span>
-              <span className="dash-module-count">{companyEmployees.length} staff</span>
-            </div>
-          </Link>
+          {canView('records') && (
+            <Link to="/records" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#f5f3ff', color: '#6d28d9' }}>📁</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Records</span>
+                <span className="dash-module-desc">Dossiers &amp; Documentation</span>
+                <span className="dash-module-count">Archives</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/inventory" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#fdf4ff', color: '#c026d3' }}>🏬</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Common Store</span>
-              <span className="dash-module-desc">Shared Inventory &amp; Raw Materials</span>
-              <span className="dash-module-count">Shared Warehouse</span>
-            </div>
-          </Link>
+          {canView('quality_control') && (
+            <Link to="/qc" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#fff1f2', color: '#e11d48' }}>🔬</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Quality Control (QC)</span>
+                <span className="dash-module-desc">Batch Release &amp; Testing</span>
+                <span className="dash-module-count">Active Lab</span>
+              </div>
+            </Link>
+          )}
 
-          <Link to="/hrms/reports" className="dash-module-card">
-            <div className="dash-module-icon" style={{ background: '#f8fafc', color: '#475569' }}>📊</div>
-            <div className="dash-module-info">
-              <span className="dash-module-name">Reports &amp; Audits</span>
-              <span className="dash-module-desc">Regulatory &amp; Operations Summaries</span>
-              <span className="dash-module-count">Live Logs</span>
-            </div>
-          </Link>
+          {canView('quality_assurance') && (
+            <Link to="/quality" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>🛡️</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Quality Assurance (QA)</span>
+                <span className="dash-module-desc">CAPA, SOPs &amp; Compliance</span>
+                <span className="dash-module-count">Audits</span>
+              </div>
+            </Link>
+          )}
+
+          {canView('customers') && (
+            <Link to="/customer-management" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#ecfdf5', color: '#059669' }}>🤝</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Customers</span>
+                <span className="dash-module-desc">Clients &amp; Trade Accounts</span>
+                <span className="dash-module-count">Directory</span>
+              </div>
+            </Link>
+          )}
+
+          {canViewUsers && (
+            <Link to="/companies" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#eff6ff', color: '#1d4ed8' }}>🔑</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">User Management</span>
+                <span className="dash-module-desc">Users &amp; Page Access</span>
+                <span className="dash-module-count">Administration</span>
+              </div>
+            </Link>
+          )}
+
+          {canViewHrDash && (
+            <Link to="/hrms" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#f0fdfa', color: '#0d9488' }}>👥</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">HRMS &amp; Staff</span>
+                <span className="dash-module-desc">Shifts, Attendance &amp; Payroll</span>
+                <span className="dash-module-count">{kpiData.totalEmployees} staff</span>
+              </div>
+            </Link>
+          )}
+
+          {canViewAttendance && (
+            <Link to="/hrms/attendance" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#eff6ff', color: '#2563eb' }}>📅</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Attendance</span>
+                <span className="dash-module-desc">Daily Check-In &amp; Roster</span>
+                <span className="dash-module-count">HRMS</span>
+              </div>
+            </Link>
+          )}
+
+          {canViewLeave && (
+            <Link to="/hrms/leave" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#fefce8', color: '#ca8a04' }}>🏖️</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Leave Requests</span>
+                <span className="dash-module-desc">Balances &amp; Time Off</span>
+                <span className="dash-module-count">HRMS</span>
+              </div>
+            </Link>
+          )}
+
+          {canViewSelfService && (
+            <Link to="/hrms/my-salary" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#f0fdf4', color: '#16a34a' }}>💰</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">My Salary</span>
+                <span className="dash-module-desc">Salary Slip &amp; Self Service</span>
+                <span className="dash-module-count">Self Service</span>
+              </div>
+            </Link>
+          )}
+
+          {hasInventoryAccess && (
+            <Link to="/inventory" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#fdf4ff', color: '#c026d3' }}>🏬</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Common Store</span>
+                <span className="dash-module-desc">Shared Inventory &amp; Raw Materials</span>
+                <span className="dash-module-count">Shared Warehouse</span>
+              </div>
+            </Link>
+          )}
+
+          {canViewAudit && (
+            <Link to="/hrms/reports" className="dash-module-card">
+              <div className="dash-module-icon" style={{ background: '#f8fafc', color: '#475569' }}>📊</div>
+              <div className="dash-module-info">
+                <span className="dash-module-name">Reports &amp; Audits</span>
+                <span className="dash-module-desc">Regulatory &amp; Operations Summaries</span>
+                <span className="dash-module-count">Live Logs</span>
+              </div>
+            </Link>
+          )}
         </div>
       </section>
     </div>

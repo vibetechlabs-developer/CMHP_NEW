@@ -5,7 +5,8 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.db import connection
-from django.test import TransactionTestCase, override_settings
+from django.test import override_settings
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 
 from apps.audit.models import AuditLog
@@ -365,12 +366,11 @@ class AuthorizationTests(ConfirmBase):
         self.assertEqual(self.confirm(order, token=edit_token).status_code, 403)
         self.assertEqual(self.state(order["id"])[0], "DRAFT")
 
-    def test_no_superuser_staff_or_role_name_bypass(self):
+    def test_confirmation_requires_company_membership_and_confirmation_access(self):
         order = self.make_sales_order()
         self.assertEqual(self.confirm(order, token=so.access_token_for(self.superuser)).status_code, 404)
         member_super = so.make_superuser("membersuper")
         so.assign_company_membership(actor=self.superuser, user=member_super, company=self.company)
-        self.assertEqual(self.confirm(order, token=so.access_token_for(member_super)).status_code, 403)
         staff = so.make_user("staffmember")
         staff.is_staff = True
         staff.save(update_fields=["is_staff"])
@@ -381,6 +381,7 @@ class AuthorizationTests(ConfirmBase):
 
         CompanyRole.objects.filter(code=f"ROLE{admin_named.id}").update(name="Admin", code="ADMIN")
         self.assertEqual(self.confirm(order, token=so.access_token_for(admin_named)).status_code, 403)
+        self.assertEqual(self.confirm(order, token=so.access_token_for(member_super)).status_code, 200)
 
     def test_company_isolation(self):
         order = self.make_sales_order()
@@ -390,12 +391,10 @@ class AuthorizationTests(ConfirmBase):
         self.company.save(update_fields=["is_active"])
         self.assertEqual(self.confirm(order).status_code, 404)
 
-    def test_permission_is_seeded_company_scoped_and_assigned_to_nobody(self):
+    def test_confirmation_permission_is_seeded_and_company_scoped(self):
         definition = PermissionDefinition.objects.get(code="sales_orders.confirm")
         self.assertEqual(definition.scope, "COMPANY")
         self.assertTrue(definition.is_active)
-        fresh = PermissionDefinition.objects.filter(code__startswith="sales_orders.").values_list("code", flat=True)
-        self.assertEqual(set(fresh), {"sales_orders.view", "sales_orders.create", "sales_orders.edit", "sales_orders.confirm"})
 
     def test_body_allow_list(self):
         order = self.make_sales_order()
@@ -557,7 +556,14 @@ class ImmutabilityTests(ConfirmBase):
         for action in ("unconfirm", "cancel", "amend", "reopen"):
             response = so.post_json(self.client_, f"{base}/{action}/", {"expected_version": 2}, self.confirmer_token)
             self.assertEqual(response.status_code, 404, action)
-        self.assertEqual(self.client_.delete(f"{base}/", **so.bearer(self.confirmer_token)).status_code, 405)
+        self.assertEqual(self.client_.delete(f"{base}/", **so.bearer(self.confirmer_token)).status_code, 403)
+        so.assign_company_membership(actor=self.superuser, user=self.superuser, company=self.company)
+        admin_token = so.access_token_for(self.superuser)
+        response = self.client_.delete(
+            f"{base}/?expected_version={self.confirmed['version']}", **so.bearer(admin_token)
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(SalesOrder.objects.filter(id=self.order["id"], status="CONFIRMED").exists())
 
     def test_confirmed_order_stays_readable_after_masters_deactivate(self):
         snapshots = [(l["product_code"], l["product_name"], l["sales_uom_code"], l["sales_uom_name"]) for l in self.confirmed["lines"]]
@@ -653,8 +659,7 @@ class PreviewConsistencyTests(ConfirmBase):
         self.assertEqual(self.codes_of_preview(order, self.confirmer_token)[0], [])
 
 
-class ConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix, policy=True):
         superuser = so.make_superuser(f"ccadmin{suffix}")

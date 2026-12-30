@@ -440,3 +440,78 @@
   font-size: 11px;
 }
 
+/* =========================================================
+   RESPONSIVE ENHANCEMENTS FOR RECORDS
+   ========================================================= */
+@media (max-width: 1024px) {
+  .records-container {
+    padding: 16px 14px;
+  }
+}
+
+@media (max-width: 768px) {
+  .records-container {
+    padding: 12px 8px;
+  }
+
+  .records-header h1 {
+    font-size: 20px;
+  }
+
+  .records-filter-bar {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .records-search-input {
+    flex: 1 1 100%;
+    min-width: 100%;
+    width: 100%;
+  }
+
+  .records-select {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 130px;
+  }
+
+  .records-date-group {
+    flex: 1 1 100%;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .records-date-input {
+    flex: 1 1 calc(50% - 10px);
+    min-width: 110px;
+  }
+}
+
+@media (max-width: 650px) {
+  /* On small mobile, keep ONLY column 1 (Order #) sticky so attachment columns scroll freely */
+  .records-sticky-2,
+  .records-table th.records-sticky-2 {
+    position: static !important;
+    left: auto !important;
+  }
+
+  .records-sticky-3,
+  .records-table th.records-sticky-3 {
+    position: static !important;
+    left: auto !important;
+    border-right: 1px solid #f1f5f9 !important;
+    box-shadow: none !important;
+  }
+
+  .records-modal-overlay {
+    padding: 0 !important;
+  }
+
+  .records-modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+  }
+}
+

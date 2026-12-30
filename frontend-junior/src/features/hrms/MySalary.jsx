@@ -4,6 +4,7 @@ import {
   useState,
 } from 'react'
 
+import { useSelector } from 'react-redux'
 import {
   Navigate,
 } from 'react-router-dom'
@@ -17,9 +18,7 @@ import Alert
 import Button
   from '../../components/Button'
 
-import {
-  store,
-} from '../../store/store'
+import { selectActiveCompanyId } from '../../utils/companySelectors'
 
 import {
   hrService,
@@ -35,9 +34,6 @@ import {
   formatMoney,
 } from './hrUtils'
 
-import {
-  getPayrollPayment,
-} from './payrollPayments'
 import { logAudit } from '../../utils/audit'
 
 import './Hrms.css'
@@ -50,7 +46,8 @@ import './MySalary.css'
 
 const COMPANY_LEGAL_NAMES = {
   1: 'CMHP',
-  2: 'Tej Biocare',
+  2: 'CMHP Pharma',
+  3: 'Tej Biocare',
 }
 
 
@@ -1016,6 +1013,7 @@ export default function MySalary() {
   const {
     user,
   } = useAuth()
+  const activeCompanyId = useSelector(selectActiveCompanyId)
 
 
   const scopedCompanies =
@@ -1048,6 +1046,12 @@ export default function MySalary() {
     companies,
     setCompanies,
   ] = useState([])
+
+
+  const [
+    payrollRecord,
+    setPayrollRecord,
+  ] = useState(null)
 
 
   const [
@@ -1100,29 +1104,17 @@ export default function MySalary() {
 
 
         try {
-
           const [
-            employeesResponse,
+            meRes,
             structuresResponse,
-            companyState,
+            recordsResponse,
+            companiesResponse,
           ] =
             await Promise.all([
-
-              hrService.getEmployees(
-                scopedCompanies
-              ),
-
-              hrService.getSalaryStructures(
-                scopedCompanies
-              ),
-
-              Promise.resolve(
-                store.getState()
-                  .erp
-                  .companies ||
-                []
-              ),
-
+              hrService.getMyProfile().catch(() => ({ data: user })),
+              hrService.getSalaryStructures(null, currentUserId),
+              hrService.getPayrollRecords(month, currentUserId).catch(() => ({ data: [] })),
+              hrService.getCompanies().catch(() => ({ data: [] })),
             ])
 
 
@@ -1132,24 +1124,13 @@ export default function MySalary() {
             return
           }
 
-
-          setEmployees(
-            employeesResponse?.data ||
-            employeesResponse ||
-            []
-          )
-
-
-          setStructures(
-            structuresResponse?.data ||
-            structuresResponse ||
-            []
-          )
-
-
-          setCompanies(
-            companyState
-          )
+          const toList = (res) => (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [])
+          const meData = meRes?.data || user
+          setEmployees(meData ? [meData] : [])
+          setStructures(toList(structuresResponse))
+          const recs = toList(recordsResponse)
+          setPayrollRecord(recs[0] || null)
+          setCompanies(toList(companiesResponse))
 
         } catch (err) {
 
@@ -1193,9 +1174,9 @@ export default function MySalary() {
     },
     [
       refreshKey,
-      JSON.stringify(
-        scopedCompanies
-      ),
+      month,
+      activeCompanyId,
+      currentUserId,
     ]
   )
 
@@ -1259,16 +1240,18 @@ export default function MySalary() {
 
 
   /* =======================================================
-     PAYMENT STATUS
+     PAYMENT STATUS (from PostgreSQL PayrollRecord)
      ======================================================= */
 
-  const payment =
-    structure
-      ? getPayrollPayment(
-          month,
-          currentUserId
-        )
-      : null
+  const payment = useMemo(() => {
+    if (!payrollRecord || payrollRecord.status !== 'PAID') return null
+    return {
+      status: 'PAID',
+      paidAt: payrollRecord.payment_date || payrollRecord.updated_at,
+      method: payrollRecord.payment_mode || 'Bank Transfer',
+      reference: payrollRecord.reference_number || '',
+    }
+  }, [payrollRecord])
 
 
   /* =======================================================
@@ -1278,6 +1261,17 @@ export default function MySalary() {
   const totals =
     useMemo(
       () => {
+        if (payrollRecord) {
+          return {
+            gross: Number(payrollRecord.gross_salary || 0),
+            deductions: Number(payrollRecord.deductions || 0),
+            net: Number(payrollRecord.net_salary || 0),
+            pf: Number(payrollRecord.pf_deduction || 0),
+            esi: Number(payrollRecord.esi_deduction || 0),
+            pt: Number(payrollRecord.pt_deduction || 0),
+            tds: Number(payrollRecord.tds_deduction || 0),
+          }
+        }
 
         if (
           !structure
@@ -1287,6 +1281,10 @@ export default function MySalary() {
             gross: 0,
             deductions: 0,
             net: 0,
+            pf: 0,
+            esi: 0,
+            pt: 0,
+            tds: 0,
           }
 
         }
@@ -1319,7 +1317,10 @@ export default function MySalary() {
           Number(
             structure.deductions ||
             0
-          )
+          ) +
+          Number(structure.pf_deduction || 0) +
+          Number(structure.esi_deduction || 0) +
+          Number(structure.tax_deduction || 0)
 
 
         return {
@@ -1334,11 +1335,16 @@ export default function MySalary() {
               deductions,
               0
             ),
+          pf: Number(structure.pf_deduction || 0),
+          esi: Number(structure.esi_deduction || 0),
+          pt: 0,
+          tds: Number(structure.tax_deduction || 0),
 
         }
 
       },
       [
+        payrollRecord,
         structure,
       ]
     )
@@ -1593,7 +1599,7 @@ export default function MySalary() {
                   {
                     payment
                       ? 'PAID'
-                      : 'UNPAID'
+                      : payrollRecord?.status || 'UNPAID'
                   }
                 </span>
 

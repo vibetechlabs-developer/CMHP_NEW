@@ -1,0 +1,117 @@
+[
+  {
+    "kind": "Sales",
+    "number": "CMHP-QA3-S18",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "tax": "Local",
+    "round_off": "0",
+    "total": "1180",
+    "items": [
+      {
+        "name": "QA ITEM 1",
+        "qty": "1",
+        "rate": "1000",
+        "disc": "0",
+        "gst": "18"
+      }
+    ]
+  },
+  {
+    "kind": "Purchase",
+    "number": "CMHP-QA3-P18",
+    "party": "QA Supplier",
+    "date": "2026-04-01",
+    "tax": "Local",
+    "round_off": "0",
+    "total": "1180",
+    "items": [
+      {
+        "name": "QA ITEM 1",
+        "qty": "1",
+        "rate": "1000",
+        "disc": "0",
+        "gst": "18"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "number": "CMHP-QA3-IG",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "tax": "IGST",
+    "round_off": "0",
+    "total": "1180",
+    "items": [
+      {
+        "name": "QA ITEM 1",
+        "qty": "1",
+        "rate": "1000",
+        "disc": "0",
+        "gst": "18"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "number": "CMHP-QA3-MIX",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "tax": "Local",
+    "round_off": "0",
+    "total": "1085",
+    "items": [
+      {
+        "name": "QA ITEM 1",
+        "qty": "1",
+        "rate": "500",
+        "disc": "0",
+        "gst": "5"
+      },
+      {
+        "name": "QA ITEM 2",
+        "qty": "1",
+        "rate": "500",
+        "disc": "0",
+        "gst": "12"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "number": "CMHP-QA3-DISC",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "tax": "Local",
+    "round_off": "0",
+    "total": "1062",
+    "items": [
+      {
+        "name": "QA ITEM 1",
+        "qty": "1",
+        "rate": "1000",
+        "disc": "10",
+        "gst": "18"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "number": "CMHP-QA3-ROUND",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "tax": "Local",
+    "round_off": "-0.18",
+    "total": "119",
+    "items": [
+      {
+        "name": "QA ITEM 1",
+        "qty": "1",
+        "rate": "101",
+        "disc": "0",
+        "gst": "18"
+      }
+    ]
+  }
+]

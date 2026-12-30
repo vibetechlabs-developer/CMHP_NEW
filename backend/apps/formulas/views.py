@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
@@ -32,6 +33,7 @@ from apps.formulas.requirement_preview import (
 )
 from apps.formulas.serializers import (
     ApprovalPolicyUpdateSerializer,
+    FormulaAlcoholSettingsSerializer,
     FormulaCreateSerializer,
     FormulaRevisionSerializer,
     FormulaRevisionSummarySerializer,
@@ -428,6 +430,29 @@ class ProductFormulaSlipView(APIView):
                 "updated_at": slip.updated_at,
             })
         return Response({"found": False, "slip": None, "data": None})
+
+    @transaction.atomic
+    def patch(self, request, company_id):
+        company = _get_company_for_action(request, company_id, FORMULAS_VIEW, FORMULAS_EDIT)
+        serializer = FormulaAlcoholSettingsSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        product = get_object_or_404(Product, pk=data.pop("product_id"), company=company)
+        revision_id = data.pop("revision_id", None)
+        revision = (
+            get_object_or_404(FormulaRevision, pk=revision_id, formula__product=product)
+            if revision_id is not None else None
+        )
+        slip, _ = ProductFormulaSlip.objects.select_for_update().get_or_create(
+            company=company,
+            product=product,
+            formula_revision=revision,
+            slip_type=ProductFormulaSlip.SlipType.RM,
+        )
+        slip.data = {**slip.data, **data}
+        slip.updated_by = request.user
+        slip.save(update_fields=["data", "updated_by", "updated_at"])
+        return Response({"data": data})
 
     def post(self, request, company_id):
         company = _get_company_for_action(request, company_id, FORMULAS_VIEW, FORMULAS_EDIT)

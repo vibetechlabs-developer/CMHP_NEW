@@ -14,6 +14,7 @@ export function getCurrentUser() {
 export function isSuperAdmin(user = getCurrentUser()) {
   return Boolean(
     user?.is_superuser ||
+    user?.profile?.role === 'ADMIN' ||
     user?.profile?.role === 'SUPER_ADMIN'
   )
 }

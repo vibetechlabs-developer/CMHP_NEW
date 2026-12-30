@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSelector } from 'react-redux'
-import { getAuditRows } from '../../utils/audit'
 import { selectActiveCompanyId } from '../../utils/companySelectors'
 import useAuth from '../../hooks/useAuth'
 import Button from '../../components/Button'
 import PageHeader from '../../components/PageHeader'
 import Modal from '../inventory/components/Modal'
+import { hrService } from './hrService'
 import { downloadCsv } from './hrUtils'
 import { formatDateTimeIN } from '../../utils/formatters'
 import './Hrms.css'
@@ -52,13 +52,16 @@ export default function AuditLog() {
   const [page, setPage] = useState(1)
   const pageSize = 15
 
-  const load = () => {
+  const load = async () => {
     setLoading(true)
     try {
-      const rows = getAuditRows(activeCompanyId)
-      setLogs(Array.isArray(rows) ? rows : [])
+      const res = await hrService.getAuditLogs()
+      const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []
+      setLogs(rows)
+    } catch {
+      setLogs([])
     } finally {
-      setTimeout(() => setLoading(false), 200)
+      setLoading(false)
     }
   }
 

@@ -12,7 +12,7 @@ from django.utils import timezone
 from apps.catalog.models import Material, MaterialCategory, UnitOfMeasure
 from apps.companies.models import Company
 from apps.customers.models import Customer
-from apps.formulas.approval import approve_formula_revision, update_approval_policy
+from apps.formulas.approval import approve_formula_revision, submit_formula_revision, update_approval_policy
 from apps.formulas.models import Formula, FormulaApprovalPolicy, FormulaRevision
 from apps.formulas.services import create_formula, update_formula_revision
 from apps.permissions.models import CompanyRole, StoreRole
@@ -132,6 +132,7 @@ PLANNER_COMPANY_PERMS = (
     "sales_orders.view",
     "sales_orders.create",
     "formulas.view",
+    "formulas.submit",
     "batch_plans.view",
     "batch_plans.create",
     "batch_plans.allocate_number",
@@ -656,6 +657,14 @@ class Command(BaseCommand):
             self._counts["reused"] += 1
 
         revision.refresh_from_db()
+        if revision.status == FormulaRevision.Status.DRAFT:
+            revision = submit_formula_revision(
+                actor=planner,
+                company_id=company.id,
+                formula_id=formula.id,
+                revision_id=revision.id,
+                expected_version=revision.version,
+            )
         if revision.status != FormulaRevision.Status.APPROVED:
             revision = approve_formula_revision(
                 actor=approver,

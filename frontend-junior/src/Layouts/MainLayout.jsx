@@ -8,6 +8,7 @@ import {
 } from 'react-router-dom'
 
 import useAuth from '../hooks/useAuth'
+import { usePageAccess } from '../hooks/usePageAccess'
 import useWorkspace from '../hooks/useWorkspace'
 import { demoNoticeText, demoStatusFor } from './demoStatus'
 
@@ -52,7 +53,7 @@ import './MainLayout.css'
    NAVIGATION
    ========================================================= */
 
-const NAV_SECTIONS = [
+export const NAV_SECTIONS = [
 
   {
     title: 'Main menu',
@@ -62,6 +63,7 @@ const NAV_SECTIONS = [
       {
         label: 'Dashboard',
         path: '/dashboard',
+        pageKey: 'dashboard',
         icon: DashboardIcon,
         accent: '#4f8cff',
         companyOnly: true,
@@ -70,6 +72,7 @@ const NAV_SECTIONS = [
       {
         label: 'Products',
         path: '/products',
+        pageKey: 'products',
         icon: FlaskIcon,
         accent: '#22b8a6',
         companyOnly: true,
@@ -78,14 +81,25 @@ const NAV_SECTIONS = [
       {
         label: 'Orders',
         path: '/orders',
+        pageKey: 'orders',
         icon: ClipboardIcon,
         accent: '#f2b84b',
         companyOnly: true,
       },
 
       {
+        label: 'Production',
+        path: '/production',
+        pageKey: 'production',
+        icon: FactoryIcon,
+        accent: '#f97316',
+        companyOnly: true,
+      },
+
+      {
         label: 'Quality Assurance',
         path: '/quality',
+        pageKey: 'quality_assurance',
         icon: ShieldCheckIcon,
         accent: '#34d399',
         companyOnly: true,
@@ -94,49 +108,52 @@ const NAV_SECTIONS = [
       {
         label: 'Quality Control',
         path: '/material-qc',
+        pageKey: 'quality_control',
         icon: ShieldCheckIcon,
         accent: '#7c3aed',
         companyOnly: true,
       },
 
       {
-        label: 'Production',
-        path: '/production',
-        icon: FactoryIcon,
-        accent: '#f97316',
-        companyOnly: true,
-        roles: ['SUPER_ADMIN', 'MANAGEMENT', 'DEPARTMENT_MANAGER', 'STORES_MANAGER', 'HR_MANAGER', 'EMPLOYEE'],
-      },
-
-      {
         label: 'Records',
         path: '/records',
+        pageKey: 'records',
         icon: ClipboardIcon,
         accent: '#8b5cf6',
         companyOnly: true,
-        roles: ['SUPER_ADMIN', 'MANAGEMENT', 'DEPARTMENT_MANAGER', 'STORES_MANAGER', 'HR_MANAGER', 'EMPLOYEE'],
       },
 
       {
         label: 'Invoicing',
         path: '/invoices',
+        pageKey: 'invoices',
         icon: ReceiptIcon,
         accent: '#0b73df',
         companyOnly: true,
       },
 
       {
+        label: 'Live Tally',
+        path: '/live-tally',
+        pageKey: 'live_tally',
+        icon: WalletIcon,
+        accent: '#168c80',
+        companyOnly: true,
+      },
+
+      {
         label: 'Dispatch',
         path: '/dispatch',
+        pageKey: 'dispatch',
         icon: TruckIcon,
         accent: '#854d0e',
         companyOnly: true,
-        roles: ['SUPER_ADMIN', 'MANAGEMENT', 'DEPARTMENT_MANAGER', 'STORES_MANAGER', 'HR_MANAGER', 'EMPLOYEE'],
       },
 
       {
         label: 'Customer Management',
         path: '/customer-management',
+        pageKey: 'customers',
         icon: UsersIcon,
         accent: '#34d399',
         companyOnly: true,
@@ -145,10 +162,10 @@ const NAV_SECTIONS = [
       {
         label: 'User Management',
         path: '/companies',
+        pageKey: 'user_management',
         icon: UsersIcon,
         accent: '#34d399',
         companyOnly: true,
-        requiresCompanyAccess: true,
       },
 
     ],
@@ -163,6 +180,7 @@ const NAV_SECTIONS = [
       {
         label: 'Dashboard',
         path: '/inventory',
+        pageKey: 'inventory_stock',
         icon: InventoryIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -171,6 +189,7 @@ const NAV_SECTIONS = [
       {
         label: 'Products',
         path: '/inventory/products',
+        pageKey: 'products',
         icon: FlaskIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -179,6 +198,7 @@ const NAV_SECTIONS = [
       {
         label: 'Material Master',
         path: '/inventory/materials',
+        pageKey: 'materials_suppliers',
         icon: InventoryIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -187,6 +207,7 @@ const NAV_SECTIONS = [
       {
         label: 'Suppliers',
         path: '/inventory/suppliers',
+        pageKey: 'materials_suppliers',
         icon: ClipboardIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -195,6 +216,7 @@ const NAV_SECTIONS = [
       {
         label: 'Purchasing',
         path: '/inventory/orders',
+        pageKey: 'purchasing',
         icon: ClipboardIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -203,6 +225,7 @@ const NAV_SECTIONS = [
       {
         label: 'Stock & Lots',
         path: '/inventory/stock',
+        pageKey: 'inventory_stock',
         icon: InventoryIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -211,6 +234,7 @@ const NAV_SECTIONS = [
       {
         label: 'Control Samples',
         path: '/inventory/control-samples',
+        pageKey: 'control_samples',
         icon: FlaskIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -219,6 +243,7 @@ const NAV_SECTIONS = [
       {
         label: 'Material Issue to Production',
         path: '/inventory/issue-return',
+        pageKey: 'issue_return',
         icon: InventoryIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -228,6 +253,7 @@ const NAV_SECTIONS = [
       {
         label: 'Batch Planning',
         path: '/inventory/batch-planning',
+        pageKey: 'batch_planning',
         icon: InventoryIcon,
         accent: '#8b7cf6',
         commonInventoryOnly: true,
@@ -245,6 +271,7 @@ const NAV_SECTIONS = [
       {
         label: 'HR Dashboard',
         path: '/hrms',
+        pageKey: 'hr_dashboard',
         icon: BuildingIcon,
         accent: '#f472b6',
         companyOnly: true,
@@ -253,15 +280,16 @@ const NAV_SECTIONS = [
       {
         label: 'Employees',
         path: '/hrms/employees',
+        pageKey: 'employees',
         icon: UsersIcon,
         accent: '#f472b6',
         companyOnly: true,
-        requiresHrmsManage: true,
       },
 
       {
         label: 'Attendance',
         path: '/hrms/attendance',
+        pageKey: 'attendance',
         icon: ClockIcon,
         accent: '#f472b6',
         companyOnly: true,
@@ -270,6 +298,7 @@ const NAV_SECTIONS = [
       {
         label: 'Leave',
         path: '/hrms/leave',
+        pageKey: 'leave',
         icon: CalendarIcon,
         accent: '#f472b6',
         companyOnly: true,
@@ -278,6 +307,7 @@ const NAV_SECTIONS = [
       {
         label: 'Holidays',
         path: '/hrms/holidays',
+        pageKey: 'holidays_shifts',
         icon: CalendarIcon,
         accent: '#f472b6',
         companyOnly: true,
@@ -286,6 +316,7 @@ const NAV_SECTIONS = [
       {
         label: 'Shifts',
         path: '/hrms/shifts',
+        pageKey: 'holidays_shifts',
         icon: ClockIcon,
         accent: '#f472b6',
         companyOnly: true,
@@ -294,68 +325,46 @@ const NAV_SECTIONS = [
       {
         label: 'Designations',
         path: '/hrms/designations',
+        pageKey: 'designations',
         icon: ClipboardIcon,
         accent: '#f472b6',
         companyOnly: true,
-        requiresHrmsMasters: true,
       },
-
-
-      /* =====================================================
-         PAYROLL
-
-         Admin / Super Admin only
-         ===================================================== */
 
       {
         label: 'Payroll',
         path: '/hrms/payroll',
+        pageKey: 'payroll',
         icon: WalletIcon,
         accent: '#f472b6',
         companyOnly: true,
-        adminOnly: true,
       },
-
-
-      /* =====================================================
-         AUDIT LOGS
-
-         Management / HR Admin / HR Manager / Super Admin
-         ===================================================== */
 
       {
         label: 'Audit Logs',
         path: '/hrms/audit-log',
+        pageKey: 'hr_reports_audit',
         icon: ClipboardIcon,
         accent: '#f472b6',
         companyOnly: true,
-        requiresHrmsManage: true,
       },
-
-
-      /* =====================================================
-         MY SALARY
-
-         Normal employees / users
-         ===================================================== */
 
       {
         label: 'My Salary',
         path: '/hrms/my-salary',
+        pageKey: 'self_service',
         icon: WalletIcon,
         accent: '#f472b6',
         companyOnly: true,
-        nonAdminOnly: true,
       },
-
 
       {
         label: 'HR Reports',
         path: '/hrms/reports',
+        pageKey: 'hr_reports_audit',
         icon: ClipboardIcon,
         accent: '#f472b6',
         companyOnly: true,
-        requiresHrmsManage: true,
       },
 
     ],
@@ -365,220 +374,41 @@ const NAV_SECTIONS = [
 
 
 /* =========================================================
-   SIDEBAR PERMISSIONS
+   SIDEBAR PERMISSIONS (single source of truth: usePageAccess)
    ========================================================= */
 
-function visibleSections(
-  user,
-  activeWorkspace
+export function visibleSections(
+  activeWorkspace,
+  canView
 ) {
-
-  const role =
-    user?.profile?.role ||
-    user?.role ||
-    ''
-
-
   const commonInventory =
-    activeWorkspace ===
-    WORKSPACES.COMMON
-
+    activeWorkspace === WORKSPACES.COMMON
 
   const companyWorkspace =
-    activeWorkspace ===
-    WORKSPACES.COMPANY_A ||
-    activeWorkspace ===
-    WORKSPACES.COMPANY_B ||
+    activeWorkspace === WORKSPACES.COMPANY_A ||
+    activeWorkspace === WORKSPACES.COMPANY_B ||
     (!commonInventory && Boolean(activeWorkspace))
 
-
-  /*
-   * ADMIN CHECK
-   */
-
-  const isAdmin =
-    Boolean(
-      user?.is_superuser
-    ) ||
-    role === 'SUPER_ADMIN'
-
-
-  /*
-   * COMPANY ACCESS
-   */
-
-  const companyAccess =
-    isAdmin ||
-    role === 'MANAGEMENT' ||
-    role === 'HR_ADMINISTRATOR' ||
-    role === 'HR_MANAGER'
-
-
-  /*
-   * HR MANAGEMENT ACCESS
-   */
-
-  const hrmsManageAccess =
-    isAdmin ||
-    role === 'HR_ADMINISTRATOR' ||
-    role === 'HR_MANAGER' ||
-    role === 'MANAGEMENT'
-
-
-  /*
-   * HR MASTER ACCESS
-   */
-
-  const hrmsMastersAccess =
-    isAdmin ||
-    role === 'HR_ADMINISTRATOR'
-
-
   return NAV_SECTIONS
-
-    .map(
-      (section) => ({
-
-        ...section,
-
-        items:
-          section.items.filter(
-            (item) => {
-
-              /*
-               * COMMON INVENTORY
-               */
-
-              if (
-                commonInventory
-              ) {
-
-                return Boolean(
-                  item.commonInventoryOnly
-                )
-
-              }
-
-
-              /*
-               * COMPANY WORKSPACE
-               */
-
-              if (
-                companyWorkspace &&
-                item.commonInventoryOnly
-              ) {
-
-                return false
-
-              }
-
-
-              /*
-               * COMPANY ONLY
-               */
-
-              if (
-                item.companyOnly &&
-                !companyWorkspace
-              ) {
-
-                return false
-
-              }
-
-
-              /*
-               * COMPANY MANAGEMENT
-               */
-
-              if (
-                item.requiresCompanyAccess &&
-                !companyAccess
-              ) {
-
-                return false
-
-              }
-
-
-              /*
-               * HR MANAGEMENT
-               */
-
-              if (
-                item.requiresHrmsManage &&
-                !hrmsManageAccess
-              ) {
-
-                return false
-
-              }
-
-
-              /*
-               * HR MASTER
-               */
-
-              if (
-                item.requiresHrmsMasters &&
-                !hrmsMastersAccess
-              ) {
-
-                return false
-
-              }
-
-
-              /*
-               * ADMIN ONLY
-               */
-
-              if (
-                item.adminOnly &&
-                !isAdmin
-              ) {
-
-                return false
-
-              }
-
-
-              /*
-               * NON ADMIN ONLY
-               */
-
-              if (
-                item.nonAdminOnly &&
-                isAdmin
-              ) {
-
-                return false
-
-              }
-
-              if (
-                Array.isArray(item.roles) &&
-                item.roles.length > 0 &&
-                !isAdmin &&
-                !item.roles.includes(role)
-              ) {
-                return false
-              }
-
-              return true
-
-            }
-          ),
-
-      })
-    )
-
-    .filter(
-      (section) =>
-        section.items.length > 0
-    )
-
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (commonInventory && !item.commonInventoryOnly) {
+          return false
+        }
+        if (companyWorkspace && item.commonInventoryOnly) {
+          return false
+        }
+        if (item.companyOnly && !companyWorkspace) {
+          return false
+        }
+        if (item.pageKey) {
+          return canView(item.pageKey)
+        }
+        return true
+      }),
+    }))
+    .filter((section) => section.items.length > 0)
 }
 
 
@@ -732,6 +562,8 @@ export default function MainLayout() {
     logout,
   } = useAuth()
 
+  const { canView, roleLabel } = usePageAccess()
+
 
   const {
     activeWorkspace,
@@ -754,6 +586,22 @@ export default function MainLayout() {
     menuOpen,
     setMenuOpen,
   ] = useState(false)
+
+  // Body scroll lock while mobile drawer is open
+  useEffect(() => {
+    if (menuOpen) {
+      const prevOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+      return () => {
+        document.body.style.overflow = prevOverflow
+      }
+    }
+  }, [menuOpen])
+
+  // Close sidebar drawer on route navigation
+  useEffect(() => {
+    setMenuOpen(false)
+  }, [location.pathname])
 
   const [
     collapsed,
@@ -819,7 +667,7 @@ export default function MainLayout() {
     }
   }, [profileOpen])
 
-  const userRole = (user?.profile?.role || user?.role || (user?.is_superuser ? 'SUPER_ADMIN' : 'USER')).toUpperCase()
+  const userRole = (roleLabel || user?.profile?.role_label || user?.profile?.role || (user?.is_superuser ? 'Admin' : 'User'))
   const userEmail = user?.email || 'admin@cmhp.com'
 
   const displayName =
@@ -836,8 +684,8 @@ export default function MainLayout() {
 
   const sections =
     visibleSections(
-      user,
-      effectiveWorkspace
+      effectiveWorkspace,
+      canView
     )
 
 
@@ -944,6 +792,16 @@ export default function MainLayout() {
               )}
             </svg>
           </button>
+
+          <button
+            type="button"
+            className="sidebar-mobile-close"
+            onClick={() => setMenuOpen(false)}
+            title="Close menu"
+            aria-label="Close menu"
+          >
+            ✕
+          </button>
         </div>
 
         <nav
@@ -1035,8 +893,8 @@ export default function MainLayout() {
             type="button"
             className="menu-toggle"
             onClick={() => {
-              if (window.innerWidth < 768) {
-                setMenuOpen(true)
+              if (window.innerWidth <= 1024) {
+                setMenuOpen((prev) => !prev)
               } else {
                 toggleCollapsed()
               }

@@ -154,7 +154,7 @@ class MaterialIssueTestCase(TestCase):
         self.user = make_user("staffuser")
         grant_company_permission(self.superuser, self.user, self.company, "purchase_orders.view")
         grant_store_permission(
-            self.superuser, self.user, self.store, *ISSUE_ALL_PERMS, *RECEIVING_ALL_PERMS, "stock.view",
+            self.superuser, self.user, self.store, *ISSUE_ALL_PERMS, *RECEIVING_ALL_PERMS, "stock.view", "incoming_qc.decide",
         )
         self.token = access_token_for(self.user)
         self._seed_recorded_receipt(Decimal("60"))
@@ -166,13 +166,13 @@ class MaterialIssueTestCase(TestCase):
         )
         return admin
 
-    def _seed_recorded_receipt(self, quantity):
+    def _seed_recorded_receipt(self, quantity, suffix="", days=90):
         """Builds one real, fully-ISSUED PurchaseOrder and posts a real
         goods receipt against it, so this material actually has a
         recorded-receipt balance to issue against - mirrors
         tests.test_receiving.GoodsReceiptTestCase's own helper exactly.
         """
-        requester = make_user("po_requester")
+        requester = make_user("po_requester" + suffix)
         grant_company_permission(
             self.superuser, requester, self.company,
             "purchase_requests.view", "purchase_requests.create", "purchase_requests.submit",
@@ -183,7 +183,7 @@ class MaterialIssueTestCase(TestCase):
         )
         pr = submit_purchase_request(actor=requester, purchase_request_id=pr.id, expected_version=1)
         for i in range(3):
-            approver = self._po_admin(f"approver_{i}")
+            approver = self._po_admin(f"approver_{i}{suffix}")
             pr = approve_purchase_request(
                 actor=approver, purchase_request_id=pr.id, expected_version=pr.version,
                 expected_round=pr.current_round, expected_step=pr.current_step,
@@ -203,7 +203,8 @@ class MaterialIssueTestCase(TestCase):
         payload = {
             "source_purchase_order_id": po.id,
             "arrived_at": (timezone.now() - timedelta(hours=2)).isoformat(),
-            "lines": [{"source_po_line_id": po_line_id, "received_quantity": str(quantity)}],
+            "lines": [{"source_po_line_id": po_line_id, "received_quantity": str(quantity),
+                       "lot_reference": "SYN-LOT" + suffix, "expiry_date": (timezone.localdate() + timedelta(days=days)).isoformat()}],
         }
         res = post_json(self.client_, goods_receipts_url(self.store.id), payload, self.token)
         receipt_id = res.json()["id"]
@@ -212,6 +213,12 @@ class MaterialIssueTestCase(TestCase):
             {"expected_version": res.json()["version"]}, self.token,
         )
         from apps.stock_movements.services import approve_receipt_lots
+        from apps.receiving.models import GoodsReceiptLine
+        from apps.quality.services import create_incoming_inspection, submit_incoming_inspection
+        line = GoodsReceiptLine.objects.get(goods_receipt_id=receipt_id)
+        inspection = create_incoming_inspection(actor=self.user, receipt_line_id=line.pk,
+                                                observations=[{"parameter_name": "Identity", "result": "Pass"}])
+        submit_incoming_inspection(actor=self.user, inspection_id=inspection.pk, expected_version=inspection.version)
         approve_receipt_lots(actor=self.user, goods_receipt_id=receipt_id)
 
     def _ensure_sales_order(self):
@@ -383,3 +390,54 @@ class MaterialRegisterIssueFieldsTests(MaterialIssueTestCase):
         self.assertEqual(Decimal(body["closing_net_of_issues"][0]["net_quantity"]), Decimal("40.000"))
         self.assertTrue(body["coverage"]["issued_quantity_tracked"])
         self.assertFalse(body["coverage"]["returns_reservations_release_tracked"])
+
+
+class LotReleaseTests(MaterialIssueTestCase):
+    def test_partial_issue_tracks_internal_lot(self):
+        from apps.stock_movements.models import IssueLotAllocation, StockMovement
+        movement = StockMovement.objects.get()
+        draft = self._create_issue("20").json()
+        response = post_json(self.client_, material_issue_post_url(self.store.pk, draft["id"]),
+                             {"expected_version": draft["version"]}, self.token)
+        self.assertEqual(response.status_code, 200)
+        split = IssueLotAllocation.objects.get()
+        self.assertEqual((split.receipt_id, split.quantity), (movement.pk, Decimal("20")))
+        self.assertEqual(split.receipt.lot_reference, "SYN-LOT")
+
+    def test_earlier_expiry_consumed_first_across_receipts(self):
+        from apps.stock_movements.models import IssueLotAllocation
+        self._seed_recorded_receipt(Decimal("12"), suffix="B", days=15)
+        draft = self._create_issue("20").json()
+        response = post_json(self.client_, material_issue_post_url(self.store.pk, draft["id"]),
+                             {"expected_version": draft["version"]}, self.token)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertCountEqual(
+            IssueLotAllocation.objects.values_list("receipt__lot_reference", "quantity"),
+            [("SYN-LOTB", Decimal("12")), ("SYN-LOT", Decimal("8"))],
+        )
+
+    def test_ineligible_lots_never_issue(self):
+        from apps.stock_movements.models import LotQualityStatus, StockMovement
+        from apps.receiving.models import GoodsReceiptLine
+        from apps.stock_movements.services import _issue_eligible_receipts
+        lot = StockMovement.objects.get()
+        rows = StockMovement.objects.all()
+        self.assertTrue(_issue_eligible_receipts(rows).exists())
+        from apps.quality.models import IncomingInspection
+        inspection = IncomingInspection.objects.filter(receipt_line_id=lot.source_receipt_line_id)
+        inspection.update(status="DRAFT")
+        self.assertFalse(_issue_eligible_receipts(rows).exists())
+        inspection.update(status="SUBMITTED")
+        self.assertTrue(_issue_eligible_receipts(rows).exists())
+        for state in ("REJECTED", "UNDER_TEST", "ON_HOLD"):
+            LotQualityStatus.objects.filter(stock_movement=lot).update(status=state)
+            self.assertFalse(_issue_eligible_receipts(rows).exists())
+        LotQualityStatus.objects.filter(stock_movement=lot).update(status="APPROVED")
+        line = GoodsReceiptLine.objects.filter(pk=lot.source_receipt_line_id)
+        line.update(retest_date=timezone.localdate())
+        self.assertFalse(_issue_eligible_receipts(rows).exists())
+        line.update(retest_date=None, expiry_date=timezone.localdate()-timedelta(days=1))
+        self.assertFalse(_issue_eligible_receipts(rows).exists())
+        line.update(expiry_date=timezone.localdate()+timedelta(days=1))
+        LotQualityStatus.objects.filter(stock_movement=lot).delete()
+        self.assertFalse(_issue_eligible_receipts(rows).exists())

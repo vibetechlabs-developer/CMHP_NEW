@@ -67,6 +67,13 @@ class BMRDocumentUploadSerializer(serializers.Serializer):
 
 
 class COADocumentAttachmentSerializer(serializers.ModelSerializer):
+    file = serializers.SerializerMethodField()
+
+    def get_file(self, obj):
+        if obj.file:
+            return f"/api/v1/companies/{obj.company_id}/documents/coa/{obj.pk}/download/"
+        return None
+
     uploaded_by_name = serializers.SerializerMethodField()
     approved_by_name = serializers.SerializerMethodField()
     is_physically_attached = serializers.BooleanField(read_only=True)

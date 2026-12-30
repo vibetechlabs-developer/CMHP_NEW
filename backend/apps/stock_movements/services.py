@@ -4,7 +4,9 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import F, Sum, Q
+from django.db.models.functions import Least
+from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -12,9 +14,11 @@ from apps.audit.services import record
 from apps.common.errors import Conflict
 from apps.companies.models import Company
 from apps.companies.services import active_companies_for_user
-from apps.catalog.models import Material, UnitOfMeasure
-from apps.permissions.services import user_has_permission
+from apps.catalog.models import Material, MaterialReorderSetting, UnitOfMeasure
+from apps.permissions.services import user_has_permission, store_user_has_permission
 from apps.stock_movements.models import (
+    AnalyticalReportSequence,
+    IssueLotAllocation,
     CutoverStockDraft,
     LotQualityStatus,
     MaterialIssue,
@@ -51,6 +55,7 @@ def create_receipt_in_movements(*, goods_receipt, lines, actor, posted_at):
     caller, and only calls this once, at the actual DRAFT -> POSTED
     transition (never on an idempotent repost retry).
     """
+    ar_numbers = {line.pk: line.ar_no for line in lines}
     movements = [
         StockMovement(
             movement_type=StockMovement.MovementType.RECEIPT_IN,
@@ -77,13 +82,12 @@ def create_receipt_in_movements(*, goods_receipt, lines, actor, posted_at):
             StockMovement.objects.filter(source_goods_receipt=goods_receipt).order_by("id")
         )
     # New inward lots stay quarantined until incoming QC approves them.
-    # Missing LotQualityStatus remains issue-eligible only for historical
-    # receipts posted before this gate existed.
     LotQualityStatus.objects.bulk_create(
         [
             LotQualityStatus(
                 stock_movement=movement,
                 status=LotQualityStatus.Status.UNDER_TEST,
+                ar_no=ar_numbers[movement.source_receipt_line_id],
                 remarks="Awaiting incoming QC approval. Not issue-eligible until released.",
                 decided_by=actor,
                 decided_at=posted_at,
@@ -132,7 +136,90 @@ def stock_movements_queryset(*, store, accessible_companies):
     )
 
 
-def compute_stock_balances(*, store, accessible_companies, material_id=None, material_ids=None, posted_from=None, posted_to=None, issue_eligible_only=False):
+def _issue_eligible_receipts(queryset):
+    from django.db.models import Exists, OuterRef
+    from apps.quality.models import IncomingInspection
+    today = timezone.localdate()
+    inspection = IncomingInspection.objects.filter(
+        receipt_line_id=OuterRef("source_receipt_line_id"), store_id=OuterRef("store_id"),
+        company_id=OuterRef("source_company_id"), material_id=OuterRef("material_id"),
+        unit_id=OuterRef("unit_id"), status="SUBMITTED", submitted_by__isnull=False,
+        submitted_at__isnull=False, observations__isnull=False,
+    ).exclude(observations__result="")
+    return queryset.filter(
+        Exists(inspection),
+        Q(source_goods_receipt__source_purchase_order__isnull=False)
+        | Q(source_goods_receipt__supplier_name__regex=r"\S"),
+        quality_status__decided_by__isnull=False,
+        quality_status__decided_at__isnull=False,
+        source_receipt_line__lot_reference=F("lot_reference"),
+    ).filter(
+        Q(source_receipt_line__expiry_date__gt=today) | Q(source_receipt_line__expiry_date=None),
+        Q(source_receipt_line__retest_date__gt=today) | Q(source_receipt_line__retest_date=None),
+        Q(source_receipt_line__expiry_date__isnull=False) | Q(source_receipt_line__retest_date__isnull=False),
+        quality_status__status=LotQualityStatus.Status.APPROVED,
+        source_goods_receipt__status="POSTED",
+    ).exclude(lot_reference="")
+
+
+def _released_lot_returns(scope):
+    """Only unambiguous returns credit a lot. Never infer a split across lots."""
+    from collections import defaultdict
+    credits = defaultdict(Decimal)
+    rows = MaterialReturn.objects.filter(**scope, disposition="RELEASED_USABLE").values(
+        "source_issue_id", "source_custody__source_line_id"
+    ).annotate(total=Sum("quantity")).order_by()
+    amounts = {(row["source_issue_id"], row["source_custody__source_line_id"]): row["total"] for row in rows}
+    if amounts:
+        movements = MaterialIssueMovement.objects.filter(**scope, source_material_issue_id__in={
+            key[0] for key in amounts
+        }).prefetch_related("lot_splits")
+        for movement in movements:
+            splits = list(movement.lot_splits.all())
+            key = (movement.source_material_issue_id, movement.source_line_id)
+            if len(splits) == 1 and key in amounts:
+                credits[splits[0].receipt_id] += min(amounts[key], splits[0].quantity)
+    return credits
+
+
+def _eligible_lots(scope):
+    credits = _released_lot_returns(scope)
+    lots = _issue_eligible_receipts(StockMovement.objects.filter(**scope)).annotate(
+        cutoff=Least("source_receipt_line__expiry_date", "source_receipt_line__retest_date"),
+        taken=Sum("issue_splits__quantity"),
+    ).order_by("cutoff", "posted_at", "pk")
+    for lot in lots:
+        remaining = lot.quantity - (lot.taken or 0) + credits[lot.pk]
+        if remaining > 0:
+            yield lot, remaining
+
+
+def _allocate_lots(issues):
+    from collections import defaultdict, deque
+    first = issues[0]
+    scope = dict(store_id=first.store_id, material_id__in={issue.material_id for issue in issues},
+                 source_company_id=first.source_company_id)
+    available = defaultdict(deque)
+    for lot, remaining in _eligible_lots(scope):
+        available[lot.material_id, lot.unit_id].append([lot, remaining])
+    splits = []
+    for issue in issues:
+        lots = available[issue.material_id, issue.unit_id]
+        remaining = issue.quantity
+        while remaining and lots:
+            lot, balance = lots[0]
+            quantity = min(remaining, balance)
+            splits.append(IssueLotAllocation(issue=issue, receipt=lot, quantity=quantity))
+            remaining -= quantity
+            lots[0][1] -= quantity
+            if not lots[0][1]:
+                lots.popleft()
+        if remaining:
+            raise DjangoValidationError({"detail": "Insufficient traceable, released stock."})
+    IssueLotAllocation.objects.bulk_create(splits)
+
+
+def compute_stock_balances(*, store, accessible_companies, material_id=None, material_ids=None, posted_from=None, posted_to=None, issue_eligible_only=False, movement_filter=None):
     """Recorded-receipt totals, grouped by (material, unit, source_company)
     - NEVER just (material), so two lines for the same material recorded
     in different units are never summed together as if they were the
@@ -149,17 +236,16 @@ def compute_stock_balances(*, store, accessible_companies, material_id=None, mat
     aggregates the complete authorized history (never just a page).
 
     When `issue_eligible_only=True`, receipt lots with an explicit
-    UNDER_TEST / ON_HOLD / REJECTED QC status are excluded. Missing
-    LotQualityStatus rows stay eligible (historical default = APPROVED).
+    UNDER_TEST / ON_HOLD / REJECTED QC status are excluded. Missing release evidence or invalid dates block use.
 
     This is deliberately labeled "recorded receipt quantity" wherever it
     is surfaced (never available_stock/usable_stock/on_hand) - see
     apps.stock_movements.views for the coverage metadata every response
     carries alongside it.
     """
-    from django.db.models import Q
-
     queryset = stock_movements_queryset(store=store, accessible_companies=accessible_companies)
+    if movement_filter is not None:
+        queryset = queryset.filter(movement_filter)
     if material_ids is not None:
         queryset = queryset.filter(material_id__in=material_ids)
     elif material_id is not None:
@@ -169,23 +255,16 @@ def compute_stock_balances(*, store, accessible_companies, material_id=None, mat
     if posted_to is not None:
         queryset = queryset.filter(posted_at__date__lte=posted_to)
     if issue_eligible_only:
-        blocked = (
-            LotQualityStatus.Status.UNDER_TEST,
-            LotQualityStatus.Status.ON_HOLD,
-            LotQualityStatus.Status.REJECTED,
-        )
-        queryset = queryset.filter(
-            Q(quality_status__isnull=True) | ~Q(quality_status__status__in=blocked)
-        )
+        queryset = _issue_eligible_receipts(queryset)
 
     return (
         queryset.values(
-            "material_id", "material_code_snapshot", "material_name_snapshot",
+            "material_id", "material_code_snapshot", "material_name_snapshot", "material__kind", "material__description",
             "unit_id", "unit_code_snapshot", "unit_name_snapshot",
             "source_company_id", "source_company__code",
         )
         .annotate(recorded_receipt_quantity=Sum("quantity"))
-        .order_by("material_code_snapshot", "unit_code_snapshot", "source_company__code")
+        .order_by("material_code_snapshot", "unit_code_snapshot", "source_company__code", "material_id", "unit_id", "source_company_id", "material_name_snapshot", "unit_name_snapshot")
     )
 
 
@@ -333,7 +412,7 @@ def material_issue_movements_queryset(*, store, accessible_companies):
     """
     return MaterialIssueMovement.objects.filter(
         store=store, source_company__in=accessible_companies
-    ).select_related("material", "unit", "source_company", "posted_by")
+    ).select_related("material", "unit", "source_company", "posted_by").prefetch_related("lot_splits__receipt")
 
 
 def compute_issued_balances(*, store, accessible_companies, material_id=None, material_ids=None, posted_from=None, posted_to=None):
@@ -400,10 +479,35 @@ def compute_returned_balances(*, store, accessible_companies, material_id=None, 
     )
 
 
+def material_stock_summary(*, store, accessible_companies):
+    """Count active materials with issue-eligible stock in their base unit."""
+    base_units = dict(Material.objects.filter(is_active=True).values_list("pk", "base_unit_id"))
+    balances = batch_net_recorded_balances(store=store, accessible_companies=accessible_companies,
+                                           material_ids=list(base_units))
+    quantities = {}
+    for (material_id, unit_id, _company), balance in balances.items():
+        if unit_id == base_units.get(material_id):
+            quantities[material_id] = quantities.get(material_id, 0) + balance["net_quantity"]
+
+    reorder_levels = dict(
+        MaterialReorderSetting.objects.filter(store=store, material__is_active=True)
+        .values_list("material_id", "reorder_level")
+    )
+    in_stock = sum(quantity > 0 for quantity in quantities.values())
+    return {
+        "in_stock": in_stock,
+        "low_stock": sum(
+            0 < quantities.get(material_id, 0) <= level
+            for material_id, level in reorder_levels.items()
+        ) if reorder_levels else None,
+        "out_of_stock": Material.objects.filter(is_active=True).count() - in_stock,
+    }
+
+
 def batch_net_recorded_balances(*, store, accessible_companies, material_ids):
     """Batched version of net_recorded_balances. Computes recorded receipt,
     issued, returned, and released-usable balances across multiple materials
-    in exactly 4 database queries, returning a dict keyed by
+    returning a dict keyed by
     (material_id, unit_id, source_company_id).
     """
     if not material_ids:
@@ -412,7 +516,7 @@ def batch_net_recorded_balances(*, store, accessible_companies, material_ids):
     received = {}
     unit_labels = {}
     for row in compute_stock_balances(
-        store=store, accessible_companies=accessible_companies, material_ids=material_ids, issue_eligible_only=True,
+        store=store, accessible_companies=accessible_companies, material_ids=material_ids,
     ):
         key = (row["material_id"], row["unit_id"], row["source_company_id"])
         received[key] = row["recorded_receipt_quantity"]
@@ -443,6 +547,20 @@ def batch_net_recorded_balances(*, store, accessible_companies, material_ids):
         unit_labels.setdefault((row["material_id"], row["unit_id"]), (row["unit__code"], row["unit__name"]))
 
     all_keys = set(received) | set(issued) | set(returned) | set(released)
+    # Physical balances include quarantined lots. Eligibility only counts
+    # remaining units on released lots. Unattributed legacy issues are
+    # reserved conservatively until their source has been reconciled.
+    scope = dict(store=store, source_company__in=accessible_companies, material_id__in=material_ids)
+    keys = ("material_id", "unit_id", "source_company_id")
+    available = {}
+    for lot, remainder in _eligible_lots(scope):
+        key = (lot.material_id, lot.unit_id, lot.source_company_id)
+        available[key] = available.get(key, 0) + remainder
+    for row in MaterialIssueMovement.objects.filter(**scope, lot_splits__isnull=True).values(
+        *keys
+    ).annotate(total=Sum("quantity")).order_by():
+        key = tuple(row[k] for k in keys)
+        available[key] = available.get(key, 0) - row["total"]
     results = {}
     for mat_id, u_id, comp_id in all_keys:
         received_qty = received.get((mat_id, u_id, comp_id), Decimal("0"))
@@ -450,7 +568,7 @@ def batch_net_recorded_balances(*, store, accessible_companies, material_ids):
         returned_qty = returned.get((mat_id, u_id, comp_id), Decimal("0"))
         released_qty = released.get((mat_id, u_id, comp_id), Decimal("0"))
         unit_code, unit_name = unit_labels.get((mat_id, u_id), ("", ""))
-        net_quantity = received_qty - issued_qty + released_qty
+        net_quantity = max(Decimal("0"), available.get((mat_id, u_id, comp_id), Decimal("0")))
         results[(mat_id, u_id, comp_id)] = {
             "material_id": mat_id,
             "unit_id": u_id,
@@ -841,6 +959,10 @@ def post_material_issue(*, actor, material_issue_id, expected_version):
     list(Material.objects.select_for_update().filter(pk__in=unique_material_ids).order_by("id"))
 
     # Batch compute net balances for all materials in the issue at once (4 queries total)
+    # Serialize against QC changes before checking or assigning any lot.
+    list(StockMovement.objects.filter(store=material_issue.store, source_company=material_issue.source_company,
+                                      material_id__in=unique_material_ids).order_by("pk")
+         .select_for_update().values_list("pk", flat=True))
     batch_balances = batch_net_recorded_balances(
         store=material_issue.store,
         accessible_companies=[material_issue.source_company],
@@ -883,7 +1005,8 @@ def post_material_issue(*, actor, material_issue_id, expected_version):
     material_issue.version += 1
     material_issue.save(update_fields=["status", "posted_by", "posted_at", "version", "updated_at"])
 
-    movement_ids = []
+    movements = []
+    custodies = []
     for line in lines:
         movement = MaterialIssueMovement(
             source_material_issue=material_issue,
@@ -904,25 +1027,18 @@ def post_material_issue(*, actor, material_issue_id, expected_version):
             posted_at=posted_at,
         )
         movement.save()
-        movement_ids.append(movement.id)
+        movements.append(movement)
 
-        ProductionCustody.objects.get_or_create(
-            source_issue=material_issue,
-            source_line=line,
-            defaults={
-                "store": material_issue.store,
-                "source_company": material_issue.source_company,
-                "material_id": line.material_id if line else material_issue.material_id,
-                "unit_id": line.unit_id if line else material_issue.unit_id,
-                "batch_reference": material_issue.batch_reference,
-                "product_reference": material_issue.product_reference,
-                "issued_quantity": line.issued_quantity if line else material_issue.issued_quantity,
-                "consumed_quantity": Decimal("0.000"),
-                "returned_quantity": Decimal("0.000"),
-                "damaged_quantity": Decimal("0.000"),
-                "disposed_quantity": Decimal("0.000"),
-            },
-        )
+        custodies.append(ProductionCustody(
+            source_issue=material_issue, source_line=line, store=movement.store,
+            source_company=movement.source_company, material_id=movement.material_id,
+            unit_id=movement.unit_id, batch_reference=movement.batch_reference,
+            product_reference=movement.product_reference, issued_quantity=movement.quantity,
+            consumed_quantity=0, returned_quantity=0, damaged_quantity=0, disposed_quantity=0,
+        ))
+    _allocate_lots(movements)
+    ProductionCustody.objects.bulk_create(custodies)
+    movement_ids = [movement.pk for movement in movements]
 
     record(
         actor=actor,
@@ -1320,13 +1436,53 @@ def set_lot_quality_status(*, actor, stock_movement_id, status, ar_no="", chemis
     """
     if status not in LotQualityStatus.Status.values:
         raise DjangoValidationError({"status": f"Must be one of {list(LotQualityStatus.Status.values)}."})
-    movement = get_object_or_404(StockMovement, pk=stock_movement_id)
+    movement = get_object_or_404(StockMovement.objects.select_for_update(), pk=stock_movement_id)
+    if (not store_user_has_permission(actor, movement.store, "incoming_qc.decide")
+            or not user_has_permission(actor, movement.source_company, PURCHASE_ORDERS_VIEW)):
+        raise PermissionDenied("Incoming QC decision permission and company access are required.")
+    if status == LotQualityStatus.Status.APPROVED:
+        from apps.quality.models import IncomingInspection
+        receipt = movement.source_goods_receipt
+        line = movement.source_receipt_line
+        dates = [d for d in (line.expiry_date, line.retest_date) if d]
+        if (receipt.status != "POSTED" or not movement.lot_reference.strip()
+                or not (receipt.source_purchase_order_id or receipt.supplier_name.strip())
+                or not dates or min(dates) <= timezone.localdate()):
+            raise DjangoValidationError({"detail": "Supplier, lot and a future expiry or retest date are required."})
+        inspection = IncomingInspection.objects.filter(
+            receipt_line=line, store=movement.store, company=movement.source_company, status="SUBMITTED",
+        ).first()
+        if not inspection or not inspection.observations.exists() or inspection.observations.filter(result="").exists():
+            raise DjangoValidationError({"detail": "Submitted inspection with complete test results required."})
+    existing_number = LotQualityStatus.objects.filter(stock_movement=movement).values_list("ar_no", flat=True).first()
+    code = {
+        Material.Kind.RAW_MATERIAL: "RM",
+        Material.Kind.PACKAGING_MATERIAL: "PM",
+    }.get(movement.material.kind)
+    report_number = (ar_no or "").strip() or existing_number or ""
+    if code and not report_number and status in (LotQualityStatus.Status.APPROVED, LotQualityStatus.Status.REJECTED):
+        sequence, created = AnalyticalReportSequence.objects.select_for_update().get_or_create(code=code)
+        prefix = f"AR|{code}|"
+        if created:
+            existing_suffixes = (
+                value.removeprefix(prefix)
+                for value in LotQualityStatus.objects.filter(ar_no__startswith=prefix).values_list("ar_no", flat=True)
+            )
+            sequence.last_number = max(
+                (int(value) for value in existing_suffixes if value.isascii() and value.isdecimal()), default=0
+            )
+        sequence.last_number += 1
+        report_number = f"{prefix}{sequence.last_number:04d}"
+        while LotQualityStatus.objects.filter(ar_no=report_number).exists():
+            sequence.last_number += 1
+            report_number = f"{prefix}{sequence.last_number:04d}"
+        sequence.save(update_fields=["last_number"])
     now = timezone.now()
     obj, _created = LotQualityStatus.objects.update_or_create(
         stock_movement=movement,
         defaults={
             "status": status,
-            "ar_no": (ar_no or "").strip(),
+            "ar_no": report_number,
             "chemist": (chemist or "").strip(),
             "remarks": (remarks or "").strip(),
             "decided_by": actor,
@@ -1340,11 +1496,36 @@ def set_lot_quality_status(*, actor, stock_movement_id, status, ar_no="", chemis
         target_id=movement.id,
         company=movement.source_company,
         store=movement.store,
+        before={"ar_no": existing_number} if existing_number is not None else None,
         after={"status": obj.status, "ar_no": obj.ar_no},
     )
     return obj
 
 
+@transaction.atomic
+def update_lot_ar_number(*, actor, stock_movement_id, ar_no):
+    movement = get_object_or_404(StockMovement.objects.select_for_update(), pk=stock_movement_id)
+    quality = get_object_or_404(LotQualityStatus, stock_movement=movement)
+    if quality.ar_no == ar_no:
+        return quality
+
+    previous_number = quality.ar_no
+    quality.ar_no = ar_no
+    quality.save(update_fields=["ar_no"])
+    record(
+        actor=actor,
+        action="lot_quality_status.ar_number_updated",
+        target_type="stock_movement",
+        target_id=movement.id,
+        company=movement.source_company,
+        store=movement.store,
+        before={"ar_no": previous_number},
+        after={"ar_no": quality.ar_no},
+    )
+    return quality
+
+
+@transaction.atomic
 def approve_receipt_lots(*, actor, goods_receipt_id, remarks="Incoming QC approved."):
     """Release every RECEIPT_IN lot on a posted goods receipt for issue.
 
@@ -1382,10 +1563,41 @@ def decide_material_return_disposition(*, actor, return_id, disposition, reason=
     material_return = MaterialReturn.objects.select_for_update().select_related(
         "source_company", "store", "material", "unit"
     ).get(pk=return_id)
+    # Enforce the same scope for API and direct service callers.
+    if not (store_user_has_permission(actor, material_return.store, "stock_issue.view")
+            and store_user_has_permission(actor, material_return.store, "stock_issue.post")
+            and user_has_permission(actor, material_return.source_company, PURCHASE_ORDERS_VIEW)):
+        raise PermissionDenied("Store posting and company access are required.")
+    if disposition == "RELEASED_USABLE" and not store_user_has_permission(
+        actor, material_return.store, "incoming_qc.decide",
+    ):
+        raise PermissionDenied("QC decision permission is required to release a return.")
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+        raise DjangoValidationError({"reason": "Record the disposition evidence in 1 to 500 characters."})
     if material_return.disposition != "HELD_UNASSESSED":
         raise DjangoValidationError({
             "detail": f"Only HELD_UNASSESSED returns can be dispositioned (current: {material_return.disposition}).",
         })
+    receipt_id = None
+    if disposition == "RELEASED_USABLE":
+        custody = material_return.source_custody
+        scope = dict(store_id=material_return.store_id, source_company_id=material_return.source_company_id,
+                     material_id=material_return.material_id, unit_id=material_return.unit_id)
+        if (material_return.return_type != "UNUSED" or custody.source_issue_id != material_return.source_issue_id
+                or any(getattr(custody, key) != value for key, value in scope.items())):
+            raise DjangoValidationError({"detail": "Only traceable unused material may be released."})
+        movements = MaterialIssueMovement.objects.filter(
+            **scope, source_material_issue_id=material_return.source_issue_id,
+            source_line_id=custody.source_line_id,
+        )
+        sources = list(IssueLotAllocation.objects.filter(issue__in=movements)[:2])
+        if len(sources) != 1 or sources[0].quantity < material_return.quantity:
+            raise DjangoValidationError({"detail": "A single source lot with sufficient quantity is required."})
+        receipt_id = sources[0].receipt_id
+        # Serialize with set_lot_quality_status, then re-read current eligibility.
+        StockMovement.objects.select_for_update().get(pk=receipt_id)
+        if not _issue_eligible_receipts(StockMovement.objects.filter(pk=receipt_id, **scope)).exists():
+            raise DjangoValidationError({"detail": "The original receipt lot is no longer eligible."})
     before = {"disposition": material_return.disposition}
     material_return.disposition = disposition
     material_return.disposition_decided_by = actor
@@ -1404,7 +1616,8 @@ def decide_material_return_disposition(*, actor, return_id, disposition, reason=
         company=material_return.source_company,
         store=material_return.store,
         before=before,
-        after={"disposition": disposition, "quantity": str(material_return.quantity)},
+        after={"disposition": disposition, "quantity": str(material_return.quantity),
+               "reason": material_return.disposition_reason, "receipt_id": receipt_id},
     )
     return material_return
 

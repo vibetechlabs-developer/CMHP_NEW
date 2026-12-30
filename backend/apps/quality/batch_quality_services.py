@@ -2,13 +2,60 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.core.exceptions import PermissionDenied
+from apps.permissions.services import user_has_permission
 from django.utils import timezone
 
 from apps.audit.services import record
 from apps.batch_plans.models import BatchPlan
-from apps.bmr.models import BMRDocument
+from apps.bmr.models import BMRDocument, ProductionOrderStatus
+from apps.sales_orders.models import SalesOrder
 from apps.common.errors import Conflict
 from apps.quality.models import BatchQualityCase, BatchQualityDecision, FinishedGoodsStock
+
+
+def require_actor(user, company, *codes):
+    if not any(user_has_permission(user, company, code) for code in codes):
+        raise PermissionDenied("A company-scoped quality permission is required.")
+
+
+def require_release(case, *, packaged=False, certificate=False):
+    """Validate the latest evidence in this approval cycle under the case lock."""
+    required = [("BATCH_QC", case.qc_status), ("QA_RELEASE", case.qa_release_status)]
+    if certificate or packaged:
+        source_id = case.batch_plan.sales_order_line.sales_order_id
+        if ProductionOrderStatus.objects.filter(
+            company_id=case.company_id, order_id=str(source_id), qa_status__in=["HOLD", "REJECTED"],
+        ).exists():
+            raise ValidationError({"detail": "The source order is on quality hold."})
+        from apps.quality.models import COADocumentAttachment
+        if COADocumentAttachment.objects.filter(
+            company_id=case.company_id, quality_case=case, coa_number=case.coa_document_reference,
+            expiry_date__lte=timezone.localdate(),
+        ).exists():
+            raise ValidationError({"detail": "The batch certificate has expired."})
+    if certificate:
+        required.append(("COA", case.coa_status))
+    if packaged:
+        if not case.packaging_complete or not case.packaging_complete_by_id or not case.coa_document_reference:
+            raise ValidationError({"detail": "Missing packaging or certificate evidence."})
+        required.extend([("COA", case.coa_status), ("PACKAGING_QA", case.packaging_qa_status)])
+    latest = {}
+    for decision in case.decisions.order_by("decision_type", "-decided_at", "-id").distinct("decision_type"):
+        latest[decision.decision_type] = decision
+    for kind, state in required:
+        decision = latest.get(kind)
+        if state != "APPROVED" or decision is None or decision.outcome != "APPROVED":
+            raise ValidationError({"detail": f"Current {kind} approval required."})
+    qc, qa = latest["BATCH_QC"], latest["QA_RELEASE"]
+    if qc.pk >= qa.pk or qc.decided_by_id == qa.decided_by_id:
+        raise ValidationError({"detail": "Independent QA approval after the latest QC is required."})
+    if certificate and (not case.coa_document_reference or qa.pk >= latest["COA"].pk
+                        or latest["COA"].document_reference != case.coa_document_reference):
+        raise ValidationError({"detail": "Certificate approval must follow the current QA release."})
+    if packaged and (not qa.pk < latest["COA"].pk < latest["PACKAGING_QA"].pk
+                     or latest["COA"].document_reference != case.coa_document_reference):
+        raise ValidationError({"detail": "Certificate or packaging decision is stale."})
 
 
 def open_batch_quality_case(*, user, company, batch_plan_id):
@@ -55,7 +102,13 @@ def open_batch_quality_case(*, user, company, batch_plan_id):
 def record_qc_decision(*, user, quality_case_id, expected_version, outcome, remarks=""):
     """Records an append-only BATCH_QC decision and updates case QC status."""
     with transaction.atomic():
+        # Follow the dispatch lock order so a retest serializes with shipment.
+        order_id = BatchQualityCase.objects.values_list(
+            "batch_plan__sales_order_line__sales_order_id", flat=True,
+        ).get(pk=quality_case_id)
+        order = SalesOrder.objects.select_for_update().get(pk=order_id)
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "batch_quality.qc_decide")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
@@ -68,6 +121,27 @@ def record_qc_decision(*, user, quality_case_id, expected_version, outcome, rema
             raise ValidationError({"outcome": f"Outcome must be one of {sorted(valid_outcomes)}."})
 
         prev_status = case.stage_status
+        # Any retest starts a new release cycle. Keep every prior signed decision.
+        if case.qa_release_status != "PENDING" or case.packaging_complete:
+            record(actor=user, company=case.company, action="quality.release_invalidated",
+                   target_type="BatchQualityCase", target_id=case.pk,
+                   before={"qa": case.qa_release_status, "coa": case.coa_status,
+                           "packaging": case.packaging_qa_status, "posted": case.fg_posted},
+                   after={"qc": outcome})
+        statuses = ProductionOrderStatus.objects.select_for_update().filter(
+            company=case.company, order_id=str(order.pk), qa_status__in=["APPROVED", "RELEASED"],
+            physically_dispatched=False, is_dispatch_confirmed=False,
+        )
+        for status in statuses:
+            record(actor=user, company=case.company, action="production_order.qa_invalidated",
+                   target_type="ProductionOrderStatus", target_id=status.pk,
+                   before={"qa_status": status.qa_status}, after={"qa_status": "HOLD", "case": case.pk})
+            status.qa_status = "HOLD"
+            status.qa_remark = "Batch QC changed. Independent QA review required."
+            status.save()
+        case.qa_release_status = case.coa_status = case.packaging_qa_status = "PENDING"
+        case.packaging_complete = False
+        case.packaging_complete_by = case.packaging_complete_at = None
         case.qc_status = outcome
         if outcome == BatchQualityDecision.Outcome.APPROVED:
             case.stage_status = BatchQualityCase.StageStatus.QC_APPROVED
@@ -97,6 +171,7 @@ def record_qa_release(*, user, quality_case_id, expected_version, outcome, remar
     """
     with transaction.atomic():
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "batch_quality.qa_release")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
@@ -113,10 +188,13 @@ def record_qa_release(*, user, quality_case_id, expected_version, outcome, remar
             .order_by("-decided_at", "-id")
             .first()
         )
-        if latest_qc is None or latest_qc.outcome != BatchQualityDecision.Outcome.APPROVED:
+        if case.qc_status != "APPROVED" or latest_qc is None or latest_qc.outcome != BatchQualityDecision.Outcome.APPROVED:
             raise ValidationError(
                 {"detail": "QA release is allowed only when the latest Batch QC decision is APPROVED."}
             )
+
+        if outcome == "APPROVED" and latest_qc.decided_by_id == user.pk:
+            raise ValidationError({"detail": "QC and QA approvals require independent users."})
 
         if case.qa_release_status == BatchQualityCase.DecisionOutcome.APPROVED:
             raise ValidationError({"detail": "This batch quality case is already released."})
@@ -150,9 +228,11 @@ def open_coa_case(*, user, quality_case_id, expected_version, remarks=""):
     """
     with transaction.atomic():
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "batch_quality.coa_generate", "batch_quality.coa_record")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
+        require_release(case)
         if case.qa_release_status != BatchQualityCase.DecisionOutcome.APPROVED:
             raise ValidationError(
                 {"detail": f"COA workflow requires QA batch release to be approved first. Current QA release status is {case.qa_release_status}."}
@@ -188,9 +268,11 @@ def record_coa_decision(*, user, quality_case_id, expected_version, outcome, doc
     """
     with transaction.atomic():
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "batch_quality.coa_approve")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
+        require_release(case)
         if case.qa_release_status != BatchQualityCase.DecisionOutcome.APPROVED:
             raise ValidationError(
                 {"detail": f"COA decision requires QA batch release to be approved first. Current QA release status is {case.qa_release_status}."}
@@ -249,9 +331,11 @@ def create_coa_revision(*, user, quality_case_id, expected_version, new_document
     """
     with transaction.atomic():
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "batch_quality.coa_approve")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
+        require_release(case)
         if case.coa_status != BatchQualityCase.DecisionOutcome.APPROVED:
             raise ValidationError(
                 {"detail": "Only an approved COA can be revised."}
@@ -302,9 +386,11 @@ def mark_packaging_complete(*, user, quality_case_id, expected_version, remarks=
     """
     with transaction.atomic():
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "production.packaging_complete")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
+        require_release(case)
         if case.qa_release_status != BatchQualityCase.DecisionOutcome.APPROVED:
             raise ValidationError(
                 {"detail": f"Packaging completion requires QA batch release to be approved first. Current QA release status is {case.qa_release_status}."}
@@ -333,6 +419,7 @@ def record_packaging_decision(*, user, quality_case_id, expected_version, outcom
     """
     with transaction.atomic():
         case = BatchQualityCase.objects.select_for_update().get(pk=quality_case_id)
+        require_actor(user, case.company, "batch_quality.packaging_qa")
         if case.version != expected_version:
             raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
@@ -341,6 +428,7 @@ def record_packaging_decision(*, user, quality_case_id, expected_version, outcom
                 {"detail": "Packaging QA requires the case to be marked packaging-complete first."}
             )
 
+        require_release(case)
         if case.qa_release_status != BatchQualityCase.DecisionOutcome.APPROVED:
             raise ValidationError(
                 {"detail": f"Packaging QA decision requires QA batch release to be approved first. Current QA release status is {case.qa_release_status}."}
@@ -399,6 +487,15 @@ def post_finished_goods_stock(
     Sourced from verified BMR packaging reconciliation. Planned quantity is NEVER
     silently substituted for actual packed quantity.
     """
+    source_id = BatchQualityCase.objects.filter(pk=quality_case_id, company=company).values_list(
+        "batch_plan__sales_order_line__sales_order_id", flat=True,
+    ).first()
+    if source_id is None:
+        raise ValidationError({"detail": "A linked order and quality case are required."})
+    SalesOrder.objects.select_for_update().get(company=company, pk=source_id)
+    if ProductionOrderStatus.objects.filter(company=company, order_id=str(source_id),
+                                             qa_status__in=["HOLD", "REJECTED"]).exists():
+        raise ValidationError({"detail": "Order is on quality hold."})
     case = (
         BatchQualityCase.objects.select_for_update()
         .select_related("batch_plan__sales_order_line__product__sales_uom")
@@ -411,6 +508,8 @@ def post_finished_goods_stock(
     if case.version != expected_version:
         raise Conflict("This batch quality case has changed since it was last read. Refetch and retry.")
 
+    require_actor(user, company, "finished_goods.post")
+    require_release(case, packaged=True)
     if not case.packaging_complete:
         raise ValidationError({"detail": "Posting finished goods stock requires packaging to be marked complete first."})
 
@@ -429,14 +528,15 @@ def post_finished_goods_stock(
     product = plan.sales_order_line.product
 
     # BMR Packaging Reconciliation Verification
-    bmr_doc = (
-        BMRDocument.objects.filter(company=company, batch_no=case.batch_number_snapshot).first()
-        or BMRDocument.objects.filter(company=company, order_id=plan.source_order_reference_snapshot).first()
-        or BMRDocument.objects.filter(company=company, order_id=str(plan.id)).first()
-    )
-
+    documents = list(BMRDocument.objects.select_for_update().filter(
+        company=company, batch_no=case.batch_number_snapshot,
+        order_id=str(plan.sales_order_line.sales_order_id),
+    )[:2])
+    if len(documents) != 1 or documents[0].is_draft or not case.batch_number_snapshot:
+        raise ValidationError({"detail": "One final BMR for this exact order and batch is required."})
+    bmr_doc = documents[0]
     actual_packed_qty = None
-    resolved_bmr_ref = (bmr_document_ref or "").strip()
+    resolved_bmr_ref = ""
 
     if bmr_doc is not None:
         doc_data = bmr_doc.data or {}
@@ -458,20 +558,11 @@ def post_finished_goods_stock(
         if not resolved_bmr_ref:
             resolved_bmr_ref = f"BMR #{bmr_doc.id} ({case.batch_number_snapshot})"
 
-    # If quantity was explicitly provided in the payload, validate it against BMR verification
-    if quantity is not None:
-        try:
-            passed_qty = Decimal(str(quantity))
-        except Exception:
-            raise ValidationError({"quantity": "Must be a valid positive decimal quantity."})
-        if actual_packed_qty is not None and passed_qty != actual_packed_qty:
-            if not (tolerance_justification or "").strip():
-                raise ValidationError({
-                    "tolerance_justification": f"Quantity {passed_qty} does not match verified BMR packed quantity ({actual_packed_qty}). Authorized justification is required."
-                })
-        actual_packed_qty = passed_qty
+    if actual_packed_qty is None or not actual_packed_qty.is_finite():
+        raise ValidationError({"quantity": "A finite reconciled packed quantity is required."})
+    if quantity is not None and Decimal(str(quantity)) != actual_packed_qty:
+        raise ValidationError({"quantity": "Correct the signed BMR before changing the posted quantity."})
 
-    # Strict rule: Planned quantity must NOT silently become actual packed quantity!
     if actual_packed_qty is None or not resolved_bmr_ref:
         raise ValidationError({
             "detail": "Finished goods posting requires verified BMR packaging reconciliation. Planned quantity cannot be silently substituted for actual packed quantity."
@@ -568,6 +659,8 @@ def reverse_finished_goods_stock(
 
     if stock.is_reversed:
         raise ValidationError({"detail": "This finished goods stock record has already been reversed."})
+    if stock.allocations.exists():
+        raise ValidationError({"detail": "Finished goods stock with sales order allocations cannot be reversed."})
 
     case = BatchQualityCase.objects.select_for_update().get(pk=stock.quality_case_id)
 

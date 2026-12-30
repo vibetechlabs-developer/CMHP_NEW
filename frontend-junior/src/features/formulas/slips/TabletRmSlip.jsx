@@ -1,6 +1,8 @@
 import React from 'react'
 import TabletSlipHeader from './TabletSlipHeader'
 import { QcAutoCell } from '../../qc/qcSharedComponents'
+import AppDateField from '../../../components/AppDateField'
+import SignDateField from '../../../components/SignDateField'
 import './TabletSlip.css'
 
 function formatQty(q) {
@@ -327,9 +329,8 @@ export default function TabletRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Weight by/Date (Warehouse) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={footer.weight_by_warehouse || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('weight_by_warehouse', e.target.value)}
               />
             </div>
@@ -337,9 +338,8 @@ export default function TabletRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Weight check by/Date (Warehouse) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={footer.weight_check_by_warehouse || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('weight_check_by_warehouse', e.target.value)}
               />
             </div>
@@ -350,9 +350,8 @@ export default function TabletRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Checked by / Date (Production) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={footer.checked_by_production || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('checked_by_production', e.target.value)}
               />
             </div>
@@ -360,9 +359,8 @@ export default function TabletRmSlip({
           <div className="tablet-rm-footer-col">
             <span className="tablet-rm-footer-label">Checked by / Date (QA) :</span>
             <div className="tablet-rm-footer-input">
-              <QcAutoCell
+              <SignDateField
                 value={footer.checked_by_qa || ''}
-                placeholder=""
                 onChange={(e) => handleFooterChange('checked_by_qa', e.target.value)}
               />
             </div>
@@ -442,24 +440,24 @@ export default function TabletRmSlip({
             <tr>
               <td className="slip-approval-lbl">Date</td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={footer.date_prepared || ''}
-                  align="center"
                   onChange={(e) => handleFooterChange('date_prepared', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={footer.date_reviewed || ''}
-                  align="center"
                   onChange={(e) => handleFooterChange('date_reviewed', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
               <td>
-                <QcAutoCell
+                <AppDateField
                   value={footer.date_approved || ''}
-                  align="center"
                   onChange={(e) => handleFooterChange('date_approved', e.target.value)}
+                  style={{ width: '100%', justifyContent: 'center' }}
                 />
               </td>
             </tr>

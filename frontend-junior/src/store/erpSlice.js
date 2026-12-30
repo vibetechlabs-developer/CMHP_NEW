@@ -1,4 +1,4 @@
-import { createSlice } from '@reduxjs/toolkit'
+import { createSelector, createSlice } from '@reduxjs/toolkit'
 import {
   SEED_PRODUCTS,
   SEED_RAW_MATERIALS,
@@ -941,108 +941,6 @@ const erpSlice = createSlice({
         syncCompanyProduct(state.byCompany?.cmhp?.products)
         syncCompanyProduct(state.byCompany?.tej?.products)
       }
-    },
-
-    startProductionBatchFromOrder: (state, action) => {
-      const {
-        orderId,
-        orderNumber,
-        batchNumber,
-        productId,
-        productCode,
-        productName,
-        plannedQuantity,
-        company,
-        companyKey,
-        materialsToIssue,
-      } = action.payload
-
-      if (!state.stockLedgerEntries) state.stockLedgerEntries = []
-
-      // 1. Issue each raw material to OUTWARD ledger
-      if (Array.isArray(materialsToIssue)) {
-        materialsToIssue.forEach((mat) => {
-          const qty = Number(mat.issuedQuantity || mat.requiredAmount) || 0
-          const entry = {
-            id: nextId(),
-            item_id: mat.id || mat.itemId,
-            item_code: mat.code || mat.itemCode,
-            item_name: mat.name || mat.itemName,
-            type: 'OUTWARD',
-            financial_year: '2026-27',
-            date: nowIso().slice(0, 10),
-            batch_no: batchNumber,
-            name_of_product: productName,
-            issued_quantity: qty,
-            remark: mat.remark || `${qty} KG (${Math.ceil(qty / 25)} Bag)`,
-            created_at: nowIso(),
-            reversed: false,
-          }
-          state.stockLedgerEntries.push(entry)
-
-          // Deduct from common raw materials
-          const rm = (state.commonRawMaterials || []).find(
-            (m) => String(m.id) === String(entry.item_id) || String(m.code) === String(entry.item_code)
-          )
-          if (rm) {
-            rm.current_stock = Math.max(0, (Number(rm.current_stock) || 0) - qty)
-          }
-        })
-      }
-
-      // 2. Create batch
-      const batchPayload = {
-        id: nextId(),
-        number: batchNumber,
-        company: Number(company) || (companyKey === 'tej' ? 2 : 1),
-        companyId: companyKey || (Number(company) === 2 ? 'tej' : 'cmhp'),
-        order: Number(orderId) || null,
-        product: Number(productId) || null,
-        product_name: productName,
-        product_code: productCode,
-        planned_quantity: Number(plannedQuantity) || 0,
-        status: 'IN_PRODUCTION',
-        qc_status: 'PENDING',
-        qa_status: 'PENDING',
-        created_at: nowIso(),
-        material_consumption: (materialsToIssue || []).map((m) => ({
-          item: m.id || m.itemId,
-          item_code: m.code || m.itemCode,
-          item_name: m.name || m.itemName,
-          quantity: Number(m.issuedQuantity || m.requiredAmount) || 0,
-          issued_at: nowIso(),
-        })),
-      }
-      addCompanyEntity(state, 'batches', batchPayload)
-
-      // 3. Update Order status
-      patchCompanyEntity(state, 'orders', orderId, {
-        status: 'IN_PRODUCTION',
-        batch_no: batchNumber,
-        qc_status: 'PENDING',
-      })
-
-      // 4. Create QC inspection record
-      const qcPayload = {
-        id: nextId(),
-        number: `QC-${batchNumber}`,
-        order_id: Number(orderId),
-        order_number: orderNumber,
-        batch_id: batchPayload.id,
-        batch_number: batchNumber,
-        company: Number(company) || 1,
-        companyId: companyKey || 'cmhp',
-        product_name: productName,
-        ordered_qty: Number(plannedQuantity) || 0,
-        inspected_qty: Number(plannedQuantity) || 0,
-        accepted_qty: Number(plannedQuantity) || 0,
-        rejected_qty: 0,
-        status: 'PENDING',
-        created_at: nowIso(),
-        inspection_date: nowIso().slice(0, 10),
-        remarks: 'Auto-routed from production batch formulation',
-      }
-      addCompanyEntity(state, 'qcRecords', qcPayload)
     },
 
     setOpeningStockRecord: (state, action) => {
@@ -2439,20 +2337,24 @@ const erpSlice = createSlice({
         const merged = { ...incoming }
         PROD_FIELDS.forEach((f) => {
           // Keep the locally-held value if it's more specific than the default
-          const localVal = existingInCompany?.[f] ?? existingGlobal?.[f]
+          const localVal = existingInCompany?.number === incoming.number ? existingInCompany?.[f] : undefined
           if (localVal !== undefined && localVal !== null) {
             merged[f] = localVal
           }
         })
 
-        if (existingInCompany) {
+        if (existingInCompany && existingInCompany.number === incoming.number) {
           Object.assign(existingInCompany, merged)
+        } else if (existingInCompany) {
+          state.byCompany[key].orders[state.byCompany[key].orders.indexOf(existingInCompany)] = { ...merged }
         } else {
           state.byCompany[key].orders.push(merged)
         }
 
-        if (existingGlobal) {
+        if (existingGlobal && existingGlobal.number === incoming.number) {
           Object.assign(existingGlobal, merged)
+        } else if (existingGlobal) {
+          state.orders[state.orders.indexOf(existingGlobal)] = { ...merged }
         } else {
           state.orders.push(merged)
         }
@@ -3765,7 +3667,6 @@ export const {
 
   addBatch,
 
-  startProductionBatchFromOrder,
 
   editBatch,
 
@@ -3976,32 +3877,41 @@ export const {
 } =
   erpSlice.actions
 
-export const selectDosageForms = (state) => {
-  const base = Array.isArray(state.erp?.dosageForms) && state.erp.dosageForms.length
-    ? state.erp.dosageForms
-    : DOSAGE_FORMS
-  const result = [...base]
-  const seen = new Set(result.map((f) => String(f).trim().toLowerCase()))
+export const selectDosageForms = createSelector(
+  [
+    (state) => state.erp?.dosageForms,
+    (state) => state.erp?.products,
+    (state) => state.erp?.commonProducts,
+    (state) => state.erp?.byCompany?.cmhp?.products,
+    (state) => state.erp?.byCompany?.tej?.products,
+  ],
+  (dosageForms, products, commonProducts, cmhpProducts, tejProducts) => {
+    const base = Array.isArray(dosageForms) && dosageForms.length
+      ? dosageForms
+      : DOSAGE_FORMS
+    const result = [...base]
+    const seen = new Set(result.map((f) => String(f).trim().toLowerCase()))
 
-  const allProds = [
-    ...(state.erp?.products || []),
-    ...(state.erp?.commonProducts || []),
-    ...(state.erp?.byCompany?.cmhp?.products || []),
-    ...(state.erp?.byCompany?.tej?.products || []),
-  ]
-  allProds.forEach((p) => {
-    const val = p?.dosage_form || p?.category || p?.type
-    if (val && typeof val === 'string') {
-      const trimmed = val.trim()
-      const lower = trimmed.toLowerCase()
-      if (trimmed && !seen.has(lower)) {
-        seen.add(lower)
-        result.push(trimmed)
+    const allProds = [
+      ...(products || []),
+      ...(commonProducts || []),
+      ...(cmhpProducts || []),
+      ...(tejProducts || []),
+    ]
+    allProds.forEach((p) => {
+      const val = p?.dosage_form || p?.category || p?.type
+      if (val && typeof val === 'string') {
+        const trimmed = val.trim()
+        const lower = trimmed.toLowerCase()
+        if (trimmed && !seen.has(lower)) {
+          seen.add(lower)
+          result.push(trimmed)
+        }
       }
-    }
-  })
+    })
 
-  return result
-}
+    return result
+  },
+)
 
 export default erpSlice.reducer

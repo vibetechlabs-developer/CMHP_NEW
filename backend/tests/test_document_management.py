@@ -235,7 +235,15 @@ class DocumentManagementTests(TestCase):
         self.assertEqual(coa.status, COADocumentAttachment.Status.PENDING_APPROVAL)
         self.assertIsNone(coa.approved_by)
 
+    def _release_case(self):
+        from apps.quality.batch_quality_services import record_qc_decision, record_qa_release
+        case, _ = record_qc_decision(user=self.admin, quality_case_id=self.quality_case.pk,
+                                      expected_version=self.quality_case.version, outcome="APPROVED")
+        self.quality_case, _ = record_qa_release(user=self.qa_user, quality_case_id=case.pk,
+                                                 expected_version=case.version, outcome="APPROVED")
+
     def test_coa_approval_workflow_and_audit(self):
+        self._release_case()
         coa_pdf = SimpleUploadedFile("COA_Approve.pdf", b"%PDF-1.4 test approve COA", content_type="application/pdf")
 
         # Upload
@@ -246,6 +254,12 @@ class DocumentManagementTests(TestCase):
         )
         coa_id = res_upload.json()["id"]
 
+        download = f"/api/v1/companies/{self.company.id}/documents/coa/{coa_id}/download/"
+        self.assertEqual(self.client_staff.get(download).status_code, 403)
+        self.assertEqual(self.client_staff.get(download + "?inline=true").status_code, 403)
+        preview = self.client_qa.get(download + "?inline=true")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(b"".join(preview.streaming_content), b"%PDF-1.4 test approve COA")
         # Staff without approval permission cannot approve
         res_fail = self.client_staff.post(
             f"/api/v1/companies/{self.company.id}/documents/coa/{coa_id}/approve/",
@@ -267,6 +281,11 @@ class DocumentManagementTests(TestCase):
         self.quality_case.refresh_from_db()
         self.assertEqual(self.quality_case.coa_status, "APPROVED")
         self.assertEqual(self.quality_case.coa_document_reference, "COA-APP-01")
+        issued = self.client_qa.get(download)
+        self.assertEqual(issued.status_code, 200)
+        self.assertEqual(b"".join(issued.streaming_content), b"%PDF-1.4 test approve COA")
+        BatchQualityCase.objects.filter(pk=self.quality_case.pk).update(qc_status="REJECTED")
+        self.assertEqual(self.client_qa.get(download).status_code, 403)
 
         dec = BatchQualityDecision.objects.filter(
             quality_case=self.quality_case,
@@ -277,6 +296,7 @@ class DocumentManagementTests(TestCase):
         self.assertEqual(dec.decided_by, self.qa_user)
 
     def test_coa_rejection_workflow(self):
+        self._release_case()
         coa_pdf = SimpleUploadedFile("COA_Reject.pdf", b"%PDF-1.4 test reject COA", content_type="application/pdf")
 
         res_upload = self.client_qa.post(
@@ -345,6 +365,7 @@ class DocumentManagementTests(TestCase):
         self.assertEqual(res_oth_dl.status_code, 404)
 
     def test_document_register_summary(self):
+        self._release_case()
         # Add a BMR document
         pdf_file = SimpleUploadedFile("BMR_Sum.pdf", b"%PDF-1.4 summary test", content_type="application/pdf")
         self.client_qa.post(

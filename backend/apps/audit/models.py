@@ -8,14 +8,10 @@ from apps.stores.models import SharedStore
 class AuditLog(models.Model):
     """Application-level, append-only record of who changed what, when.
 
-    This is a foundation for Task 05's own mutations (see
-    apps.users.services) - it is deliberately NOT a claim of database-level
-    tamper-proofing (any row can still be edited/deleted directly in
-    Postgres by someone with DB access; there is no trigger, checksum, or
-    write-once constraint enforcing immutability below the application
-    layer), and it does NOT retroactively cover every change ever made
-    through Django Admin's own forms - see apps.audit.admin and
-    docs/backend-decisions.md for the exact coverage boundary.
+    After audit migration 0003, PostgreSQL rejects row updates and
+    deletes. Database owner access, TRUNCATE privileges and independent
+    retention still require operational controls. The trigger cannot
+    establish completeness for events that were never logged.
 
     `company` and `store` (Task 07A) are two separate, both-nullable FKs,
     not one shared "context" FK - a store is not a company and must never
@@ -52,6 +48,11 @@ class AuditLog(models.Model):
     )
     before = models.JSONField(null=True, blank=True)
     after = models.JSONField(null=True, blank=True)
+    username_snapshot = models.CharField(max_length=255, blank=True, default="")
+    module = models.CharField(max_length=50, blank=True, default="")
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    reason = models.TextField(blank=True, default="")
+    outcome = models.CharField(max_length=16, default="success")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

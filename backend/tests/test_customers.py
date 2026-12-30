@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
@@ -471,7 +472,7 @@ class CustomerUpdateTests(CustomerAccessTestCase):
         self.assertIn("company_id", response.json())
 
     def test_no_op_update_does_not_bump_version_or_audit(self):
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             customer_url(self.company.id, self.customer.id),
@@ -480,10 +481,10 @@ class CustomerUpdateTests(CustomerAccessTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(target_type="customer", action="customer.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="customer", action="customer.updated").count(), 0)
 
     def test_whitespace_only_change_treated_as_no_op(self):
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             customer_url(self.company.id, self.customer.id),
@@ -492,7 +493,7 @@ class CustomerUpdateTests(CustomerAccessTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(target_type="customer", action="customer.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="customer", action="customer.updated").count(), 0)
 
     def test_can_clear_optional_field_with_empty_string(self):
         customer = make_customer(self.company, "CLR1", name="X", notes="some notes")
@@ -572,7 +573,7 @@ class CustomerLifecycleTests(CustomerAccessTestCase):
 
     def test_deactivate_idempotent_no_op_on_current_version(self):
         deactivate_customer(actor=self.user, customer_id=self.customer.id, expected_version=1)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         self.customer.refresh_from_db()
         response = post_json(
             self.client_,
@@ -582,7 +583,7 @@ class CustomerLifecycleTests(CustomerAccessTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], self.customer.version)
-        self.assertEqual(AuditLog.objects.filter(action="customer.deactivated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="customer.deactivated").count(), 0)
 
     def test_deactivate_stale_version_returns_409(self):
         deactivate_customer(actor=self.user, customer_id=self.customer.id, expected_version=1)
@@ -662,8 +663,7 @@ class CustomerAdminTests(TestCase):
 # ---------------------------------------------------------------------------
 
 
-class ConcurrentCustomerTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentCustomerTests(SerializedPostgresTestCase):
 
     def test_concurrent_update_produces_exactly_one_winner(self):
         superuser = make_superuser("concurrentcustadmin")

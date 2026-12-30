@@ -45,9 +45,9 @@ COVERAGE_NOTICE = {
         "outward totals reflect only posted material issues recorded since the issue feature was installed. "
         "Historical receipts/issues from before either feature existed are not backfilled. Opening stock is "
         "not included. Production-floor returns, defect classifications and authorized disposals ARE tracked "
-        "(see production custody) and 'book_quantity' below reflects returned-but-unassessed material; "
-        "reservations and QC release are still NOT tracked anywhere in this system. The net ledger balance "
-        "('net_quantity') is NOT complete physical stock and is never a QC-released or usable-stock claim - a "
+        "(see production custody) and 'book_quantity' below reflects returned-but-unassessed material. "
+        "Receipt lots show their QC status when a quality record exists. The net ledger balance "
+        "('net_quantity') is NOT complete physical stock and is never a usable-stock claim. A "
         "returned quantity is never automatically re-issuable. See 'net_quantity' (issue-eligible, received "
         "minus issued only) vs 'book_quantity' (additionally includes returns) below."
     ),
@@ -57,8 +57,8 @@ COVERAGE_NOTICE = {
 class StockMovementSerializer(serializers.ModelSerializer):
     """Read-only. `source_company` is labeled exactly that — never
     `owning_company` — to avoid implying a legal-ownership answer this
-    task does not provide. `release_status` is always the literal string
-    "Not tracked", never a computed zero.
+    task does not provide. `release_status` describes the receipt lot's QC
+    record when one exists.
     """
 
     source_goods_receipt_id = serializers.IntegerField(source="source_goods_receipt.id", read_only=True)
@@ -123,6 +123,8 @@ class StockMovementSerializer(serializers.ModelSerializer):
     quality_chemist = serializers.SerializerMethodField()
     quality_remarks = serializers.SerializerMethodField()
 
+    material_kind = serializers.CharField(source="material.kind", read_only=True)
+
     class Meta:
         model = StockMovement
         fields = [
@@ -141,6 +143,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
             "supplier_code",
             "supplier_name",
             "material_id",
+            "material_kind",
             "material_code_snapshot",
             "material_name_snapshot",
             "unit_id",
@@ -174,9 +177,7 @@ class StockMovementSerializer(serializers.ModelSerializer):
 
     def get_release_status(self, obj):
         row = self._quality_row(obj)
-        if row is None:
-            return "APPROVED"
-        return row.status
+        return row.status if row is not None else "Not tracked"
 
     def get_quality_status(self, obj):
         row = self._quality_row(obj)
@@ -264,6 +265,8 @@ class StockBalanceSerializer(serializers.Serializer):
     material_id = serializers.IntegerField()
     material_code = serializers.CharField(source="material_code_snapshot")
     material_name = serializers.CharField(source="material_name_snapshot")
+    material_kind = serializers.CharField(source="material__kind", read_only=True)
+    material_description = serializers.CharField(source="material__description", read_only=True)
     unit_id = serializers.IntegerField()
     unit_code = serializers.CharField(source="unit_code_snapshot")
     unit_name = serializers.CharField(source="unit_name_snapshot")
@@ -323,6 +326,13 @@ class MaterialIssueMovementSerializer(serializers.ModelSerializer):
     separate).
     """
 
+    lot_splits = serializers.SerializerMethodField()
+
+    def get_lot_splits(self, obj):
+        return [{"internal_lot_id": split.receipt_id, "receipt_id": split.receipt.source_goods_receipt_id,
+                 "supplier_lot": split.receipt.lot_reference, "quantity": str(split.quantity)}
+                for split in obj.lot_splits.all()]
+
     source_material_issue_id = serializers.IntegerField(source="source_material_issue.id", read_only=True)
     source_material_issue_reference = serializers.CharField(source="source_material_issue.reference", read_only=True)
     store_id = serializers.IntegerField(read_only=True)
@@ -335,6 +345,7 @@ class MaterialIssueMovementSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaterialIssueMovement
         fields = [
+            "lot_splits",
             "id",
             "source_material_issue_id",
             "source_material_issue_reference",
@@ -509,6 +520,10 @@ class MaterialIssueUpdateSerializer(serializers.Serializer):
 class MaterialReturnDispositionSerializer(serializers.Serializer):
     disposition = serializers.ChoiceField(choices=["RELEASED_USABLE", "QUARANTINE_REJECTED"])
     reason = serializers.CharField(required=False, allow_blank=True, max_length=500, default="")
+
+
+class LotArNumberSerializer(serializers.Serializer):
+    ar_no = serializers.CharField(allow_blank=True, max_length=100)
 
 
 class LotQualityStatusSerializer(serializers.Serializer):

@@ -2,7 +2,7 @@
 // newest pieces: filtered/all-pages CSV export, the store-scoped reorder
 // level section (load + save), and permission-gated actions. Synthetic
 // data only - no real HTTP request leaves this test.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -78,11 +78,16 @@ describe('stock status is honestly unavailable, never fabricated', () => {
 })
 
 describe('export CSV', () => {
-  it('fetches every page under the current filters, not just the loaded page', async () => {
+  it('exports all 10,000 matching materials at the API page-size limit', async () => {
     listMaterials
-      .mockResolvedValueOnce({ count: 1, results: [MATERIAL] }) // initial list load
-      .mockResolvedValueOnce({ count: 250, results: Array.from({ length: 200 }, (_, i) => ({ ...MATERIAL, id: i, code: `M${i}` })) })
-      .mockResolvedValueOnce({ count: 250, results: Array.from({ length: 50 }, (_, i) => ({ ...MATERIAL, id: 200 + i, code: `M${200 + i}` })) })
+      .mockResolvedValueOnce({ count: 1, results: [MATERIAL] })
+      .mockImplementation(async ({ page, pageSize }) => ({
+        count: 10000,
+        results: Array.from({ length: pageSize }, (_, index) => {
+          const id = (page - 1) * pageSize + index
+          return { ...MATERIAL, id, code: `M${id}` }
+        }),
+      }))
 
     renderTab()
     await waitFor(() => expect(listMaterials).toHaveBeenCalledTimes(1))
@@ -95,13 +100,27 @@ describe('export CSV', () => {
       await act(async () => {
         fireEvent.click(screen.getByText(/Export CSV/))
       })
-      await waitFor(() => expect(listMaterials).toHaveBeenCalledTimes(3))
-      expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 200 }))
+      await waitFor(() => expect(listMaterials).toHaveBeenCalledTimes(101))
+      expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({ page: 100, pageSize: 100 }))
     } finally {
       URL.createObjectURL = originalCreateObjectURL
       URL.revokeObjectURL = originalRevokeObjectURL
     }
   })
+})
+
+it('filters the catalog by raw material type and clears it when switching to packaging', async () => {
+  renderTab()
+  const subtype = screen.getByLabelText('Raw material type')
+  fireEvent.change(subtype, { target: { value: 'HERBS_DRUGS' } })
+  await waitFor(() => expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({
+    kind: 'RAW_MATERIAL', rawMaterialType: 'HERBS_DRUGS', page: 1,
+  })))
+
+  fireEvent.change(screen.getByLabelText('Material type'), { target: { value: 'PACKAGING_MATERIAL' } })
+  await waitFor(() => expect(listMaterials).toHaveBeenLastCalledWith(expect.objectContaining({
+    kind: 'PACKAGING_MATERIAL', rawMaterialType: '',
+  })))
 })
 
 describe('material type and category', () => {
@@ -134,7 +153,7 @@ describe('material type and category', () => {
     expect(createMaterial.mock.calls[0][0]).toEqual(expect.objectContaining({ kind: 'MOTHER_TINCTURE' }))
   })
 
-  it('lists existing categories in the Add Material form when categories exist', async () => {
+  it('requires a raw material type and submits it alongside the selected category', async () => {
     listMaterialCategories.mockResolvedValue([
       { id: 1, code: 'HERBS', name: 'Herbs' },
     ])
@@ -162,9 +181,13 @@ describe('material type and category', () => {
     await act(async () => {
       fireEvent.click(screen.getByText('Create material'))
     })
+    expect(createMaterial).not.toHaveBeenCalled()
+    expect(screen.getByText('Choose Chemicals or Herbs/Drugs.')).toBeTruthy()
 
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Raw material type'), { target: { value: 'CHEMICALS' } })
+    fireEvent.click(screen.getByText('Create material'))
     await waitFor(() => expect(createMaterial).toHaveBeenCalled())
-    expect(createMaterial.mock.calls[0][0]).toEqual(expect.objectContaining({ category_id: 1 }))
+    expect(createMaterial.mock.calls[0][0]).toEqual(expect.objectContaining({ category_id: 1, raw_material_type: 'CHEMICALS' }))
   })
 })
 

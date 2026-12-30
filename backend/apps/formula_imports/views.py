@@ -21,13 +21,7 @@ from apps.permissions.services import user_has_permission, user_has_permission_i
 FORMULAS_VIEW = "formulas.view"
 FORMULAS_CREATE = "formulas.create"
 FORMULAS_IMPORT = "formulas.import"
-# Reused UNCHANGED from apps.catalog.permissions.CATALOG_VIEW_PERMISSION -
-# never a new catalog permission, and never grants store access itself
-# (this task's own explicit instruction). Deliberately NOT reusing
-# apps.catalog.permissions.CanReadSharedCatalog (the permission CLASS)
-# directly - that class also grants a superuser bypass, which this task
-# explicitly forbids for every permission checked here; the underlying
-# `user_has_permission_in_any_store` check is reused instead, without it.
+# Shared catalog access is checked through the same permission service as store reads.
 SHARED_CATALOG_VIEW = "shared_catalog.view"
 
 REQUIRED_COMPANY_PERMISSIONS = (FORMULAS_VIEW, FORMULAS_CREATE, FORMULAS_IMPORT)
@@ -44,8 +38,9 @@ def _get_company_for_action(request, company_id):
     least one active store (the SAME rule `apps.catalog.permissions.
     CanReadSharedCatalog` already enforces for ordinary material lookups,
     reused here rather than inventing a new permission) are both checked
-    together, in ONE combined 403 naming everything missing - no
-    superuser/is_staff/role-name bypass for either kind of permission.
+    together in one 403. Active company membership is required for
+    administrators as well. The central permission service supplies the
+    administrator grants; staff status and role names grant no access.
     """
     user = request.user
     company = active_companies_for_user(user).filter(pk=company_id).first()

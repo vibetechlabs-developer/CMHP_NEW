@@ -8,7 +8,8 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -240,6 +241,69 @@ class StockMovementTestCase(TestCase):
 
 
 class PostingIntegrationTests(StockMovementTestCase):
+    def test_inward_ar_numbers_are_editable_and_independent_per_material_lot(self):
+        receipt_url = goods_receipts_url(self.store.id)
+        lines = [
+            {"material_id": self.material.id, "received_quantity": "5", "lot_reference": lot, "ar_no": ar_no,
+             "expiry_date": (timezone.localdate() + timedelta(days=30)).isoformat()}
+            for lot, ar_no in (("LOT-A", "AR-A"), ("LOT-B", "AR-B"))
+        ]
+        created = post_json(
+            self.client_, receipt_url,
+            {"company_id": self.company.id, "supplier_name": "Synthetic supplier", "arrived_at": timezone.now().isoformat(), "lines": lines},
+            self.receiver_token,
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual([line["ar_no"] for line in created.json()["lines"]], ["AR-A", "AR-B"])
+        receipt_id = created.json()["id"]
+        lines[0]["ar_no"] = "AR-A-DRAFT"
+        updated = self.client_.patch(
+            f"{receipt_url}{receipt_id}/", {"expected_version": 1, "lines": lines},
+            content_type="application/json", **bearer(self.receiver_token),
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        posted = post_json(
+            self.client_, goods_receipt_post_url(self.store.id, receipt_id),
+            {"expected_version": updated.json()["version"]}, self.receiver_token,
+        )
+        self.assertEqual(posted.status_code, 200, posted.content)
+
+        first, second = StockMovement.objects.filter(source_goods_receipt_id=receipt_id).order_by("lot_reference")
+        self.assertEqual(first.quality_status.ar_no, "AR-A-DRAFT")
+        self.assertEqual(second.quality_status.ar_no, "AR-B")
+        self.assertEqual(first.quality_status.status, LotQualityStatus.Status.UNDER_TEST)
+
+        quality_url = f"{stock_movements_url(self.store.id)}{first.id}/quality-status/"
+        corrected = self.client_.patch(
+            quality_url, {"ar_no": "AR-A-CORRECTED"}, content_type="application/json", **bearer(self.token),
+        )
+        self.assertEqual(corrected.status_code, 200, corrected.content)
+        first.quality_status.refresh_from_db()
+        self.assertEqual(first.quality_status.status, LotQualityStatus.Status.UNDER_TEST)
+        self.assertEqual(first.quality_status.ar_no, "AR-A-CORRECTED")
+
+        denied = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
+        self.assertEqual(denied.status_code, 403)
+        from apps.quality.services import create_incoming_inspection, submit_incoming_inspection
+        qc = make_user("lotqc")
+        grant_company_permission(self.superuser, qc, self.company, "purchase_orders.view")
+        grant_store_permission(self.superuser, qc, self.store, "stock.view", "incoming_qc.decide")
+        self.token = access_token_for(qc)
+        missing = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
+        self.assertEqual(missing.status_code, 400)
+        inspection = create_incoming_inspection(actor=qc, receipt_line_id=first.source_receipt_line_id,
+                                                observations=[{"parameter_name": "Identity", "result": "Pass"}])
+        submit_incoming_inspection(actor=qc, inspection_id=inspection.pk, expected_version=inspection.version)
+        approved = post_json(self.client_, quality_url, {"status": "APPROVED"}, self.token)
+        self.assertEqual(approved.status_code, 200, approved.content)
+        self.assertEqual(approved.json()["ar_no"], "AR-A-CORRECTED")
+
+        edited = post_json(self.client_, quality_url, {"status": "APPROVED", "ar_no": "AR-A-FINAL"}, self.token)
+        self.assertEqual(edited.status_code, 200, edited.content)
+        self.assertEqual(edited.json()["ar_no"], "AR-A-FINAL")
+        second.quality_status.refresh_from_db()
+        self.assertEqual(second.quality_status.ar_no, "AR-B")
+
     def test_posting_creates_correct_movement(self):
         po = self._issued_po(quantity=Decimal("100"))
         receipt = self._create_and_post_receipt(po, quantity=Decimal("60"), actor=self.receiver)
@@ -334,8 +398,7 @@ class PostingIntegrationTests(StockMovementTestCase):
         self.assertEqual(before, after)
 
 
-class ConcurrentPostingMovementTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrentPostingMovementTests(SerializedPostgresTestCase):
 
     def test_concurrent_posting_cannot_duplicate_movements(self):
         """Two DIFFERENT receipts (60 each against a 100-unit line),
@@ -594,9 +657,20 @@ class ReadOnlySurfaceTests(StockMovementTestCase):
             self.assertFalse(body["coverage"]["returns_reservations_release_tracked"])
 
         movement_res = get_json(self.client_, stock_movements_url(self.store.id), self.token)
-        self.assertEqual(movement_res.json()["results"][0]["release_status"], "Not tracked")
+        self.assertEqual(movement_res.json()["results"][0]["release_status"], "UNDER_TEST")
         balance_res = get_json(self.client_, stock_balances_url(self.store.id), self.token)
         self.assertEqual(balance_res.json()["results"][0]["release_status"], "Not tracked")
+
+    def test_legacy_receipt_without_a_qc_record_does_not_claim_approval(self):
+        po = self._issued_po(quantity=Decimal("100"))
+        self._create_and_post_receipt(po, quantity=Decimal("60"), actor=self.receiver)
+        LotQualityStatus.objects.filter(stock_movement__store=self.store).delete()
+
+        response = get_json(self.client_, stock_movements_url(self.store.id), self.token)
+        self.assertEqual(response.status_code, 200)
+        row = response.json()["results"][0]
+        self.assertEqual(row["release_status"], "Not tracked")
+        self.assertIsNone(row["quality_status"])
 
     def test_no_mutation_of_requisitions_or_inspections(self):
         """Posting a receipt (and its resulting StockMovement) touches
@@ -689,7 +763,7 @@ class EndToEndReceiptLedgerIntegrationTest(StockMovementTestCase):
         self.assertEqual(movement["material_id"], self.material.id)
         self.assertEqual(movement["unit_code_snapshot"], self.unit.code)
         self.assertEqual(movement["source_company_id"], self.company.id)
-        self.assertEqual(movement["release_status"], "Not tracked")
+        self.assertEqual(movement["release_status"], "UNDER_TEST")
 
         self.assertEqual(balance["recorded_receipt_quantity"], "60.000")
         self.assertEqual(balance["material_id"], self.material.id)

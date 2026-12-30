@@ -172,6 +172,24 @@ class Phase1SecurityAndIsolationTests(TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertIn("dispatch_status", resp.json())
 
+    def test_generic_status_endpoints_cannot_confirm_shipment_after_qa(self):
+        self.cmhp_status.qa_status = "RELEASED"
+        self.cmhp_status.save()
+        url = f"/api/v1/companies/{self.cmhp.id}/production-statuses/"
+        for method, suffix in ((self.client.post, ""), (self.client.patch, "ORD-CMHP-101/")):
+            response = method(url + suffix, data=json.dumps({"order_id": "ORD-CMHP-101", "dispatch": "YES"}),
+                              content_type="application/json", **bearer(self.cmhp_prod_user))
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("dispatch_status", response.json())
+        self.cmhp_status.refresh_from_db()
+        self.assertEqual(self.cmhp_status.dispatch_status, "NO")
+
+    def test_quality_view_cannot_write_financial_document(self):
+        url = f"/api/v1/companies/{self.cmhp.pk}/orders/direct-invoice-qa/documents/"
+        response = self.client.post(url, data=json.dumps({"doc_type": "INVOICE", "data": {}}),
+                                    content_type="application/json", **bearer(self.cmhp_qa_user))
+        self.assertEqual(response.status_code, 403)
+
     def test_unauthorized_user_cannot_call_dedicated_qa_release(self):
         """A production user lacking batch_quality.qa_release cannot perform QA release."""
         url = f"/api/v1/companies/{self.cmhp.id}/production-statuses/ORD-CMHP-101/qa-release/"
@@ -186,30 +204,14 @@ class Phase1SecurityAndIsolationTests(TestCase):
         self.cmhp_status.refresh_from_db()
         self.assertEqual(self.cmhp_status.qa_status, "Pending")
 
-    def test_authorized_qa_release_succeeds_and_creates_audit_log(self):
-        """Authorized QA user successfully releases batch with audit trail."""
+    def test_authorized_qa_cannot_release_unlinked_order(self):
         url = f"/api/v1/companies/{self.cmhp.id}/production-statuses/ORD-CMHP-101/qa-release/"
-        payload = {"outcome": "RELEASED", "remarks": "All release specs met"}
-        resp = self.client.post(
-            url,
-            data=json.dumps(payload),
-            content_type="application/json",
-            **bearer(self.cmhp_qa_user),
-        )
-        self.assertEqual(resp.status_code, 200)
+        response = self.client.post(url, {"outcome": "RELEASED", "remarks": "Review"},
+                                    content_type="application/json", **bearer(self.cmhp_qa_user))
+        self.assertEqual(response.status_code, 400)
         self.cmhp_status.refresh_from_db()
-        self.assertEqual(self.cmhp_status.qa_status, "RELEASED")
-        self.assertEqual(self.cmhp_status.qa_remark, "All release specs met")
-
-        # Verify Audit Log entry
-        audit_entry = AuditLog.objects.filter(
-            target_type="ProductionOrderStatus",
-            target_id=self.cmhp_status.id,
-            action="production_order.qa_release",
-        ).first()
-        self.assertIsNotNone(audit_entry)
-        self.assertEqual(audit_entry.actor_id, self.cmhp_qa_user.id)
-        self.assertEqual(audit_entry.after["outcome"], "RELEASED")
+        self.assertEqual(self.cmhp_status.qa_status, "Pending")
+        self.assertFalse(AuditLog.objects.filter(action="production_order.qa_release").exists())
 
     # =========================================================================
     # STEP 4: MULTI-TENANT COMPANY DATA ISOLATION

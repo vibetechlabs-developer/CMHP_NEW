@@ -6,6 +6,36 @@ from apps.companies.models import Company
 from apps.formulas.models import FormulaRevision
 
 
+class ScannedBill(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.PROTECT)
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fingerprint = models.CharField(max_length=64)
+    data = models.JSONField()
+    version = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=20, default="Draft")
+    destination = models.CharField(max_length=255, blank=True)
+    voucher = models.CharField(max_length=255, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["company", "fingerprint"], name="unique_scanned_bill")
+        ]
+
+
+class TallyMapping(models.Model):
+    company = models.OneToOneField(Company, on_delete=models.PROTECT, primary_key=True)
+    destination = models.CharField(max_length=255, unique=True)
+    ledgers = models.JSONField(default=dict)
+    ledger_guids = models.JSONField(default=dict)
+    operators = models.JSONField(default=list)
+    version = models.PositiveIntegerField(default=1)
+
+    def config(self):
+        return {**self.ledgers, "company": self.destination, "operators": self.operators,
+                **({"ledger_guids": self.ledger_guids} if self.ledger_guids else {})}
+
+
 class BatchManufacturingRecord(models.Model):
     """One batch manufacturing record (BMR) per batch plan. It pins the formula
     revision the batch uses and holds the two material slips. It does not
@@ -80,6 +110,7 @@ class BMRDocument(models.Model):
     order_id = models.CharField(max_length=100, db_index=True)
     batch_no = models.CharField(max_length=100, blank=True, default="", db_index=True)
     bmr_type = models.CharField(max_length=50, default="drops")
+    version = models.PositiveIntegerField(default=1)
     data = models.JSONField(default=dict)
     is_draft = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -261,6 +292,7 @@ class OrderDocumentRecord(models.Model):
     class Status(models.TextChoices):
         PENDING = "PENDING", "Pending"
         SAVED = "SAVED", "Saved"
+        CANCELLED = "CANCELLED", "Cancelled"
         COMPLETED = "COMPLETED", "Completed"
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE, null=True, blank=True, related_name="order_documents")
@@ -272,6 +304,7 @@ class OrderDocumentRecord(models.Model):
     sub_type = models.CharField(max_length=100, blank=True, default="", db_index=True)  # e.g., "before_filter", "after_filter", "bulk", "fp"
     title = models.CharField(max_length=255, blank=True, default="")
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.COMPLETED, db_index=True)
+    version = models.PositiveIntegerField(default=1)
     data = models.JSONField(default=dict)
     file = models.FileField(upload_to="order_documents/%Y/%m/", null=True, blank=True)
     is_locked = models.BooleanField(default=False, db_index=True)
@@ -345,9 +378,40 @@ class DispatchRecord(models.Model):
 
     class Meta:
         ordering = ["-dispatched_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "order_id"], name="unique_order_dispatch"),
+        ]
 
     def __str__(self):
         return f"DispatchRecord order={self.order_id} at {self.dispatched_at}"
 
 
 
+
+
+class DispatchLine(models.Model):
+    """Convert an existing reservation into one shipment, never a second deduction."""
+    dispatch = models.ForeignKey(DispatchRecord, related_name="lines", on_delete=models.PROTECT)
+    allocation = models.OneToOneField("quality.FinishedGoodsAllocation", on_delete=models.PROTECT)
+    document = models.ForeignKey(BMRDocument, on_delete=models.PROTECT)
+    batch_number = models.CharField(max_length=100)
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    coa_reference = models.CharField(max_length=255)
+    release_version = models.PositiveIntegerField()
+
+
+class DocumentRevision(models.Model):
+    company = models.ForeignKey(Company, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12)
+    document_id = models.PositiveBigIntegerField()
+    version = models.PositiveIntegerField()
+    payload = models.JSONField()
+    reason = models.TextField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["company", "kind", "document_id", "version"],
+                                    name="unique_document_snapshot"),
+        ]

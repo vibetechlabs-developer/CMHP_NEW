@@ -7,10 +7,12 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import Client, TestCase, TransactionTestCase
+from django.test import Client, TestCase
+from tests.postgres_cases import SerializedPostgresTestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
 from apps.audit.models import AuditLog
+from apps.bmr.models import ProductionOrderStatus
 from apps.catalog.models import UnitOfMeasure
 from apps.common.errors import Conflict
 from apps.companies.models import Company
@@ -612,7 +614,7 @@ class UpdateTests(SalesOrderBase):
     def test_no_op_patch_does_not_bump_or_audit(self):
         created = self.make_sales_order()
         line = created["lines"][0]
-        AuditLog.objects.filter(action="sales_order.updated").delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = self.patch(
             created,
             {
@@ -625,7 +627,7 @@ class UpdateTests(SalesOrderBase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["version"], 1)
-        self.assertEqual(AuditLog.objects.filter(action="sales_order.updated").count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(action="sales_order.updated").count(), 0)
         whitespace = self.patch(created, {"expected_version": 1, "notes": "   "})
         self.assertEqual(whitespace.json()["version"], 1)
 
@@ -673,6 +675,38 @@ class ListTests(SalesOrderBase):
         self.assertEqual(response.status_code, 200, response.content)
         return [row["id"] for row in response.json()["results"]]
 
+    def test_summary_uses_all_matching_orders_regardless_of_page_size(self):
+        response = get_json(
+            self.client_,
+            sales_orders_url(self.company.id)
+            + "?summary=true&page_size=1&order_date_from=2026-01-01&order_date_to=2026-02-28",
+            self.token,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        summary = response.json()
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["pending"], 2)
+        self.assertEqual(Decimal(summary["confirmed_value"]), 0)
+        expected = sum(
+            Decimal(line["line_amount"])
+            for order in (self.q1, self.q2)
+            for line in order["lines"]
+        )
+        self.assertEqual(Decimal(summary["order_value"]), expected)
+
+    def test_list_and_detail_return_the_linked_customer_gst_number(self):
+        self.customer.gst_number = "27AAAAA0000A1Z5"
+        self.customer.save(update_fields=["gst_number"])
+        response = get_json(self.client_, sales_orders_url(self.company.id), self.token)
+        self.assertEqual(response.status_code, 200, response.content)
+        by_id = {row["id"]: row for row in response.json()["results"]}
+        self.assertEqual(by_id[self.q1["id"]]["customer_gst_number"], self.customer.gst_number)
+        self.assertEqual(by_id[self.q2["id"]]["customer_gst_number"], "")
+
+        detail = get_json(self.client_, sales_order_url(self.company.id, self.q1["id"]), self.token)
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertEqual(detail.json()["customer_gst_number"], self.customer.gst_number)
+
     def test_list_stage_updates_without_changing_confirmation_status(self):
         response = self.patch(self.q1, {"status": "PRODUCTION", "expected_version": self.q1["version"]})
         self.assertEqual(response.status_code, 200, response.content)
@@ -688,15 +722,40 @@ class ListTests(SalesOrderBase):
     def test_batch_number_is_company_code_year_and_arrival_sequence(self):
         body = get_json(self.client_, sales_orders_url(self.company.id), self.token).json()
         by_id = {row["id"]: row["batch_number"] for row in body["results"]}
-        self.assertEqual(by_id[self.q1["id"]], "C1-2026-0001")
-        self.assertEqual(by_id[self.q3["id"]], "C1-2026-0002")
-        self.assertEqual(by_id[self.q2["id"]], "C2-2026-0001")
+        self.assertEqual(by_id[self.q1["id"]], "c126001")
+        self.assertEqual(by_id[self.q3["id"]], "c126002")
+        self.assertEqual(by_id[self.q2["id"]], "c226001")
         self.assertEqual(body["results"][0]["customer_name"], "C1 Customer")
 
     def test_default_order_newest_first_and_envelope(self):
         self.assertEqual(self.ids(), [self.q3["id"], self.q2["id"], self.q1["id"]])
         body = get_json(self.client_, sales_orders_url(self.company.id), self.token).json()
         self.assertEqual(body["count"], 3)
+
+    def test_production_completed_filter_uses_real_company_status_before_pagination(self):
+        ProductionOrderStatus.objects.bulk_create([
+            ProductionOrderStatus(
+                company=self.company, order_id=str(self.q1["id"]),
+                production_status="Completed", batch_no="BATCH-001",
+            ),
+            ProductionOrderStatus(
+                company=self.company, order_id=str(self.q2["id"]), production_status="In Process",
+            ),
+            ProductionOrderStatus(
+                company=self.other_company, order_id=str(self.q3["id"]), production_status="Completed",
+            ),
+            ProductionOrderStatus(
+                company=self.company, order_id="local-demo", production_status="Completed",
+            ),
+        ])
+        response = get_json(
+            self.client_, sales_orders_url(self.company.id) + "?production_completed=true&page_size=1", self.token,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body["count"], 1)
+        self.assertEqual([row["id"] for row in body["results"]], [self.q1["id"]])
+        self.assertEqual(body["results"][0]["production_batch_no"], "BATCH-001")
 
     def test_search_reference_and_customer_name(self):
         self.assertEqual(self.ids(f"?search={self.q1['reference']}"), [self.q1["id"]])
@@ -738,8 +797,7 @@ class AdminTests(TestCase):
             self.assertFalse(instance.has_change_permission(None))
 
 
-class ConcurrencyTests(TransactionTestCase):
-    serialized_rollback = True
+class ConcurrencyTests(SerializedPostgresTestCase):
 
     def _setup(self, suffix):
         superuser = make_superuser(f"csadmin{suffix}")

@@ -114,7 +114,8 @@ class GoodsReceiptLineSerializer(serializers.ModelSerializer):
             "unit_code",
             "unit_name",
             "received_quantity",
-            "lot_reference",
+            "lot_reference", "expiry_date", "retest_date",
+            "ar_no",
             "material_code_snapshot",
             "material_name_snapshot",
             "unit_code_snapshot",
@@ -230,7 +231,10 @@ class GoodsReceiptLineInputSerializer(serializers.Serializer):
     source_po_line_id = serializers.IntegerField(required=False)
     material_id = serializers.IntegerField(required=False)
     received_quantity = serializers.DecimalField(max_digits=14, decimal_places=3, min_value=Decimal("0.001"))
+    expiry_date = serializers.DateField(required=False, allow_null=True)
+    retest_date = serializers.DateField(required=False, allow_null=True)
     lot_reference = serializers.CharField(required=False, allow_blank=True, max_length=100)
+    ar_no = serializers.CharField(required=False, allow_blank=True, max_length=100)
     container_type_id = serializers.IntegerField(required=False, allow_null=True)
     container_quantity = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     unit_price = serializers.DecimalField(

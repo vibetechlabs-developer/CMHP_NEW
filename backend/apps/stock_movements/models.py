@@ -22,10 +22,9 @@ class StockMovement(models.Model):
       claim.** This mirrors `GoodsReceipt.company`'s own documented caveat exactly ("purchasing company" only).
       Legal stock ownership, cross-company allocation, and any transfer-of-ownership concept are UNIMPLEMENTED —
       see `docs/shared-store-inventory-plan.md` §2.
-    - **No QC/release/hold field exists anywhere on this model.** `IncomingInspection` submission does not, and
-      must never be read to, change anything here. Release status must be described as "Not tracked" at the API
-      layer — never as a computed `0`, never as "held," never as "rejected." Modelling a fake zero would imply a
-      release concept exists; it does not.
+    - **Lot QC status is tracked separately.** The ledger movement stays
+      immutable. A related LotQualityStatus row records the current state
+      and controls whether the receipt quantity is eligible for issue.
     - **No reservation, issue, consumption, return, or requisition-fulfilment concept exists anywhere here.**
       A `MaterialRequisition`/`BatchPlan` is never referenced by this model at all in this task.
     - **No location field.** `GoodsReceiptLine` (the source of every field below) does not capture a
@@ -148,9 +147,9 @@ class LotQualityStatus(models.Model):
     APPROVED lots are issue-eligible. UNDER_TEST / ON_HOLD / REJECTED lots
     are excluded from the posting cap used by `post_material_issue`.
     Newly posted goods receipts start as UNDER_TEST (quarantine) until
-    incoming QC approves them. Missing row is treated as APPROVED so
-    historical receipts stay issuable until an explicit quarantine/reject
-    decision is recorded.
+    incoming QC approves them. Missing decisions quarantine historical
+    balances. Approval also requires current dates, supplier lot identity
+    and submitted inspection evidence before an issue may consume stock.
     """
 
     class Status(models.TextChoices):
@@ -162,7 +161,7 @@ class LotQualityStatus(models.Model):
     stock_movement = models.OneToOneField(
         StockMovement, on_delete=models.CASCADE, related_name="quality_status"
     )
-    status = models.CharField(max_length=20, choices=Status.choices, default=Status.APPROVED)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNDER_TEST)
     ar_no = models.CharField(max_length=100, blank=True)
     chemist = models.CharField(max_length=255, blank=True)
     remarks = models.CharField(max_length=2000, blank=True)
@@ -178,6 +177,11 @@ class LotQualityStatus(models.Model):
 
     def __str__(self):
         return f"LotQualityStatus movement={self.stock_movement_id} {self.status}"
+
+
+class AnalyticalReportSequence(models.Model):
+    code = models.CharField(max_length=2, primary_key=True)
+    last_number = models.PositiveBigIntegerField(default=0)
 
 
 class MaterialIssue(models.Model):
@@ -643,3 +647,17 @@ class CutoverStockDraft(models.Model):
     def __str__(self):
         return f"CutoverStockDraft #{self.pk} for {self.material.code}: {self.quantity}"
 
+
+
+class IssueLotAllocation(models.Model):
+    """Receipt movement PK is the stable internal lot identity."""
+    issue = models.ForeignKey(MaterialIssueMovement, on_delete=models.PROTECT, related_name="lot_splits")
+    receipt = models.ForeignKey(StockMovement, on_delete=models.PROTECT, related_name="issue_splits")
+    quantity = models.DecimalField(max_digits=14, decimal_places=3)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["issue", "receipt"], name="unique_issue_receipt_split"),
+            models.CheckConstraint(condition=models.Q(quantity__gt=0), name="positive_issue_split"),
+        ]

@@ -3,6 +3,10 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { formatDateDDMMYYYY, toIsoDate } from './bmrDateUtils'
 import { productionService } from './productionService'
+import { listBatchPlans } from '../manufacturing/batchPlansService'
+import AppDateField from '../../components/AppDateField'
+import SignDateField from '../../components/SignDateField'
+import { triggerSlipPrint } from '../../utils/slipPrintService'
 import {
   getBmrTemplate,
   normalizeProductTypeKey,
@@ -15,14 +19,19 @@ import { selectActiveCompanyKey } from '../../utils/companySelectors'
 import cmhpLogo from '../../assets/cmhp_bmr_logo.png'
 import masterCopyImg from '../../assets/cmhp_master_copy.png'
 import masterOilImg from '../../assets/cmhp_master_oil.png'
+import DocumentScaleWrapper from '../../components/DocumentScaleWrapper'
+import { usePageAccess } from '../../hooks/usePageAccess'
 import './BmrForm.css'
 
-export default function BmrForm({ readOnly = false, initialOrderId = null, onBack = null } = {}) {
+export default function BmrForm({ readOnly: propReadOnly = false, initialOrderId = null, onBack = null } = {}) {
+  const { canEdit } = usePageAccess()
+  const readOnly = Boolean(propReadOnly || !canEdit('production'))
   const navigate = useNavigate()
   const { orderId: paramOrderId } = useParams()
   const [searchParams] = useSearchParams()
 
   const queryOrderId = searchParams.get('orderId') || ''
+  const orderLineId = searchParams.get('orderLineId') || ''
   const queryType = searchParams.get('productType') || searchParams.get('dosageForm') || searchParams.get('type') || ''
   const productId = searchParams.get('productId') || ''
   const productCode = searchParams.get('productCode') || ''
@@ -48,7 +57,9 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
 
   const [currentOrder, setCurrentOrder] = useState(null)
   const [activeSection, setActiveSection] = useState(1)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [loading, setLoading] = useState(true)
+  const revision = useRef({ queue: Promise.resolve() })
   const [saving, setSaving] = useState(false)
   const [saveFeedback, setSaveFeedback] = useState('')
   const [printCurrentOnly, setPrintCurrentOnly] = useState(false)
@@ -87,7 +98,12 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
   // Normalization
   const normalizeData = useMemo(() => {
     if (template?.normalizeData) {
-      return (raw, ord) => template.normalizeData(raw, ord)
+      return (raw, ord) => {
+        const normalized = template.normalizeData(raw, ord)
+        return ord?.official_batch_number
+          ? { ...normalized, header: { ...normalized.header, batch_no: ord.official_batch_number } }
+          : normalized
+      }
     }
     return (raw) => raw || {}
   }, [template])
@@ -112,17 +128,34 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
     if (readOnly || !currentOrder?.id) return
     try {
       const normalized = normalizeData(updatedData, currentOrder)
-      await productionService.saveBmr({
+      const state = revision.current
+      if (state.final && !state.reason) {
+        state.reason = window.prompt('Reason for reopening the finalized BMR')?.trim()
+        if (!state.reason) return false
+      }
+      state.queue = state.queue.then(async () => {
+        if (state !== revision.current) throw new Error('Document changed')
+        const result = await productionService.saveBmr({
+        expectedVersion: state.version,
+        amendmentReason: state.reason,
         orderId: currentOrder.id,
         batchNo: currentOrder.batch_no || normalized.header?.batch_no,
         bmrType: template?.bmrType || 'drops',
         data: normalized,
         isDraft,
+        })
+        state.version = result.version
+        state.final = !isDraft
+        state.reason = ''
       })
+      await state.queue
       setSaveFeedback(`Saved at ${new Date().toLocaleTimeString()} ✓`)
       setTimeout(() => setSaveFeedback(''), 3000)
+    return true
     } catch (err) {
+      setSaveFeedback('Server save failed. Reload before continuing.')
       console.error('Failed saving BMR:', err)
+      return false
     }
   }
 
@@ -133,7 +166,6 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
         ...(prev || {}),
         header: { ...(prev?.header || {}), [field]: val },
       }
-      persistToRedux(next, true)
       return next
     })
   }
@@ -143,7 +175,6 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
       const footers = [...(prev?.footers || [])]
       footers[pageIdx] = { ...(footers[pageIdx] || {}), [field]: val }
       const next = { ...(prev || {}), footers }
-      persistToRedux(next, true)
       return next
     })
   }
@@ -154,7 +185,6 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
         ...(prev || {}),
         [pageKey]: { ...(prev?.[pageKey] || {}), [field]: val },
       }
-      persistToRedux(next, true)
       return next
     })
   }
@@ -234,6 +264,30 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
           order = allOrders?.[0] || null
         }
 
+        const companyId = Number(order?.company_id || order?.company?.id || order?.company)
+        const salesOrderId = String(order?.id || '')
+        const targetProductId = Number(productId || order?.product_id)
+        if (companyId && /^[1-9][0-9]*$/.test(salesOrderId) &&
+            (!orderId || salesOrderId === String(orderId)) && (targetProductId || orderLineId)) {
+          try {
+            const plans = await listBatchPlans(companyId, {
+              order: salesOrderId,
+              ...(targetProductId ? { product: targetProductId } : {}),
+              ...(orderLineId ? { order_line: orderLineId } : {}),
+              page_size: 2,
+            })
+            const matches = plans.results || []
+            const plan = matches.length === 1
+              ? matches[0]
+              : matches.find((entry) => entry.official_batch_number && entry.official_batch_number === order.batch_no)
+            if (plan?.official_batch_number) {
+              order = { ...order, batch_no: plan.official_batch_number, official_batch_number: plan.official_batch_number }
+            }
+          } catch (err) {
+            console.warn('Could not load the official batch number:', err?.message)
+          }
+        }
+
         if (!isMounted) return
         setCurrentOrder(order)
 
@@ -243,6 +297,8 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
           if (tmpl) {
             const bmrType = tmpl.bmrType
             const bmrRes = await productionService.getBmr(order.id, order.batch_no, bmrType)
+            if (!isMounted) return
+            revision.current = { queue: Promise.resolve(), version: bmrRes?.version, final: bmrRes?.isDraft === false }
             const existing = (bmrRes && bmrRes.data !== undefined) ? bmrRes.data : bmrRes
             const normalizer = tmpl.normalizeData
             const normalized = normalizer(existing, order)
@@ -265,7 +321,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
     return () => {
       isMounted = false
     }
-  }, [orderId, productId, productCode, bmrNo, queryType, slugType, isTejActive])
+  }, [orderId, orderLineId, productId, productCode, bmrNo, queryType, slugType, isTejActive])
 
   // Explicit Save & Complete Actions
   const handleSaveDraft = async () => {
@@ -276,13 +332,13 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
 
   const handleMarkComplete = async () => {
     setSaving(true)
+    if (!await persistToRedux(data, false)) { setSaving(false); return }
     if (currentOrder?.id) {
       await productionService.updateProduction({
         id: currentOrder.id,
         bmr_status: 'YES',
       })
     }
-    await persistToRedux(data, false)
     setSaving(false)
     setSaveFeedback('✓ BMR Completed and Status set to YES!')
     setTimeout(() => setSaveFeedback(''), 4000)
@@ -307,13 +363,25 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
   // Print Handlers
   const handlePrintFull = () => {
     setPrintCurrentOnly(false)
-    setTimeout(() => window.print(), 150)
+    setTimeout(async () => {
+      const el = document.querySelector('.bmr-print-only-container')
+      if (el) {
+        await triggerSlipPrint(el, { title: `${productName || 'BMR'} - Full Record` })
+      } else {
+        window.print()
+      }
+    }, 150)
   }
 
   const handlePrintCurrent = () => {
     setPrintCurrentOnly(true)
-    setTimeout(() => {
-      window.print()
+    setTimeout(async () => {
+      const el = document.querySelector('.bmr-print-only-container')
+      if (el) {
+        await triggerSlipPrint(el, { title: `${productName || 'BMR'} - Section ${activeSection}` })
+      } else {
+        window.print()
+      }
       setPrintCurrentOnly(false)
     }, 150)
   }
@@ -409,6 +477,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
           className="bmr-date-picker-icon no-print"
           title="Choose date"
           onClick={openCalendar}
+          style={{ cursor: 'pointer' }}
         >
           📅
         </span>
@@ -420,11 +489,11 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
           style={{
             position: 'absolute',
             opacity: 0,
-            width: 0,
-            height: 0,
-            pointerEvents: 'none',
+            width: '20px',
+            height: '20px',
+            right: 0,
             bottom: 0,
-            left: 0,
+            cursor: readOnly || disabled ? 'default' : 'pointer',
           }}
           value={toIsoDate(value)}
           onChange={(e) => {
@@ -436,21 +505,26 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
   }
 
   const renderYesNo = (val, onToggle) => (
-    <div className="bmr-yes-no-group">
-      <button
-        type="button"
-        className={`bmr-yn-btn ${val === 'Yes' ? 'active-yes' : ''}`}
-        onClick={() => onToggle('Yes')}
-      >
-        Yes
-      </button>
-      <button
-        type="button"
-        className={`bmr-yn-btn ${val === 'No' ? 'active-no' : ''}`}
-        onClick={() => onToggle('No')}
-      >
-        No
-      </button>
+    <div className="bmr-yes-no-wrap">
+      <div className="bmr-yes-no-group no-print">
+        <button
+          type="button"
+          className={`bmr-yn-btn ${val === 'Yes' ? 'active-yes' : ''}`}
+          onClick={() => onToggle('Yes')}
+        >
+          Yes
+        </button>
+        <button
+          type="button"
+          className={`bmr-yn-btn ${val === 'No' ? 'active-no' : ''}`}
+          onClick={() => onToggle('No')}
+        >
+          No
+        </button>
+      </div>
+      <span className="print-only bmr-yes-no-print-val" style={{ fontWeight: 'normal', fontSize: '8.5pt' }}>
+        {val === 'Yes' ? 'Yes' : val === 'No' ? 'No' : 'Yes/No'}
+      </span>
     </div>
   )
 
@@ -547,6 +621,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
               <input
                 className="bmr-grid-input"
                 value={data.header?.batch_no || ''}
+                readOnly={readOnly || Boolean(currentOrder?.official_batch_number)}
                 onChange={(e) => updateHeader('batch_no', e.target.value)}
               />
             </div>
@@ -619,6 +694,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
               <input
                 className="bmr-grid-input"
                 value={data.header?.batch_no || ''}
+                readOnly={readOnly || Boolean(currentOrder?.official_batch_number)}
                 onChange={(e) => updateHeader('batch_no', e.target.value)}
               />
             </div>
@@ -779,6 +855,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
       renderFooter,
       renderYesNo,
       BmrDateField,
+      SignDateField,
     })
   }, [template, data])
 
@@ -832,7 +909,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
 
           {currentOrder && (
             <div className="bmr-order-pill">
-              Order #{currentOrder.number || currentOrder.id} • {currentOrder.product_name} (Batch: {currentOrder.batch_no || 'N/A'})
+              Order #{currentOrder.number || currentOrder.id} • {currentOrder.product_name} (Batch: {data.header?.batch_no || currentOrder.batch_no || 'N/A'})
             </div>
           )}
 
@@ -903,10 +980,25 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
         </div>
       </div>
 
+      {/* Mobile Step Navigator Toggle */}
+      <div className="bmr-mobile-nav-toggle no-print">
+        <button
+          type="button"
+          className="bmr-mobile-nav-btn"
+          onClick={() => setMobileNavOpen((prev) => !prev)}
+          aria-expanded={mobileNavOpen}
+        >
+          <span className="bmr-mobile-nav-label">
+            📑 Section {activeSection}/{totalPages}: {sections[activeSection - 1]?.title || 'Section'}
+          </span>
+          <span className="bmr-mobile-nav-arrow">{mobileNavOpen ? '▲ Close Steps' : '▼ View All Steps'}</span>
+        </button>
+      </div>
+
       {/* SECTION-WISE WORKSPACE LAYOUT (Left Step Navigator + Active Form Page) */}
       <div className="bmr-layout no-print">
         {/* LEFT STEP NAVIGATOR */}
-        <aside className="bmr-sidebar-nav">
+        <aside className={`bmr-sidebar-nav ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="bmr-nav-header">
             <span>BMR Sections ({completedCount}/{totalPages})</span>
             <span style={{ fontSize: 11, fontWeight: 700, color: '#0284c7' }}>
@@ -927,6 +1019,8 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
                   onClick={() => {
                     persistToRedux(data, true)
                     setActiveSection(sec.id)
+                    setMobileNavOpen(false)
+                    window.scrollTo({ top: 0, behavior: 'smooth' })
                   }}
                 >
                   <div className="bmr-nav-item-title">
@@ -945,9 +1039,11 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
 
         {/* ACTIVE SECTION CONTENT */}
         <main className="bmr-main-content">
-          <div className="bmr-interactive-screen-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
-            {pageRenderers[activeSection - 1] && pageRenderers[activeSection - 1]()}
-          </div>
+          <DocumentScaleWrapper pageWidth={794} defaultFit={true}>
+            <div className="bmr-interactive-screen-sheet" style={readOnly ? { pointerEvents: 'none', userSelect: 'text' } : {}}>
+              {pageRenderers[activeSection - 1] && pageRenderers[activeSection - 1]()}
+            </div>
+          </DocumentScaleWrapper>
 
           {/* BOTTOM SECTION NAVIGATION */}
           <div className="bmr-bottom-nav">
@@ -960,7 +1056,7 @@ export default function BmrForm({ readOnly = false, initialOrderId = null, onBac
               ← Previous Section
             </button>
 
-            <span style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>
+            <span className="bmr-bottom-pager-label" style={{ fontSize: 13, fontWeight: 700, color: '#475569' }}>
               Section {activeSection} of {totalPages} — {sections[activeSection - 1]?.title}
             </span>
 

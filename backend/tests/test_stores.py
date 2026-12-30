@@ -460,12 +460,12 @@ class StoreDetailTests(StoreManagementTestCase):
 
     def test_patch_noop_creates_no_audit_entry(self):
         store = make_store("MAIN", name="Main Store")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_, store_url(store.id), {"name": "Main Store"}, self.superuser_token
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="store", target_id=store.id).count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="store", target_id=store.id).count(), 0)
 
     def test_patch_allowed_even_when_store_inactive(self):
         store = make_store("MAIN", is_active=False)
@@ -489,10 +489,10 @@ class StoreActivateDeactivateTests(StoreManagementTestCase):
     def test_deactivate_is_idempotent_no_duplicate_audit(self):
         store = make_store("MAIN")
         post_json(self.client_, deactivate_url(store.id), {}, self.superuser_token)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(self.client_, deactivate_url(store.id), {}, self.superuser_token)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(AuditLog.objects.filter(target_type="store", target_id=store.id).count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="store", target_id=store.id).count(), 0)
 
     def test_deactivate_does_not_cascade(self):
         store = make_store("MAIN")

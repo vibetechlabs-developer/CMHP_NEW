@@ -348,7 +348,14 @@ class MyPermissionsTests(TestCase):
         response = client.get(my_permissions_url(self.company_a.id), **bearer(access))
         self.assertEqual(response.status_code, 404)
 
-    def test_no_staff_or_superuser_bypass(self):
+    def test_staff_does_not_bypass_and_superuser_gets_full_permissions(self):
+        staff_user = make_user("staffer", is_staff=True)
+        CompanyMembership.objects.create(user=staff_user, company=self.company_a)
+        staff_token = login(csrf_client(), "staffer")["access"]
+        staff_res = Client().get(my_permissions_url(self.company_a.id), **bearer(staff_token))
+        self.assertEqual(staff_res.status_code, 200)
+        self.assertEqual(staff_res.json()["permissions"], [])
+
         superuser = User.objects.create_superuser(
             username="admin", email="admin@example.com", password=PASSWORD, is_staff=True
         )
@@ -359,7 +366,7 @@ class MyPermissionsTests(TestCase):
             my_permissions_url(self.company_a.id), **bearer(body["access"])
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["permissions"], [])
+        self.assertTrue(len(response.json()["permissions"]) > 0)
 
 
 class RefreshTests(TestCase):

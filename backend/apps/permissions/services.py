@@ -2,14 +2,24 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from apps.audit.services import record
+from apps.companies.models import CompanyMembership
 from apps.permissions.models import (
     CompanyRole,
     MembershipRole,
     PermissionDefinition,
     StoreRole,
     StoreRoleAssignment,
+    UserPageAccess,
     normalize_permission_code,
 )
+from apps.permissions.page_registry import (
+    ALL_PAGE_KEYS,
+    INVENTORY_PAGE_KEYS,
+    PAGE_MAP,
+    ROLE_LABELS,
+    get_role_defaults,
+)
+from apps.stores.models import SharedStore, StoreMembership
 
 ROLE_TRACKED_FIELDS = ["name", "description"]
 
@@ -18,20 +28,210 @@ def _role_snapshot(role):
     return {field: getattr(role, field) for field in ROLE_TRACKED_FIELDS}
 
 
+def _page_access_granted_codes(user):
+    """Return all permission codes granted to `user` via their UserPageAccess rows."""
+    entries = UserPageAccess.objects.filter(user=user).filter(
+        can_view=True
+    ) | UserPageAccess.objects.filter(user=user, can_edit=True)
+    granted = set()
+    for entry in entries.distinct():
+        page = PAGE_MAP.get(entry.page_key)
+        if not page:
+            continue
+        if entry.can_edit:
+            granted.update(page["view_codes"])
+            granted.update(page["edit_codes"])
+        elif entry.can_view:
+            granted.update(page["view_codes"])
+    return granted
+
+
+def user_has_page_access(user, page_key, *, edit=False):
+    """Return True if `user` has View (or Edit when `edit=True`) access on `page_key`."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if not user.is_active:
+        return False
+    if user.is_superuser:
+        return True
+    if page_key not in PAGE_MAP:
+        return False
+    row = (
+        UserPageAccess.objects.filter(user=user, page_key=page_key)
+        .values("can_view", "can_edit")
+        .first()
+    )
+    if row is None:
+        return False
+    if edit:
+        return bool(row["can_edit"])
+    return bool(row["can_view"] or row["can_edit"])
+
+
+def get_user_page_access_map(user):
+    """Return `{page_key: 'none'|'view'|'edit'}` for every registered page."""
+    if getattr(user, "is_superuser", False):
+        return {page_key: "edit" for page_key in ALL_PAGE_KEYS}
+    rows = {
+        row["page_key"]: row
+        for row in UserPageAccess.objects.filter(user=user).values("page_key", "can_view", "can_edit")
+    }
+    result = {}
+    for page_key in ALL_PAGE_KEYS:
+        row = rows.get(page_key)
+        if row and row["can_edit"]:
+            result[page_key] = "edit"
+        elif row and row["can_view"]:
+            result[page_key] = "view"
+        else:
+            result[page_key] = "none"
+    return result
+
+
+def get_me_page_access_payload(user):
+    """Payload for GET /api/v1/me/page-access/."""
+    is_super = bool(getattr(user, "is_superuser", False))
+    full_map = get_user_page_access_map(user)
+    pages = {k: v for k, v in full_map.items() if v in ("view", "edit")}
+    role_code = "ADMIN" if is_super else (getattr(user, "role", "") or "")
+    has_inventory = is_super or any(k in pages for k in INVENTORY_PAGE_KEYS)
+    return {
+        "is_superuser": is_super,
+        "role": role_code,
+        "role_label": ROLE_LABELS.get(role_code, role_code or "User"),
+        "pages": pages,
+        "has_inventory_access": has_inventory,
+    }
+
+
+@transaction.atomic
+def seed_user_page_access(user, role_code=None, actor=None, *, sync_store=True):
+    """Seed UserPageAccess entries for `user` from the role's default matrix."""
+    effective_role = role_code if role_code is not None else getattr(user, "role", "")
+    defaults = get_role_defaults(effective_role)
+    for page_key, level in defaults.items():
+        UserPageAccess.objects.update_or_create(
+            user=user,
+            page_key=page_key,
+            defaults={
+                "can_view": level in ("view", "edit"),
+                "can_edit": level == "edit",
+                "updated_by": actor,
+            },
+        )
+    has_inv = bool(getattr(user, "is_superuser", False)) or any(
+        defaults.get(k) in ("view", "edit") for k in INVENTORY_PAGE_KEYS
+    )
+    user.page_access_configured = True
+    if sync_store:
+        user.common_inventory_access = has_inv
+        user.save(update_fields=["page_access_configured", "common_inventory_access", "updated_at"])
+        if has_inv:
+            active_stores = list(SharedStore.objects.filter(is_active=True).order_by("id"))
+            if len(active_stores) == 1 and not StoreMembership.objects.filter(
+                user=user, is_active=True
+            ).exists():
+                from apps.stores.services import assign_store_membership
+
+                assign_store_membership(actor=actor or user, user=user, store=active_stores[0])
+        else:
+            from apps.stores.services import deactivate_store_membership
+
+            for sm in StoreMembership.objects.filter(user=user, is_active=True).select_related("store"):
+                deactivate_store_membership(actor=actor or user, membership=sm)
+    else:
+        user.save(update_fields=["page_access_configured", "updated_at"])
+    return defaults
+
+
+@transaction.atomic
+def update_user_page_access(*, actor, target_user, pages_dict, store_id=None):
+    """Validate and update `target_user`'s page access, audit before -> after, and sync store membership."""
+    if not isinstance(pages_dict, dict):
+        raise ValidationError({"pages": "pages must be an object mapping page_key to 'none'|'view'|'edit'."})
+
+    unknown_keys = sorted(set(pages_dict.keys()) - set(ALL_PAGE_KEYS))
+    if unknown_keys:
+        raise ValidationError({"pages": f"Unknown page key(s): {', '.join(unknown_keys)}"})
+
+    valid_levels = {"none", "view", "edit"}
+    invalid_values = {
+        k: v for k, v in pages_dict.items() if not isinstance(v, str) or v not in valid_levels
+    }
+    if invalid_values:
+        raise ValidationError(
+            {"pages": f"Invalid access level(s): {invalid_values}. Must be 'none', 'view', or 'edit'."}
+        )
+
+    before = get_user_page_access_map(target_user)
+    next_map = dict(before)
+    next_map.update(pages_dict)
+
+    has_inventory = any(next_map.get(k) in ("view", "edit") for k in INVENTORY_PAGE_KEYS)
+    active_stores = list(SharedStore.objects.filter(is_active=True).order_by("code", "id"))
+    active_memberships = list(
+        StoreMembership.objects.filter(
+            user=target_user, is_active=True, store__is_active=True
+        ).select_related("store")
+    )
+
+    from apps.stores.services import assign_store_membership, deactivate_store_membership
+
+    if has_inventory:
+        if store_id is not None:
+            store = SharedStore.objects.filter(pk=store_id, is_active=True).first()
+            if store is None:
+                raise ValidationError({"store_id": "Selected shared store was not found or is inactive."})
+            assign_store_membership(actor=actor, user=target_user, store=store)
+        elif not active_memberships:
+            if len(active_stores) == 1:
+                assign_store_membership(actor=actor, user=target_user, store=active_stores[0])
+            elif len(active_stores) > 1:
+                raise ValidationError(
+                    {"store_id": "Select a shared store for Common Inventory access."}
+                )
+    else:
+        for sm in StoreMembership.objects.filter(user=target_user, is_active=True).select_related("store"):
+            deactivate_store_membership(actor=actor, membership=sm)
+
+    if not getattr(target_user, "is_superuser", False):
+        for page_key in ALL_PAGE_KEYS:
+            level = next_map.get(page_key, "none")
+            UserPageAccess.objects.update_or_create(
+                user=target_user,
+                page_key=page_key,
+                defaults={
+                    "can_view": level in ("view", "edit"),
+                    "can_edit": level == "edit",
+                    "updated_by": actor,
+                },
+            )
+
+    target_user.page_access_configured = True
+    target_user.common_inventory_access = bool(getattr(target_user, "is_superuser", False) or has_inventory)
+    target_user.save(update_fields=["page_access_configured", "common_inventory_access", "updated_at"])
+
+    after = get_user_page_access_map(target_user)
+    if before != after:
+        record(
+            actor=actor,
+            action="user.page_access_updated",
+            target_type="user",
+            target_id=target_user.id,
+            before=before,
+            after=after,
+        )
+    return after
+
+
 def effective_permission_codes(user, company):
-    """The set of permission codes `user` currently holds within `company`.
+    """The set of COMPANY-scope permission codes `user` currently holds within `company`.
 
-    Deny by default: returns an empty frozenset unless the user, the
-    company, at least one membership row, at least one role assignment,
-    the assigned role, and the permission definition are *all* active.
-    Anonymous users and users with no membership in this company get an
-    empty result. is_staff/is_superuser are never consulted - matching
-    apps.companies.services.active_companies_for_user, Django-admin access
-    is unrelated to business permissions.
-
-    A single query (with `.distinct()`), so checking one company's
-    permissions never costs more than one round trip regardless of how
-    many roles/permissions are involved.
+    Deny by default: requires active user, active company, and active
+    CompanyMembership. Superusers with membership receive all active COMPANY
+    permission codes. Users with `page_access_configured=True` receive the
+    codes granted by their UserPageAccess ticks. Legacy unconfigured test
+    users fall back to active CompanyRole assignments.
     """
     if user is None or not getattr(user, "is_authenticated", False):
         return frozenset()
@@ -39,6 +239,36 @@ def effective_permission_codes(user, company):
         return frozenset()
     if company is None or not company.is_active:
         return frozenset()
+
+    if user.is_superuser:
+        has_membership = CompanyMembership.objects.filter(
+            user=user, company=company, is_active=True
+        ).exists()
+        if not has_membership:
+            return frozenset()
+        return frozenset(
+            PermissionDefinition.objects.filter(
+                is_active=True,
+                scope=PermissionDefinition.Scope.COMPANY,
+            ).values_list("code", flat=True)
+        )
+
+    if getattr(user, "page_access_configured", False):
+        has_membership = CompanyMembership.objects.filter(
+            user=user, company=company, is_active=True
+        ).exists()
+        if not has_membership:
+            return frozenset()
+        granted = _page_access_granted_codes(user)
+        if not granted:
+            return frozenset()
+        return frozenset(
+            PermissionDefinition.objects.filter(
+                is_active=True,
+                scope=PermissionDefinition.Scope.COMPANY,
+                code__in=granted,
+            ).values_list("code", flat=True)
+        )
 
     codes = (
         PermissionDefinition.objects.filter(
@@ -63,29 +293,43 @@ def user_has_permission(user, company, permission_code):
 
 
 def effective_store_permission_codes(user, store):
-    """The set of STORE-scope permission codes `user` currently holds
-    within `store`. Structurally identical to effective_permission_codes()
-    above (see there for the deny-by-default/single-query reasoning) -
-    kept as a separate function, not a shared parametrised one, because
-    the two traverse entirely different relation paths (company_roles vs
-    store_roles) and a shared implementation would need reflection-style
-    field-name lookups that would be harder to read than the duplication.
-
-    `scope=STORE` here (mirroring `scope=COMPANY` above) means a
-    permission that was ever incorrectly attached to a CompanyRole (e.g.
-    through a bulk-write ORM bypass that skips PermissionDefinition
-    scope validation) is never resolved here regardless - this path only
-    ever traverses `store_roles`, which only `StoreRole` populates.
-    Company membership/role never grants any result here, and vice versa:
-    neither model nor query in this function ever references
-    Company/CompanyMembership/CompanyRole.
-    """
+    """The set of STORE-scope permission codes `user` currently holds within `store`."""
     if user is None or not getattr(user, "is_authenticated", False):
         return frozenset()
     if not user.is_active:
         return frozenset()
     if store is None or not store.is_active:
         return frozenset()
+
+    if user.is_superuser:
+        has_membership = StoreMembership.objects.filter(
+            user=user, store=store, is_active=True
+        ).exists()
+        if not has_membership:
+            return frozenset()
+        return frozenset(
+            PermissionDefinition.objects.filter(
+                is_active=True,
+                scope=PermissionDefinition.Scope.STORE,
+            ).values_list("code", flat=True)
+        )
+
+    if getattr(user, "page_access_configured", False):
+        has_membership = StoreMembership.objects.filter(
+            user=user, store=store, is_active=True
+        ).exists()
+        if not has_membership:
+            return frozenset()
+        granted = _page_access_granted_codes(user)
+        if not granted:
+            return frozenset()
+        return frozenset(
+            PermissionDefinition.objects.filter(
+                is_active=True,
+                scope=PermissionDefinition.Scope.STORE,
+                code__in=granted,
+            ).values_list("code", flat=True)
+        )
 
     codes = (
         PermissionDefinition.objects.filter(
@@ -110,26 +354,36 @@ def store_user_has_permission(user, store, permission_code):
 
 
 def user_has_permission_in_any_store(user, permission_code):
-    """Whether `user` holds `permission_code` in at least one store they
-    currently have active membership in - used for resources that are
-    shared across stores (Task 07B's material catalog), where access is
-    gated by "does this user have the right permission *somewhere*", not
-    by a specific store_id from the URL (the catalog itself has none).
-
-    Deny by default, same requirements as effective_store_permission_codes()
-    (active user, active store, active membership, active assignment,
-    active role, active permission, scope=STORE) - just existence-checked
-    across every store at once instead of returning the set for one. A
-    single query (`.exists()`), so this stays cheap regardless of how many
-    stores the user belongs to. Company membership/role is never
-    consulted - this can only ever be satisfied through store access.
-    """
+    """Whether `user` holds `permission_code` in at least one active store they belong to."""
     if user is None or not getattr(user, "is_authenticated", False):
         return False
     if not user.is_active:
         return False
 
     normalized = normalize_permission_code(permission_code)
+
+    if user.is_superuser:
+        return PermissionDefinition.objects.filter(
+            code=normalized,
+            is_active=True,
+            scope=PermissionDefinition.Scope.STORE,
+        ).exists()
+
+    if getattr(user, "page_access_configured", False):
+        has_any_store = StoreMembership.objects.filter(
+            user=user, is_active=True, store__is_active=True
+        ).exists()
+        if not has_any_store:
+            return False
+        granted = _page_access_granted_codes(user)
+        if normalized not in granted:
+            return False
+        return PermissionDefinition.objects.filter(
+            code=normalized,
+            is_active=True,
+            scope=PermissionDefinition.Scope.STORE,
+        ).exists()
+
     return PermissionDefinition.objects.filter(
         code=normalized,
         is_active=True,

@@ -420,6 +420,46 @@ class UserCreateTests(UserManagementTestCase):
         user = User.objects.get(username="lonewolf")
         self.assertEqual(CompanyMembership.objects.filter(user=user).count(), 0)
 
+    def test_create_assigns_multiple_roles_to_the_selected_company(self):
+        company = make_company("MULTI")
+        roles = [make_role(company, code) for code in ("STORE", "MANAGER")]
+        response = post_json(
+            self.client_, USERS_URL,
+            {
+                "username": "multi_role",
+                "email": "multi_role@example.com",
+                "initial_password": "another-strong-pass-1",
+                "company_id": company.id,
+                "role_ids": [role.id for role in roles],
+            },
+            self.superuser_token,
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        membership = CompanyMembership.objects.get(user_id=response.json()["id"], company=company)
+        self.assertSetEqual(
+            set(MembershipRole.objects.filter(membership=membership, is_active=True).values_list("role_id", flat=True)),
+            {role.id for role in roles},
+        )
+
+    def test_create_rejects_other_company_role_without_creating_user(self):
+        company = make_company("PRIMARY")
+        own_role = make_role(company, "STORE")
+        other_role = make_role(make_company("OTHER"), "MANAGER")
+        response = post_json(
+            self.client_, USERS_URL,
+            {
+                "username": "invalid_roles",
+                "email": "invalid_roles@example.com",
+                "initial_password": "another-strong-pass-1",
+                "company_id": company.id,
+                "role_ids": [own_role.id, other_role.id],
+            },
+            self.superuser_token,
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("role_ids", response.json())
+        self.assertFalse(User.objects.filter(username="invalid_roles").exists())
+
     def test_create_writes_audit_entry_without_password(self):
         post_json(
             self.client_,
@@ -490,14 +530,14 @@ class UserUpdateTests(UserManagementTestCase):
         self.assertEqual(response.status_code, 400)
 
     def test_patch_noop_creates_no_audit_entry(self):
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         patch_json(
             self.client_,
             user_url(self.target.id),
             {"first_name": self.target.first_name},
             self.superuser_token,
         )
-        self.assertEqual(AuditLog.objects.filter(target_type="user", target_id=self.target.id).count(), 0)
+        self.assertEqual(AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="user", target_id=self.target.id).count(), 0)
 
     def test_patch_creates_audit_entry_with_before_after(self):
         patch_json(

@@ -9,16 +9,19 @@ import PurchaseOrderModal from '../inventory/components/PurchaseOrderModal'
 import IssueToProductionModal from './IssueToProductionModal'
 import BmrBatchCardModal from './BmrBatchCardModal'
 import { updateRevision, buildRevisionLinesPayload, searchMaterials } from './formulasService'
-import { getMyStores } from '../store/storeService'
+import { getMyStores, listStockMovements } from '../store/storeService'
 import { getAvailableToIssue, createMaterialIssue, postMaterialIssue, listMaterialIssues } from '../store/materialIssueService'
 import api from '../../api/axios'
 import { listPurchaseOrders } from '../inventory/purchasingService'
-import { listBatchPlans } from '../manufacturing/batchPlansService'
-import { controlSamplesService } from '../inventory/controlSamplesService'
 import { finishedGoodsService } from '../inventory/finishedGoodsService'
 import { getErrorMessage } from '../../utils/errors'
 import './ProductionRawMaterialCalculator.css'
 import { getCompanyBranding, isTejBiocare } from '../../utils/companyBranding.js'
+
+function getPersistedLineId(id) {
+  const lineId = typeof id === 'string' ? Number(id) : id
+  return Number.isSafeInteger(lineId) && lineId > 0 ? lineId : null
+}
 
 // Robust unit conversion utility between volumetric and mass units
 export function convertQuantity(value, fromUnit, toUnit) {
@@ -106,6 +109,11 @@ export default function ProductionRawMaterialCalculator({
   const [targetAlcoholPct, setTargetAlcoholPct] = useState('10.00')
   const [alcoholStrengthPct, setAlcoholStrengthPct] = useState('96.00')
 
+  const [alcoholLoading, setAlcoholLoading] = useState(true)
+  const [savingAlcohol, setSavingAlcohol] = useState(false)
+  const [alcoholError, setAlcoholError] = useState('')
+  const [alcoholNotice, setAlcoholNotice] = useState('')
+
   // Batch Metadata matching Excel
   const [companyName, setCompanyName] = useState('SVL HOMOEO VET')
   const [companyCode, setCompanyCode] = useState('SVL')
@@ -158,8 +166,8 @@ export default function ProductionRawMaterialCalculator({
 
   // Themed Issue to Production Confirmation Modal
   const [confirmIssueModalOpen, setConfirmIssueModalOpen] = useState(false)
-  const [issueBatchPlanId, setIssueBatchPlanId] = useState('') // batch plan selected in issue modal
-  const [availableBatchPlans, setAvailableBatchPlans] = useState([]) // batch plans for this company
+  const [issueBatchPlan, setIssueBatchPlan] = useState(null)
+  const issueBatchPlanId = String(issueBatchPlan?.id || '')
 
   // Helper to extract active raw materials from revision lines
   const extractRawLines = useCallback((lines) => {
@@ -409,7 +417,7 @@ export default function ProductionRawMaterialCalculator({
   const scaleMultiplier = (baseVol > 0 ? targetVol / baseVol : 1) || 1
 
   // Alcohol & Water Vehicle Calculation
-  const alcPct = parseFloat(targetAlcoholPct) || 10.0
+  const alcPct = targetAlcoholPct === '' ? 10 : Number(targetAlcoholPct)
   const alcStrength = parseFloat(alcoholStrengthPct) || 96.0
 
   // 1. Auto-calculated theoretical gross alcohol
@@ -560,12 +568,15 @@ export default function ProductionRawMaterialCalculator({
           const updated = { ...pkg, [field]: value }
           if (field === 'name') {
             const matched = catalogPkgMaterials.find(
-              (m) => (m.name || '').toLowerCase().trim() === String(value).toLowerCase().trim()
+              (m) => [m.name, m.code].some((entry) => entry?.toLowerCase() === String(value).toLowerCase().trim())
             )
             if (matched) {
               updated.materialId = matched.id
               updated.materialCode = matched.code || ''
-              if (matched.unit_code) updated.unit = matched.unit_code
+              if (matched.unitCode) updated.unit = matched.unitCode
+            } else {
+              updated.materialId = null
+              updated.materialCode = ''
             }
           }
           return updated
@@ -596,17 +607,8 @@ export default function ProductionRawMaterialCalculator({
     }
   }, [])
 
-  // Load batch plans for the active company (needed to link material issues to a batch plan)
   useEffect(() => {
-    if (!companyId) return
-    let cancelled = false
-    listBatchPlans(Number(companyId), { page_size: 100 })
-      .then((data) => {
-        if (cancelled) return
-        setAvailableBatchPlans(data.results || [])
-      })
-      .catch(() => {})
-    return () => { cancelled = true }
+    setIssueBatchPlan(null)
   }, [companyId])
 
   const formulaStorageKey = useMemo(() => {
@@ -634,11 +636,6 @@ export default function ProductionRawMaterialCalculator({
             setPreservatives(d.preservatives)
           }
           if (d.baseBatchLtr) setBaseBatchLtr(String(d.baseBatchLtr))
-          if (d.targetAlcoholPct) setTargetAlcoholPct(String(d.targetAlcoholPct))
-          if (d.alcoholStrengthPct) setAlcoholStrengthPct(String(d.alcoholStrengthPct))
-          if (d.alcCalcMode) setAlcCalcMode(d.alcCalcMode)
-          if (d.manualGrossAlcohol) setManualGrossAlcohol(String(d.manualGrossAlcohol))
-          if (d.manualGrossAlcoholUnit) setManualGrossAlcoholUnit(d.manualGrossAlcoholUnit)
         }
       })
       .catch(() => {})
@@ -657,6 +654,86 @@ export default function ProductionRawMaterialCalculator({
       cancelled = true
     }
   }, [companyId, product?.id, formula?.product])
+
+  const calculatorProductId = product?.id || formula?.product?.id || formula?.product
+  const revisionId = revision?.id
+  useEffect(() => {
+    let cancelled = false
+    setAlcoholError('')
+    setAlcoholNotice('')
+    setAlcoholLoading(Boolean(companyId && calculatorProductId))
+
+    const load = async () => {
+      const params = { product_id: calculatorProductId, slip_type: 'RM' }
+      const url = `/v1/companies/${companyId}/formula-slips/`
+      let settings = {}
+      try {
+        if (companyId && calculatorProductId) {
+          const scoped = await api.get(url, { params: { ...params, revision_id: revisionId } })
+          settings = scoped.data?.data || {}
+          if (revisionId && settings.targetAlcoholPct == null) {
+            const legacy = await api.get(url, { params })
+            settings = { ...legacy.data?.data, ...settings }
+          }
+        }
+      } catch (err) {
+        if (!cancelled) setAlcoholError(getErrorMessage(err))
+      }
+      if (cancelled) return
+      if (formulaStorageKey && settings.targetAlcoholPct == null) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(formulaStorageKey) || '{}')
+          settings = { ...cached, ...settings }
+        } catch {
+          // The calculator defaults are usable when the previous cache is unavailable.
+        }
+      }
+      setTargetAlcoholPct(String(settings.targetAlcoholPct ?? '10.00'))
+      setAlcoholStrengthPct(String(settings.alcoholStrengthPct ?? '96.00'))
+      setAlcCalcMode(settings.alcCalcMode ?? 'AUTO')
+      setManualGrossAlcohol(String(settings.manualGrossAlcohol ?? ''))
+      setManualGrossAlcoholUnit(settings.manualGrossAlcoholUnit ?? 'lit')
+      setAlcoholLoading(false)
+    }
+
+    load()
+    return () => { cancelled = true }
+  }, [companyId, calculatorProductId, revisionId, formulaStorageKey])
+
+  const saveAlcoholSettings = async () => {
+    if (savingAlcohol || alcoholLoading || !companyId || !calculatorProductId) return
+    setAlcoholNotice('')
+    const target = Number(targetAlcoholPct)
+    const strength = Number(alcoholStrengthPct)
+    const gross = manualGrossAlcohol === '' ? null : Number(manualGrossAlcohol)
+    if (targetAlcoholPct === '' || !Number.isFinite(target) || target < 0 || target > 100 ||
+        !Number.isFinite(strength) || strength <= 0 || strength > 100) {
+      setAlcoholError('Enter target alcohol from 0 to 100 and ENA strength greater than 0 up to 100.')
+      return
+    }
+    if ((alcCalcMode === 'MANUAL' && gross === null) || (gross !== null && (!Number.isFinite(gross) || gross < 0))) {
+      setAlcoholError('Enter a non-negative manual gross alcohol amount.')
+      return
+    }
+    setSavingAlcohol(true)
+    setAlcoholError('')
+    try {
+      await api.patch(`/v1/companies/${companyId}/formula-slips/`, {
+        product_id: calculatorProductId,
+        revision_id: revisionId ?? null,
+        alcCalcMode,
+        targetAlcoholPct: target,
+        alcoholStrengthPct: strength,
+        manualGrossAlcohol: gross,
+        manualGrossAlcoholUnit,
+      })
+      setAlcoholNotice('Alcohol settings saved.')
+    } catch (err) {
+      setAlcoholError(getErrorMessage(err))
+    } finally {
+      setSavingAlcohol(false)
+    }
+  }
 
   // Track issued batches to prevent duplicate issues/deductions for the same batch
   const [issuedBatches, setIssuedBatches] = useState(() => {
@@ -700,17 +777,40 @@ export default function ProductionRawMaterialCalculator({
     }
   }, [selectedStoreId, batchNo, issueBatchPlanId, companyId])
 
-  // Load active catalog materials for fuzzy name matching and autocompletion
   const [catalogMaterials, setCatalogMaterials] = useState([])
   const [catalogPkgMaterials, setCatalogPkgMaterials] = useState([])
+  const [catalogSearch, setCatalogSearch] = useState('')
+  const [packagingSearch, setPackagingSearch] = useState('')
+
   useEffect(() => {
-    searchMaterials('', 'RAW_MATERIAL', 300)
-      .then((rows) => setCatalogMaterials(rows || []))
-      .catch(() => {})
-    searchMaterials('', 'PACKAGING_MATERIAL', 300)
-      .then((rows) => setCatalogPkgMaterials(rows || []))
-      .catch(() => {})
-  }, [])
+    const term = catalogSearch.trim()
+    let cancelled = false
+    const timer = setTimeout(() => {
+      if (!term) return
+      searchMaterials(term, 'RAW_MATERIAL', 20)
+        .then((rows) => { if (!cancelled) setCatalogMaterials(rows) })
+        .catch(() => { if (!cancelled) setCatalogMaterials([]) })
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [catalogSearch])
+
+  useEffect(() => {
+    const term = packagingSearch.trim()
+    let cancelled = false
+    const timer = setTimeout(() => {
+      if (!term) return
+      searchMaterials(term, 'PACKAGING_MATERIAL', 20)
+        .then((rows) => { if (!cancelled) setCatalogPkgMaterials(rows) })
+        .catch(() => { if (!cancelled) setCatalogPkgMaterials([]) })
+    }, 300)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [packagingSearch])
 
   const resolveMaterialId = (item) => {
     if (!item) return null
@@ -792,11 +892,19 @@ export default function ProductionRawMaterialCalculator({
     return { matId, code }
   }
 
+  const getPurchaseShortageQuantity = (shortage, formulaUnit, storeUnit) => {
+    const converted = convertQuantity(shortage, formulaUnit, storeUnit)
+    if (!Number.isFinite(converted) || converted <= 0) return 0
+    // PO lines support three decimal places. Remove conversion noise before rounding up.
+    return Math.max(0.001, Math.ceil(Number((converted * 1000).toFixed(8))) / 1000)
+  }
+
   // Open Direct Purchase Order Modal for a single shortage material
   const handleOpenPoForRow = (row, diffQty) => {
     const meta = resolveMaterialMeta(row)
     const storeUnit = (stockBalances[row.id]?.storeUnit || row.unit || 'lit').toUpperCase()
-    const orderQty = Math.ceil(convertQuantity(diffQty, row.unit, storeUnit) * 100) / 100
+    const orderQty = getPurchaseShortageQuantity(diffQty, row.unit, storeUnit)
+    if (orderQty <= 0) return
     setPrefillPoOrder({
       notes: `Purchase requisition for ${row.name} - Formula: ${productName}${batchNo ? ` (Batch ${batchNo})` : ''}`,
       lines: [
@@ -806,7 +914,7 @@ export default function ProductionRawMaterialCalculator({
           material_code: meta.code || '',
           material_kind: row.isPackaging ? 'PACKAGING' : 'RAW',
           unit_code: storeUnit,
-          quantity: orderQty > 0 ? orderQty : 1,
+          quantity: orderQty,
           unit_price: 0,
         },
       ],
@@ -822,19 +930,20 @@ export default function ProductionRawMaterialCalculator({
     if (!targetShortages.length) return
     const lines = targetShortages.map((s) => {
       const storeUnit = (s.storeUnit || s.unit || 'lit').toUpperCase()
-      const orderQty = Math.ceil(convertQuantity(s.diff, s.unit, storeUnit) * 100) / 100
+      const orderQty = getPurchaseShortageQuantity(s.diff, s.unit, storeUnit)
       return {
         material_id: s.materialId || '',
         material_name: s.name,
         material_code: s.materialCode || '',
         material_kind: s.isPackaging ? 'PACKAGING' : 'RAW',
         unit_code: storeUnit,
-        quantity: orderQty > 0 ? orderQty : 1,
+        quantity: orderQty,
         unit_price: 0,
       }
-    })
+    }).filter((line) => line.quantity > 0)
+    if (!lines.length) return
     setPrefillPoOrder({
-      notes: `Bulk shortage purchase requisition for ${productName}${batchNo ? ` (Batch ${batchNo})` : ''} - ${targetShortages.length} shortage items`,
+      notes: `Bulk shortage purchase requisition for ${productName}${batchNo ? ` (Batch ${batchNo})` : ''} - ${lines.length} shortage items`,
       lines,
     })
     setCreatePoModalOpen(true)
@@ -927,14 +1036,15 @@ export default function ProductionRawMaterialCalculator({
         const cIds = [companyId, 2].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i)
         const map = {}
 
-        const registerItem = (mId, mName, mCode, qty, status, poRef, receivedQty = 0, remainingQty = 0, isCompleted = false) => {
+        const registerItem = (mId, mName, mCode, qty, status, poRef, receivedQty = 0, remainingQty = 0, isCompleted = false, grnRef = '') => {
           const info = {
-            poNumber: poRef,
+            poNumber: poRef || '',
+            grnRef: grnRef || '',
             qty: qty,
             receivedQty: receivedQty,
             remainingQty: remainingQty,
             isCompleted: isCompleted,
-            status: status, // 'ORDERED' | 'RECEIVED_IN_QC' | 'COMPLETED'
+            status: status, // 'ORDERED' | 'RECEIVED_IN_QC' | 'PARTIAL_IN_QC' | 'COMPLETED'
             name: mName || '',
             code: mCode || '',
           }
@@ -951,6 +1061,7 @@ export default function ProductionRawMaterialCalculator({
           }
         }
 
+        // 1. Process purchase orders
         for (const cId of cIds) {
           try {
             const res = await listPurchaseOrders(cId, { pageSize: 100 })
@@ -960,15 +1071,24 @@ export default function ProductionRawMaterialCalculator({
               if (poStatus === 'CANCELLED') return
               const poRef = po.reference || po.po_number || `PO #${po.id}`
 
-              // 1. Process delivery_progress (receipt progress per line)
+              // 1a. Process delivery_progress (receipt progress per line)
               const prog = Array.isArray(po.delivery_progress) ? po.delivery_progress : []
               if (prog.length > 0) {
                 prog.forEach((dp) => {
                   const recQty = Number(dp.received_quantity || 0)
                   const ordQty = Number(dp.ordered_quantity || 0)
                   const remQty = Number(dp.remaining_quantity !== undefined ? dp.remaining_quantity : Math.max(0, ordQty - recQty))
-                  const isCompleted = dp.delivery_status === 'COMPLETED' || (ordQty > 0 && recQty >= ordQty && remQty <= 0)
-                  const itemStatus = remQty > 0 ? 'ORDERED' : (isCompleted ? 'COMPLETED' : (recQty > 0 ? 'RECEIVED_IN_QC' : 'ORDERED'))
+                  
+                  let itemStatus = 'ORDERED'
+                  if (recQty > 0 && remQty <= 0) {
+                    itemStatus = 'RECEIVED_IN_QC'
+                  } else if (recQty > 0 && remQty > 0) {
+                    itemStatus = 'PARTIAL_IN_QC'
+                  } else {
+                    itemStatus = 'ORDERED'
+                  }
+
+                  const isCompleted = dp.delivery_status === 'COMPLETED' && remQty <= 0
                   registerItem(
                     null,
                     dp.material_name,
@@ -983,7 +1103,7 @@ export default function ProductionRawMaterialCalculator({
                 })
               }
 
-              // 2. Also process po.lines
+              // 1b. Also process po.lines
               ;(po.lines || []).forEach((l) => {
                 const mId = l.material_id || l.material?.id || l.material
                 const mName = l.material_name || l.material?.name || l.name
@@ -997,9 +1117,49 @@ export default function ProductionRawMaterialCalculator({
                 const recQty = existing?.receivedQty || 0
                 const remQty = existing?.remainingQty !== undefined ? existing.remainingQty : ordQty
                 const isCompleted = existing?.isCompleted || false
+                const grnRef = existing?.grnRef || ''
 
-                registerItem(mId, mName, mCode, ordQty, itemStatus, poRef, recQty, remQty, isCompleted)
+                registerItem(mId, mName, mCode, ordQty, itemStatus, poRef, recQty, remQty, isCompleted, grnRef)
               })
+            })
+          } catch (_) {}
+        }
+
+        // 2. Also query store stock movements for items received into warehouse but pending QC
+        if (selectedStoreId) {
+          try {
+            const moveRes = await listStockMovements(selectedStoreId, { pageSize: 100 })
+            const receiptMoves = (moveRes?.results || []).filter(
+              (m) => (m.movement_type || 'RECEIPT_IN') === 'RECEIPT_IN'
+            )
+            receiptMoves.forEach((m) => {
+              const qStatus = String(m.quality_status || '').toUpperCase()
+              // If not approved, it is PENDING QC in quarantine
+              if (qStatus !== 'APPROVED') {
+                const mId = m.material_id || m.material?.id || m.material
+                const mName = m.material_name_snapshot || m.material?.name || ''
+                const mCode = m.material_code_snapshot || m.material?.code || ''
+                const grnRef = m.source_goods_receipt_reference || `GR-${m.id}`
+                const recQty = Number(m.quantity || 0)
+
+                const cleanN = (mName || '').toLowerCase().trim()
+                const cleanC = (mCode || '').toLowerCase().trim()
+                const existing = (cleanN && map[cleanN]) || (cleanC && map[cleanC]) || (mId && map[String(mId)])
+                const poRef = existing?.poNumber || grnRef
+
+                registerItem(
+                  mId,
+                  mName,
+                  mCode,
+                  existing?.qty || recQty,
+                  'RECEIVED_IN_QC',
+                  poRef,
+                  recQty,
+                  0,
+                  false,
+                  grnRef
+                )
+              }
             })
           } catch (_) {}
         }
@@ -1013,7 +1173,7 @@ export default function ProductionRawMaterialCalculator({
     return () => {
       active = false
     }
-  }, [companyId, stockRefreshCount])
+  }, [companyId, selectedStoreId, stockRefreshCount])
 
   // Helper to retrieve PO / Receipt / QC information for a material item
   const getPoInfoForMaterial = useCallback(
@@ -1118,9 +1278,8 @@ export default function ProductionRawMaterialCalculator({
       const avail = stockInfo ? stockInfo.totalAvail : 0
       const rawAvail = stockInfo ? stockInfo.rawAvail : 0
       const storeUnit = stockInfo ? stockInfo.storeUnit : pkg.unit
-      const hasRecord = stockInfo ? stockInfo.hasRecord : false
       const targetQty = Number(pkg.qty) || 0
-      const isShort = hasRecord && avail < targetQty
+      const isShort = avail < targetQty
       const diff = Math.max(0, targetQty - avail)
       const matId = resolveMaterialId(pkg)
       list.push({
@@ -1158,16 +1317,18 @@ export default function ProductionRawMaterialCalculator({
       materialCode: 'AC',
     })
 
-    const shortages = list.filter((l) => l.isShort)
+    const requiredItems = list.filter((item) => item.targetQty > 0)
+    const shortages = requiredItems.filter((item) => item.isShort)
     const isPipelineShortage = (s) => {
       const po = getPoInfoForMaterial(s)
       if (!po) return false
-      // If material has available stock (released by QC), and PO has no remaining ordered quantity,
-      // it is not pending in the pipeline.
-      if (Number(s.avail || 0) > 0 && (po.isCompleted || Number(po.remainingQty) <= 0)) {
+      // If material has available stock (released by QC) that meets target, not a shortage
+      if (Number(s.avail || 0) >= s.targetQty) {
         return false
       }
-      return Number(po.remainingQty) > 0 || (po.status === 'RECEIVED_IN_QC' && Number(s.avail || 0) === 0)
+      const isQc = po.status === 'RECEIVED_IN_QC' || po.status === 'PARTIAL_IN_QC' || Number(po.receivedQty || 0) > 0
+      const isOrdered = Number(po.remainingQty || 0) > 0 || po.status === 'ORDERED'
+      return isQc || isOrdered
     }
     const unOrderedShortages = shortages.filter((s) => !isPipelineShortage(s))
     const orderedShortages = shortages.filter((s) => isPipelineShortage(s))
@@ -1180,7 +1341,7 @@ export default function ProductionRawMaterialCalculator({
       unOrderedCount: unOrderedShortages.length,
       orderedShortages,
       orderedCount: orderedShortages.length,
-      list,
+      list: requiredItems,
     }
   }, [
     compositions,
@@ -1385,6 +1546,7 @@ export default function ProductionRawMaterialCalculator({
 
   // Save this actual formula into the revision BOM lines in the database
   const handleSaveToRevision = async () => {
+    if (savingAlcohol || alcoholLoading) return
     if (!companyId) {
       setRevisionError('No active company selected.')
       return
@@ -1393,8 +1555,8 @@ export default function ProductionRawMaterialCalculator({
     setRevisionError('')
     try {
       // 1. Build raw lines array matching formula lines structure
-      const rawRows = compositions.map((c, idx) => ({
-        id: c.id?.startsWith('c-') ? null : c.id,
+      const rawRows = compositions.map((c) => ({
+        id: getPersistedLineId(c.id),
         material: c.materialId ? { id: c.materialId } : { id: 1, name: c.name, code: c.code },
         material_type: 'RAW_MATERIAL',
         quantity: String(c.baseQty),
@@ -1404,8 +1566,8 @@ export default function ProductionRawMaterialCalculator({
         ar_no: c.ar_no || '',
       }))
 
-      const excRows = preservatives.map((p, idx) => ({
-        id: p.id?.startsWith('p-') ? null : p.id,
+      const excRows = preservatives.map((p) => ({
+        id: getPersistedLineId(p.id),
         material: p.materialId ? { id: p.materialId } : { id: 2, name: p.name, code: p.code },
         material_type: 'RAW_MATERIAL',
         quantity: String(p.baseQty),
@@ -1602,51 +1764,30 @@ export default function ProductionRawMaterialCalculator({
     }
   }
 
-  // Log retention samples directly to Control Room Register (Schedule M)
-  const handleLogToControlSampleRegister = async () => {
-    if (retentionSampleNum <= 0) return
-    try {
-      await controlSamplesService.logSample({
-        companyId,
-        batchNo: batchNo || 'AH2602',
-        productCode: productCode || '',
-        productName: productName || 'Finished Medicine',
-        packSize: `${packSizeMl} ml`,
-        sampleQty: retentionSampleNum,
-        unit: 'Bottles',
-        storageLocation: 'Control Room Rack A - Main Bay',
-        deductFg: true,
-        notes: `Retained from batch ${batchNo || 'AH2602'} (${targetVolumeLtr}L / ${totalBottles} bottles). QC testing samples: ${qcSampleNum}.`,
-      })
-      setActionSuccess(`✓ ${retentionSampleNum} retention samples successfully registered in the Control Sample Register!`)
-      setTimeout(() => setActionSuccess(''), 8000)
-    } catch (e) {
-      setRevisionError(e?.message || 'Failed to log sample')
+  const handleLogToControlSampleRegister = () => {
+    if (!companyId) {
+      setRevisionError('Select a company before opening the Control Sample Register.')
+      return
     }
+    const officialBatchNo = issueBatchPlan?.official_batch_number || batchNo?.trim()
+    navigate('/inventory/control-samples', {
+      state: officialBatchNo ? { companyId, batchNo: officialBatchNo, sampleQty: retentionSampleNum, unit: 'Bottles' } : undefined,
+    })
   }
 
-  // Inward free buffer bottles into Finished Goods Warehouse Store
+  // Post the verified packed quantity from the batch's approved BMR.
   const handleInwardBufferToFgWarehouse = async () => {
-    if (bufferStockNum <= 0) return
+    if (!batchNo?.trim()) {
+      setRevisionError('Select the official batch number before posting finished goods.')
+      return
+    }
+    setRevisionError('')
     try {
-      await finishedGoodsService.inwardBufferStock({
-        batchNo: batchNo || 'AH2602',
-        productCode: productCode || '',
-        productName: productName || 'Finished Medicine',
-        packSize: `${packSizeMl} ml`,
-        batchVolumeLtr: targetVolumeLtr,
-        grossProducedBottles: totalBottles,
-        sampleDeductedBottles: totalSamplesNum,
-        netCommercialBottles,
-        bufferQty: bufferStockNum,
-        initialOrderAllocatedQty: orderAllocatedNum,
-        linkedSalesOrder,
-        warehouseStore: 'FG Warehouse Store - General Buffer Bay',
-      })
-      setActionSuccess(`✓ ${bufferStockNum.toLocaleString()} bottles successfully inwarded to Finished Goods Warehouse Store!`)
+      await finishedGoodsService.inwardBufferStock(companyId, batchNo)
+      setActionSuccess(`Finished goods posted to the warehouse for batch ${batchNo}.`)
       setTimeout(() => setActionSuccess(''), 8000)
     } catch (e) {
-      setRevisionError(e?.message || 'Failed to inward buffer stock')
+      setRevisionError(getErrorMessage(e))
     }
   }
 
@@ -1825,8 +1966,13 @@ export default function ProductionRawMaterialCalculator({
     }
 
     const poItem = getPoInfoForMaterial(item)
-    const isPoCompleted = poItem ? (poItem.isCompleted || (Number(poItem.remainingQty) <= 0 && Number(poItem.receivedQty) > 0)) : false
+    const isQc = poItem && (
+      poItem.status === 'RECEIVED_IN_QC' ||
+      poItem.status === 'PARTIAL_IN_QC' ||
+      (Number(poItem.receivedQty) > 0 && (avail === 0 || Number(poItem.remainingQty) <= 0))
+    )
     const hasPendingOrder = poItem && Number(poItem.remainingQty) > 0
+    const refLabel = poItem ? (poItem.grnRef || poItem.poNumber || 'PO') : ''
 
     // 2. Partial In Stock: Material has available stock (QC released), but target requires more
     if (avail > 0) {
@@ -1835,7 +1981,27 @@ export default function ProductionRawMaterialCalculator({
           <span className="prc-stock-ok" style={{ fontSize: 11, padding: '2px 7px' }}>
             ✓ In Stock ({avail.toFixed(2)} {item.unit || ''})
           </span>
-          {hasPendingOrder ? (
+          {isQc ? (
+            <Link
+              to="/material-qc"
+              style={{
+                background: '#fef3c7',
+                color: '#92400e',
+                border: '1px solid #fde68a',
+                borderRadius: 4,
+                padding: '2px 6px',
+                fontSize: 10.5,
+                fontWeight: 700,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+              }}
+              title={`In QC Check (${refLabel}): ${poItem.receivedQty} received — awaiting QC approval`}
+            >
+              <span>🔬</span> In QC Check ({refLabel})
+            </Link>
+          ) : hasPendingOrder ? (
             <Link
               to="/inventory/orders"
               onClick={handleGoToPurchasingHub}
@@ -1876,13 +2042,12 @@ export default function ProductionRawMaterialCalculator({
     }
 
     // 3. Zero available stock in store
-    if (poItem && !isPoCompleted) {
-      const isQc = poItem.status === 'RECEIVED_IN_QC' || (Number(poItem.receivedQty) > 0 && Number(poItem.remainingQty) <= 0)
+    if (poItem && (isQc || hasPendingOrder)) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }}>
           <Link
-            to="/inventory/orders"
-            onClick={handleGoToPurchasingHub}
+            to={isQc ? '/material-qc' : '/inventory/orders'}
+            onClick={isQc ? undefined : handleGoToPurchasingHub}
             style={{
               background: isQc ? '#fef3c7' : '#eff6ff',
               color: isQc ? '#92400e' : '#1d4ed8',
@@ -1897,14 +2062,14 @@ export default function ProductionRawMaterialCalculator({
               alignItems: 'center',
               gap: 4,
             }}
-            title="Click to view purchase order in Purchasing Hub"
+            title={isQc ? 'Click to view lot in Quality Control' : 'Click to view purchase order in Purchasing Hub'}
           >
-            <span>{isQc ? '🔬' : '📦'}</span> {isQc ? 'In QC Check' : 'Ordered'} ({poItem.poNumber})
+            <span>{isQc ? '🔬' : '📦'}</span> {isQc ? 'In QC Check' : 'Ordered'} ({refLabel})
           </Link>
           <span style={{ fontSize: 10, color: isQc ? '#b45309' : '#2563eb', fontWeight: 500 }}>
             {isQc
-              ? (Number(poItem.receivedQty) > 0 ? `Received ${Number(poItem.receivedQty)} — Awaiting QC Clearance` : 'Awaiting QA Clearance')
-              : 'Awaiting Store Receipt'}
+              ? (Number(poItem.receivedQty) > 0 ? `Received ${Number(poItem.receivedQty)} — Pending QC Approval` : 'Pending QC Approval')
+              : `Awaiting Store Receipt (${poItem.remainingQty || poItem.qty || ''})`}
           </span>
         </div>
       )
@@ -2075,7 +2240,7 @@ export default function ProductionRawMaterialCalculator({
               type="button"
               className="prc-btn-action prc-btn-action-save"
               onClick={handleSaveToRevision}
-              disabled={savingRevision}
+              disabled={savingRevision || savingAlcohol || alcoholLoading}
               title="Permanently save these quantities into Revision Bill of Materials"
             >
               {savingRevision ? 'Saving…' : '💾 Save to Master Revision'}
@@ -2253,12 +2418,12 @@ export default function ProductionRawMaterialCalculator({
             </div>
           </div>
 
-          <div className="prc-vh-controls">
+          <fieldset className="prc-vh-controls" disabled={alcoholLoading || savingAlcohol} onChange={() => setAlcoholNotice('')}>
             <div className="prc-vh-mode-toggle">
               <button
                 type="button"
                 className={`prc-vh-mode-btn ${alcCalcMode === 'AUTO' ? 'active' : ''}`}
-                onClick={() => setAlcCalcMode('AUTO')}
+                onClick={() => { setAlcCalcMode('AUTO'); setAlcoholNotice('') }}
               >
                 ⚡ Auto (% v/v Target)
               </button>
@@ -2267,7 +2432,11 @@ export default function ProductionRawMaterialCalculator({
                 className={`prc-vh-mode-btn ${alcCalcMode === 'MANUAL' ? 'active' : ''}`}
                 onClick={() => {
                   setAlcCalcMode('MANUAL')
-                  if (!manualGrossAlcohol) setManualGrossAlcohol(String(autoGrossAlcoholLtr))
+                  setAlcoholNotice('')
+                  if (!manualGrossAlcohol) {
+                    setManualGrossAlcohol(String(autoGrossAlcoholLtr))
+                    setManualGrossAlcoholUnit('lit')
+                  }
                 }}
               >
                 ✍️ Manual Gross Alcohol
@@ -2282,6 +2451,7 @@ export default function ProductionRawMaterialCalculator({
                     type="number"
                     step="any"
                     className="prc-param-num-input"
+                    aria-label="Target alcohol percentage"
                     value={targetAlcoholPct}
                     onChange={(e) => setTargetAlcoholPct(e.target.value)}
                   />
@@ -2293,6 +2463,7 @@ export default function ProductionRawMaterialCalculator({
                     type="number"
                     step="any"
                     className="prc-param-num-input"
+                    aria-label="ENA strength percentage"
                     value={alcoholStrengthPct}
                     onChange={(e) => setAlcoholStrengthPct(e.target.value)}
                   />
@@ -2308,6 +2479,7 @@ export default function ProductionRawMaterialCalculator({
                     step="any"
                     min="0"
                     className="prc-param-num-input"
+                    aria-label="Manual gross alcohol"
                     value={manualGrossAlcohol}
                     onChange={(e) => setManualGrossAlcohol(e.target.value)}
                     placeholder="0.00"
@@ -2326,6 +2498,7 @@ export default function ProductionRawMaterialCalculator({
                   type="button"
                   className="prc-btn-reset-param"
                   onClick={() => {
+                    setAlcoholNotice('')
                     setManualGrossAlcohol(String(autoGrossAlcoholLtr))
                     setManualGrossAlcoholUnit('lit')
                   }}
@@ -2334,7 +2507,17 @@ export default function ProductionRawMaterialCalculator({
                 </button>
               </div>
             )}
-          </div>
+            <Button
+              type="button"
+              onClick={saveAlcoholSettings}
+              loading={savingAlcohol}
+              disabled={savingRevision || !companyId || !calculatorProductId}
+            >
+              Save alcohol settings
+            </Button>
+          </fieldset>
+          {alcoholError && <Alert type="error">{alcoholError}</Alert>}
+          {alcoholNotice && <p role="status">{alcoholNotice}</p>}
         </div>
 
         {/* 4 BALANCED HORIZONTAL PROCESS STEPS */}
@@ -2443,7 +2626,7 @@ export default function ProductionRawMaterialCalculator({
               type="button"
               className="prc-btn-pill prc-btn-pill-emerald"
               onClick={handleSaveToRevision}
-              disabled={savingRevision}
+              disabled={savingRevision || savingAlcohol || alcoholLoading}
               style={{
                 fontWeight: 700,
                 background: '#059669',
@@ -2491,77 +2674,121 @@ export default function ProductionRawMaterialCalculator({
           {!stockSummary.allInStock ? (
             stockSummary.unOrderedCount === 0 && stockSummary.orderedCount > 0 ? (
               /* All shortage items already have purchase orders placed / in QC pipeline */
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 16,
-                background: 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
-                border: '1px solid #bfdbfe',
-                borderLeft: '4px solid #2563eb',
-                padding: '14px 18px',
-                borderRadius: 10,
-                color: '#1e40af',
-                fontSize: 13,
-                flexWrap: 'wrap',
-                boxShadow: '0 2px 6px rgba(37, 99, 235, 0.08)'
-              }}>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'center', flex: 1, minWidth: 280 }}>
-                  <span style={{
-                    display: 'inline-flex',
+              (() => {
+                const anyInQc = stockSummary.orderedShortages.some((s) => {
+                  const po = getPoInfoForMaterial(s)
+                  return po?.status === 'RECEIVED_IN_QC' || po?.status === 'PARTIAL_IN_QC' || Number(po?.receivedQty || 0) > 0
+                })
+                const allInQc = stockSummary.orderedShortages.every((s) => {
+                  const po = getPoInfoForMaterial(s)
+                  return (po?.status === 'RECEIVED_IN_QC' || Number(po?.receivedQty || 0) > 0) && Number(po?.remainingQty || 0) <= 0
+                })
+                return (
+                  <div style={{
+                    display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    width: 32,
-                    height: 32,
-                    borderRadius: '50%',
-                    background: '#dbeafe',
-                    color: '#1d4ed8',
-                    fontSize: 16,
-                    fontWeight: 900,
-                    flexShrink: 0
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    background: anyInQc
+                      ? 'linear-gradient(135deg, #fefce8 0%, #fef3c7 100%)'
+                      : 'linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)',
+                    border: anyInQc ? '1px solid #fde68a' : '1px solid #bfdbfe',
+                    borderLeft: anyInQc ? '4px solid #d97706' : '4px solid #2563eb',
+                    padding: '14px 18px',
+                    borderRadius: 10,
+                    color: anyInQc ? '#92400e' : '#1e40af',
+                    fontSize: 13,
+                    flexWrap: 'wrap',
+                    boxShadow: anyInQc ? '0 2px 6px rgba(217, 119, 6, 0.08)' : '0 2px 6px rgba(37, 99, 235, 0.08)'
                   }}>
-                    📦
-                  </span>
-                  <div>
-                    <div style={{ fontWeight: 800, fontSize: 13.5, color: '#1e3a8a' }}>
-                      Purchase Orders Active: {stockSummary.orderedCount} shortage item{stockSummary.orderedCount > 1 ? 's' : ''} in pipeline
+                    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flex: 1, minWidth: 280 }}>
+                      <span style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        width: 32,
+                        height: 32,
+                        borderRadius: '50%',
+                        background: anyInQc ? '#fef3c7' : '#dbeafe',
+                        color: anyInQc ? '#b45309' : '#1d4ed8',
+                        fontSize: 16,
+                        fontWeight: 900,
+                        flexShrink: 0
+                      }}>
+                        {anyInQc ? '🔬' : '📦'}
+                      </span>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: 13.5, color: anyInQc ? '#78350f' : '#1e3a8a' }}>
+                          {allInQc
+                            ? `Materials Received & In QC Check: ${stockSummary.orderedCount} item${stockSummary.orderedCount > 1 ? 's' : ''} awaiting QC approval`
+                            : anyInQc
+                              ? `Materials In Pipeline & QC: ${stockSummary.orderedCount} item${stockSummary.orderedCount > 1 ? 's' : ''} received or on order`
+                              : `Purchase Orders Active: ${stockSummary.orderedCount} shortage item${stockSummary.orderedCount > 1 ? 's' : ''} in pipeline`}
+                        </div>
+                        <div style={{ marginTop: 2, color: anyInQc ? '#92400e' : '#1d4ed8', fontSize: 12 }}>
+                          {allInQc
+                            ? 'Goods received at warehouse (GRN posted). Awaiting Quality Control (QC) clearance before batch dispensing: '
+                            : 'Orders created. Awaiting delivery receipt & QA/QC verification before batch dispensing: '}
+                          <strong>
+                            {stockSummary.orderedShortages.map((s) => {
+                              const po = getPoInfoForMaterial(s)
+                              const isQc = po?.status === 'RECEIVED_IN_QC' || po?.status === 'PARTIAL_IN_QC' || Number(po?.receivedQty || 0) > 0
+                              const statusLabel = isQc ? 'In QC Check' : 'Ordered'
+                              const ref = po?.grnRef || po?.poNumber
+                              return `${s.name} (${statusLabel}${ref ? ` - ${ref}` : ''})`
+                            }).join(', ')}
+                          </strong>.
+                        </div>
+                      </div>
                     </div>
-                    <div style={{ marginTop: 2, color: '#1d4ed8', fontSize: 12 }}>
-                      Orders created. Awaiting delivery receipt &amp; QA/QC verification before batch dispensing:{' '}
-                      <strong>
-                        {stockSummary.orderedShortages.map((s) => {
-                          const po = getPoInfoForMaterial(s)
-                          const statusLabel = (po?.status === 'RECEIVED_IN_QC' && Number(s.avail || 0) === 0) ? 'In QC Check' : 'Ordered'
-                          return `${s.name} (${statusLabel}${po?.poNumber ? ` - ${po.poNumber}` : ''})`
-                        }).join(', ')}
-                      </strong>.
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
+                      {anyInQc && (
+                        <Link
+                          to="/material-qc"
+                          style={{
+                            background: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: 8,
+                            padding: '7px 14px',
+                            fontWeight: 700,
+                            fontSize: 12.5,
+                            textDecoration: 'none',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            boxShadow: '0 2px 6px rgba(22, 163, 74, 0.25)'
+                          }}
+                          title="Go to Inward Material QC to view and approve lots"
+                        >
+                          🔬 Quality Control →
+                        </Link>
+                      )}
+                      <Link
+                        to="/inventory/orders"
+                        onClick={handleGoToPurchasingHub}
+                        style={{
+                          background: '#ffffff',
+                          color: '#1d4ed8',
+                          border: '1.5px solid #bfdbfe',
+                          borderRadius: 8,
+                          padding: '7px 14px',
+                          fontWeight: 700,
+                          fontSize: 12.5,
+                          textDecoration: 'none',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
+                        }}
+                        title="View Purchase Orders in Purchasing Hub"
+                      >
+                        📋 Purchasing Hub →
+                      </Link>
                     </div>
                   </div>
-                </div>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
-                  <Link
-                    to="/inventory/orders"
-                    onClick={handleGoToPurchasingHub}
-                    style={{
-                      background: '#ffffff',
-                      color: '#1d4ed8',
-                      border: '1.5px solid #bfdbfe',
-                      borderRadius: 8,
-                      padding: '7px 14px',
-                      fontWeight: 700,
-                      fontSize: 12.5,
-                      textDecoration: 'none',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
-                    }}
-                    title="View Purchase Orders in Purchasing Hub"
-                  >
-                    📋 Purchasing Hub →
-                  </Link>
-                </div>
-              </div>
+                )
+              })()
             ) : (
               /* There are un-ordered shortages needing purchase orders */
               <div style={{
@@ -2597,7 +2824,7 @@ export default function ProductionRawMaterialCalculator({
                   </span>
                   <div>
                     <div style={{ fontWeight: 800, fontSize: 13.5, color: '#881337' }}>
-                      Cannot proceed: {stockSummary.unOrderedCount} raw material{stockSummary.unOrderedCount > 1 ? 's are' : ' is'} not available in inventory
+                      Cannot proceed: {stockSummary.unOrderedCount} required item{stockSummary.unOrderedCount > 1 ? 's have' : ' has'} insufficient stock
                     </div>
                     <div style={{ marginTop: 2, color: '#9f1239', fontSize: 12 }}>
                       <strong>{stockSummary.list.length - stockSummary.shortageCount} of {stockSummary.list.length}</strong> in stock. Missing: {stockSummary.unOrderedShortages.map(s => `${s.name} (${s.diff.toFixed(2)} ${s.unit})`).join(', ')}.
@@ -2688,7 +2915,9 @@ export default function ProductionRawMaterialCalculator({
                 }}>✓</span>
                 <div>
                   <div style={{ fontWeight: 700 }}>
-                    All {stockSummary.list.length} raw materials are verified in stock.
+                    {stockSummary.list.length > 0
+                      ? `All ${stockSummary.list.length} required items have sufficient stock.`
+                      : 'No positive material quantities are required.'}
                   </div>
                   <div style={{ marginTop: 2, color: '#14532d' }}>
                     Inventory availability confirmed. Sufficient recorded balance for this {targetVolumeLtr} LTR ({totalBottles.toLocaleString()} bottles) batch.
@@ -2824,7 +3053,7 @@ export default function ProductionRawMaterialCalculator({
                             className="prc-cell-input"
                             list="catalog-raw-materials"
                             value={row.name}
-                            onChange={(e) => updateComp(row.id, 'name', e.target.value)}
+                            onChange={(e) => { updateComp(row.id, 'name', e.target.value); setCatalogSearch(e.target.value) }}
                             placeholder="Type or select material from catalog..."
                           />
                           {isTwoPart && (
@@ -3057,7 +3286,7 @@ export default function ProductionRawMaterialCalculator({
                           className="prc-cell-input"
                           list="catalog-raw-materials"
                           value={row.name}
-                          onChange={(e) => updatePres(row.id, 'name', e.target.value)}
+                          onChange={(e) => { updatePres(row.id, 'name', e.target.value); setCatalogSearch(e.target.value) }}
                           placeholder="Type or select excipient from catalog..."
                         />
                       </td>
@@ -3219,7 +3448,7 @@ export default function ProductionRawMaterialCalculator({
                   const rawAvail = stockInfo ? stockInfo.rawAvail : 0
                   const storeUnit = stockInfo ? stockInfo.storeUnit : pkg.unit
                   const hasRecord = stockInfo ? stockInfo.hasRecord : false
-                  const isShort = hasRecord && avail < pkg.qty
+                  const isShort = avail < pkg.qty
                   const diff = Math.max(0, pkg.qty - avail)
 
                   return (
@@ -3230,8 +3459,9 @@ export default function ProductionRawMaterialCalculator({
                           type="text"
                           className="prc-input"
                           value={pkg.name}
+                          list="catalog-packaging-materials"
                           placeholder="e.g. 30ml Dropper Bottles, Cartons, Shippers..."
-                          onChange={(e) => handleUpdatePackagingLine(pkg.id, 'name', e.target.value)}
+                          onChange={(e) => { handleUpdatePackagingLine(pkg.id, 'name', e.target.value); setPackagingSearch(e.target.value) }}
                           style={{ width: '100%', fontWeight: 600, padding: '4px 8px', fontSize: 13 }}
                         />
                       </td>
@@ -3275,9 +3505,9 @@ export default function ProductionRawMaterialCalculator({
                       <td style={{ textAlign: 'center' }}>
                         {renderStockStatusCell(
                           pkg,
-                          !hasRecord || isShort,
-                          diff || pkg.qty,
-                          () => handleOpenPoForRow({ ...pkg, targetQty: pkg.qty, isPackaging: true }, diff || pkg.qty)
+                          isShort,
+                          diff,
+                          () => handleOpenPoForRow({ ...pkg, targetQty: pkg.qty, isPackaging: true }, diff)
                         )}
                       </td>
                       <td>
@@ -3474,7 +3704,7 @@ export default function ProductionRawMaterialCalculator({
                   boxShadow: '0 2px 4px rgba(124, 58, 237, 0.2)',
                 }}
               >
-                📋 Log {retentionSampleNum} Samples to Control Room Register
+                Open Control Samples
               </button>
             )}
           </div>
@@ -3590,7 +3820,7 @@ export default function ProductionRawMaterialCalculator({
                       boxShadow: '0 2px 4px rgba(22, 163, 74, 0.2)',
                     }}
                   >
-                    🏭 Inward {bufferStockNum.toLocaleString()} Bottles to FG Warehouse Store
+                    Post Verified Batch to Finished Goods
                   </button>
                 </>
               )}
@@ -3668,7 +3898,7 @@ export default function ProductionRawMaterialCalculator({
             type="button"
             className="prc-btn-slip prc-btn-save-rev"
             onClick={handleSaveToRevision}
-            disabled={savingRevision}
+            disabled={savingRevision || savingAlcohol || alcoholLoading}
           >
             {savingRevision ? 'Saving…' : '💾 Save Formula to Revision'}
           </button>
@@ -3817,9 +4047,9 @@ export default function ProductionRawMaterialCalculator({
         isIssuing={issuingToProduction}
         progress={issueProgress}
         results={issueResults}
-        batchPlans={availableBatchPlans}
-        selectedBatchPlanId={issueBatchPlanId}
-        onBatchPlanChange={(id) => setIssueBatchPlanId(id)}
+        companyId={companyId}
+        selectedBatchPlan={issueBatchPlan}
+        onBatchPlanChange={setIssueBatchPlan}
         isAlreadyIssued={Boolean(isCurrentBatchIssued)}
       />
 
@@ -3847,10 +4077,15 @@ export default function ProductionRawMaterialCalculator({
 
       {/* CATALOG MATERIALS DATALIST FOR EASY AUTO-BINDING */}
       <datalist id="catalog-raw-materials">
-        {[...catalogMaterials, ...catalogPkgMaterials].map((cm) => (
+        {catalogMaterials.map((cm) => (
           <option key={cm.id} value={cm.name}>
             {cm.code ? `${cm.code} — ` : ''}{cm.name} {cm.unitCode ? `(${cm.unitCode})` : ''}
           </option>
+        ))}
+      </datalist>
+      <datalist id="catalog-packaging-materials">
+        {catalogPkgMaterials.map((material) => (
+          <option key={material.id} value={material.name}>{material.code} {material.unitCode}</option>
         ))}
       </datalist>
 

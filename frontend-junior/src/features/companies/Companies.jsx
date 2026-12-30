@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import useAuth from '../../hooks/useAuth'
+import usePageAccess from '../../hooks/usePageAccess'
 
 import {
-  canManageAccess,
   canManageDepartments,
-  canViewCompanies,
 } from './permissions'
 
 import DepartmentsTab from './tabs/DepartmentsTab'
@@ -14,30 +13,12 @@ import './Companies.css'
 
 export default function Companies() {
   const { user } = useAuth()
+  const { canView } = usePageAccess()
 
   const [activeTab, setActiveTab] = useState('users')
 
-  const canAccessUsers = canManageAccess(user)
-  const canAccessDepartments = canManageDepartments(user)
-  const canAccess = canAccessUsers || canAccessDepartments || canViewCompanies(user)
-
-  /*
-   * If the user does not have access to
-   * User Management, show the access-denied state.
-   */
-  if (!canAccess) {
-    return (
-      <div className="companies">
-        <section className="company-panel company-no-access">
-          <h1>Administration</h1>
-          <p className="company-text">
-            Your current role does not have access to department or user administration.
-            Contact your Super Administrator to review permissions.
-          </p>
-        </section>
-      </div>
-    )
-  }
+  const canAccessUsers = canView('user_management')
+  const canAccessDepartments = Boolean(user?.is_superuser) || canManageDepartments(user)
 
   /*
    * Resolve default tab if selected tab is not permitted

@@ -1,0 +1,212 @@
+[
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-S18",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1180",
+    "taxable": "1000",
+    "cgst": "90",
+    "sgst": "90",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1180.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "1000.00"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "90.00"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "90.00"
+      }
+    ]
+  },
+  {
+    "kind": "Purchase",
+    "reference": "CMHP-QA3-P18",
+    "party": "QA Supplier",
+    "date": "2026-04-01",
+    "total": "1180",
+    "taxable": "1000",
+    "cgst": "90",
+    "sgst": "90",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Supplier",
+        "amount": "1180.00"
+      },
+      {
+        "role": "purchase",
+        "ledger": "QA Purchase",
+        "amount": "-1000.00"
+      },
+      {
+        "role": "input_cgst",
+        "ledger": "QA Input CGST",
+        "amount": "-90.00"
+      },
+      {
+        "role": "input_sgst",
+        "ledger": "QA Input SGST",
+        "amount": "-90.00"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-IG",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1180",
+    "taxable": "1000",
+    "cgst": "0",
+    "sgst": "0",
+    "igst": "180",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1180.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "1000.00"
+      },
+      {
+        "role": "igst",
+        "ledger": "QA Output IGST",
+        "amount": "180.00"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-MIX",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1085",
+    "taxable": "1000",
+    "cgst": "42.50",
+    "sgst": "42.50",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1085.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "1000.00"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "42.50"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "42.50"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-DISC",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "1062",
+    "taxable": "900",
+    "cgst": "81",
+    "sgst": "81",
+    "igst": "0",
+    "discount": "100",
+    "rounding": "0",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-1062.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "900.00"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "81.00"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "81.00"
+      }
+    ]
+  },
+  {
+    "kind": "Sales",
+    "reference": "CMHP-QA3-ROUND",
+    "party": "QA Buyer",
+    "date": "2026-04-01",
+    "total": "119",
+    "taxable": "101",
+    "cgst": "9.09",
+    "sgst": "9.09",
+    "igst": "0",
+    "discount": "0",
+    "rounding": "-0.18",
+    "entries": [
+      {
+        "role": "party",
+        "ledger": "QA Buyer",
+        "amount": "-119.00"
+      },
+      {
+        "role": "sales",
+        "ledger": "QA Sales",
+        "amount": "101.00"
+      },
+      {
+        "role": "rounding",
+        "ledger": "QA Round Off",
+        "amount": "-0.18"
+      },
+      {
+        "role": "cgst",
+        "ledger": "QA Output CGST",
+        "amount": "9.09"
+      },
+      {
+        "role": "sgst",
+        "ledger": "QA Output SGST",
+        "amount": "9.09"
+      }
+    ]
+  }
+]

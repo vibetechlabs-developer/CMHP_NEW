@@ -1,4 +1,10 @@
 from django.urls import path
+from .tally_views import LiveTallySalesView, TallySalesView, TallySalesEligibilityView, TallySettingsView
+from .live_tally_views import LiveTallyView
+from .invoice_lifecycle import InvoiceLifecycleView, InvoiceAuditView
+from .scanned_invoices import ScanView
+from .tally_history import History, AdjustmentReview
+from .tally_education import EducationView, EducationSettings
 
 from apps.bmr.views import (
     BMRForPlanView,
@@ -16,12 +22,32 @@ from apps.bmr.views import (
     RecordsOrderListView,
     DispatchTrackingListView,
     DispatchRecordListView,
+    InvoiceHistoryView,
+    RevisionHistoryView,
     OrderDocumentDetailView,
     OrderDocumentSaveView,
     OrderDocumentUploadView,
 )
 
 urlpatterns = [
+    path("<int:company_id>/invoice-management/<int:document_id>/", InvoiceLifecycleView.as_view(), name="invoice-management"),
+    path("<int:company_id>/invoice-audit/", InvoiceAuditView.as_view(), name="invoice-audit"),
+    path("<int:company_id>/live-tally/vouchers/<int:master_id>/", LiveTallyView.as_view(),
+         {"resource": "vouchers"}, name="live-tally-voucher"),
+    path("<int:company_id>/live-tally/<str:resource>/", LiveTallyView.as_view(), name="live-tally"),
+    path("<int:company_id>/tally-education/", EducationView.as_view(), name="tally-education"),
+    path("<int:company_id>/tally-education-settings/", EducationSettings.as_view(), name="tally-education-settings"),
+    path("<int:company_id>/tally-history/", History.as_view(), name="tally-history"),
+    path("<int:company_id>/tally-review/", AdjustmentReview.as_view(), name="tally-review"),
+    path("<int:company_id>/invoice-scanner/", ScanView.as_view(), name="invoice-scanner"),
+    path("<int:company_id>/tally-settings/", TallySettingsView.as_view(), name="tally-settings"),
+    path("<int:company_id>/tally-sales/", TallySalesView.as_view(), name="tally-sales"),
+    path("<int:company_id>/live-tally-sales/", LiveTallySalesView.as_view(), name="live-tally-sales"),
+    path("<int:company_id>/tally-sales/eligibility/<int:document_id>/",
+         TallySalesEligibilityView.as_view(), name="tally-sales-eligibility"),
+    path("<int:company_id>/revisions/<str:kind>/<int:document_id>/", RevisionHistoryView.as_view(), name="document-revisions"),
+    path("<int:company_id>/invoice-history/", InvoiceHistoryView.as_view(), name="invoice-history"),
+    path("<int:company_id>/invoice-history/<int:document_id>/", InvoiceHistoryView.as_view(), name="invoice-history-detail"),
     path("<int:company_id>/batch-plans/<int:plan_id>/bmr/", BMRForPlanView.as_view(), name="bmr-for-plan"),
     path(
         "<int:company_id>/bmr/<int:bmr_id>/lines/<int:line_id>/",

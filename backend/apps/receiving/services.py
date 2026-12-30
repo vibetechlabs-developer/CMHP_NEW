@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Sum
+from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -95,7 +95,10 @@ def _validate_lines(purchase_order, lines_data):
                 "material": po_line.material,
                 "unit": po_line.unit,
                 "received_quantity": quantity,
+                "expiry_date": line.get("expiry_date"),
+                "retest_date": line.get("retest_date"),
                 "lot_reference": (line.get("lot_reference") or "").strip(),
+                "ar_no": (line.get("ar_no") or "").strip(),
                 "material_code_snapshot": source_po_line.material_code_snapshot,
                 "material_name_snapshot": source_po_line.material_name_snapshot,
                 "unit_code_snapshot": source_po_line.unit_code_snapshot,
@@ -161,7 +164,10 @@ def _validate_manual_lines(lines_data):
                 "material": material,
                 "unit": material.base_unit,
                 "received_quantity": quantity,
+                "expiry_date": line.get("expiry_date"),
+                "retest_date": line.get("retest_date"),
                 "lot_reference": (line.get("lot_reference") or "").strip(),
+                "ar_no": (line.get("ar_no") or "").strip(),
                 "material_code_snapshot": material.code,
                 "material_name_snapshot": material.name,
                 "unit_code_snapshot": material.base_unit.code,
@@ -185,7 +191,10 @@ def _create_lines(goods_receipt, resolved_lines):
                 material=item["material"],
                 unit=item["unit"],
                 received_quantity=item["received_quantity"],
+                expiry_date=item.get("expiry_date"),
+                retest_date=item.get("retest_date"),
                 lot_reference=item["lot_reference"],
+                ar_no=item["ar_no"],
                 material_code_snapshot=item["material_code_snapshot"],
                 material_name_snapshot=item["material_name_snapshot"],
                 unit_code_snapshot=item["unit_code_snapshot"],
@@ -216,7 +225,10 @@ def _line_snapshot_list(goods_receipt):
             "source_po_line_id": line.source_po_line_id,
             "material_id": line.material_id,
             "received_quantity": str(line.received_quantity),
+            "expiry_date": str(line.expiry_date or ""),
+            "retest_date": str(line.retest_date or ""),
             "lot_reference": line.lot_reference,
+            "ar_no": line.ar_no,
             "container_type_id": line.container_type_id,
             "container_quantity": line.container_quantity,
             "unit_price": str(line.unit_price) if line.unit_price is not None else None,
@@ -236,7 +248,10 @@ def _line_snapshot_from_resolved(resolved_lines):
             "source_po_line_id": item["source_po_line"].id if item.get("source_po_line") else None,
             "material_id": item["material"].id,
             "received_quantity": str(item["received_quantity"]),
+            "expiry_date": str(item.get("expiry_date") or ""),
+            "retest_date": str(item.get("retest_date") or ""),
             "lot_reference": item["lot_reference"],
+            "ar_no": item["ar_no"],
             "container_type_id": item["container_type"].id if item.get("container_type") else None,
             "container_quantity": item.get("container_quantity"),
             "unit_price": str(item["unit_price"]) if item.get("unit_price") is not None else None,
@@ -762,13 +777,14 @@ def delivery_progress_for_purchase_order(purchase_order):
         return []
 
     progress = []
-    for po_line in issue_snapshot.lines.order_by("line_number", "id"):
-        received = (
-            GoodsReceiptLine.objects.filter(
-                source_po_line=po_line, goods_receipt__status=GoodsReceipt.Status.POSTED
-            ).aggregate(total=Sum("received_quantity"))["total"]
-            or Decimal("0")
+    lines = issue_snapshot.lines.annotate(
+        posted_received=Sum(
+            "goods_receipt_lines__received_quantity",
+            filter=Q(goods_receipt_lines__goods_receipt__status=GoodsReceipt.Status.POSTED),
         )
+    ).order_by("line_number", "id")
+    for po_line in lines:
+        received = po_line.posted_received or Decimal("0")
         ordered = po_line.quantity_snapshot
         remaining = max(ordered - received, Decimal("0"))
         progress.append(

@@ -298,7 +298,7 @@ class RoleDetailTests(RoleManagementTestCase):
 
     def test_patch_noop_creates_no_audit_entry(self):
         role = CompanyRole.objects.create(company=self.company, code="MANAGER", name="Manager")
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = patch_json(
             self.client_,
             role_detail_url(self.company.id, role.id),
@@ -307,7 +307,7 @@ class RoleDetailTests(RoleManagementTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="company_role", target_id=role.id).count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company_role", target_id=role.id).count(), 0
         )
 
 
@@ -350,13 +350,13 @@ class RoleActivateDeactivateTests(RoleManagementTestCase):
     def test_deactivate_is_idempotent_no_duplicate_audit(self):
         role = CompanyRole.objects.create(company=self.company, code="MANAGER", name="Manager")
         post_json(self.client_, role_deactivate_url(self.company.id, role.id), {}, self.superuser_token)
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = post_json(
             self.client_, role_deactivate_url(self.company.id, role.id), {}, self.superuser_token
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(target_type="company_role", target_id=role.id).count(), 0
+            AuditLog.objects.filter(pk__gt=audit_start).filter(target_type="company_role", target_id=role.id).count(), 0
         )
 
     def test_deactivate_role_removes_effective_permissions_immediately(self):
@@ -430,7 +430,7 @@ class RolePermissionsReplaceTests(RoleManagementTestCase):
 
     def test_replace_with_identical_set_is_noop_no_audit(self):
         self.role.permissions.set([self.view_perm])
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         response = put_json(
             self.client_,
             role_permissions_url(self.company.id, self.role.id),
@@ -439,7 +439,7 @@ class RolePermissionsReplaceTests(RoleManagementTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            AuditLog.objects.filter(
+            AuditLog.objects.filter(pk__gt=audit_start).filter(
                 target_type="company_role", target_id=self.role.id, action="role.permissions_replaced"
             ).count(),
             0,
@@ -447,14 +447,14 @@ class RolePermissionsReplaceTests(RoleManagementTestCase):
 
     def test_replace_writes_audit_with_before_after(self):
         self.role.permissions.set([self.view_perm])
-        AuditLog.objects.all().delete()
+        audit_start = AuditLog.objects.order_by("-pk").values_list("pk", flat=True).first() or 0
         put_json(
             self.client_,
             role_permissions_url(self.company.id, self.role.id),
             {"permission_codes": ["orders.create"]},
             self.superuser_token,
         )
-        entry = AuditLog.objects.filter(
+        entry = AuditLog.objects.filter(pk__gt=audit_start).filter(
             target_type="company_role", target_id=self.role.id, action="role.permissions_replaced"
         ).get()
         self.assertEqual(entry.before["permission_codes"], ["orders.view"])

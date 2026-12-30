@@ -78,6 +78,37 @@ export const documentsService = {
     return res
   },
 
+  // User-managed QC folders
+  listQualityFolders: async (companyId, parentId = null) => {
+    const res = await api.get(`${basePath(companyId)}/folders/`, {
+      params: { parent_id: parentId ?? 'root' },
+    })
+    return Array.isArray(res.data) ? res.data : res.data?.results || []
+  },
+
+  createQualityFolder: async (companyId, { name, parent_id = null }) => {
+    const res = await api.post(`${basePath(companyId)}/folders/`, { name, parent_id })
+    return res.data
+  },
+
+  listQualityFolderFiles: async (companyId, folderId) => {
+    const res = await api.get(`${basePath(companyId)}/folders/${folderId}/files/`)
+    return Array.isArray(res.data) ? res.data : res.data?.results || []
+  },
+
+  uploadQualityFolderFile: async (companyId, folderId, formData) => {
+    const res = await api.post(`${basePath(companyId)}/folders/${folderId}/files/`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return res.data
+  },
+
+  downloadQualityFolderFile: async (companyId, folderId, fileId) => {
+    return api.get(`${basePath(companyId)}/folders/${folderId}/files/${fileId}/download/`, {
+      responseType: 'blob',
+    })
+  },
+
   approveCoa: async (companyId, coaId, remarks = '') => {
     const res = await api.post(`${basePath(companyId)}/coa/${coaId}/approve/`, { remarks })
     return res.data
