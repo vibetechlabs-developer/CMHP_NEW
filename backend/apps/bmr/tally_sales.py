@@ -49,7 +49,10 @@ def send(root):
     except ET.ParseError as exc:
         line, column = exc.position
         logger.error("Tally returned malformed XML at line %s, column %s: %s", line, column, exc)
-        raise Blocked(f"Invalid Tally XML returned by Tally at line {line}, column {column}.", "INVALID_XML") from exc
+        raise Blocked(
+            f"Invalid Tally XML returned by Tally at line {line}, column {column}: {exc}.",
+            "INVALID_XML",
+        ) from exc
     except LookupError as exc:
         logger.error("Tally returned XML with an unsupported encoding: %s", exc)
         raise Blocked("Invalid Tally XML encoding returned by Tally.", "INVALID_XML") from exc

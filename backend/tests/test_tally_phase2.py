@@ -144,6 +144,7 @@ class GST(SimpleTestCase):
             self.assertEqual(error.exception.category, expected)
             if expected == "INVALID_XML":
                 self.assertIn("line 1, column 0", str(error.exception))
+                self.assertIn("unclosed token", str(error.exception))
         self.assertEqual(conn.call_args.kwargs["timeout"], 30)
 
 
